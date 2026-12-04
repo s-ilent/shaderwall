@@ -58,17 +58,14 @@ struct Renderer {
         ComPtr<IDXGISwapChain1> swap;
         ComPtr<ID3D11RenderTargetView> rt;
         HANDLE ready = nullptr;
+        SurfaceCandidate() = default;
+        SurfaceCandidate(const SurfaceCandidate&) = delete;
+        SurfaceCandidate& operator=(const SurfaceCandidate&) = delete;
         ~SurfaceCandidate() {
             if (ready) CloseHandle(ready);
         }
     };
-    void prepare_surface(SurfaceCandidate& out, UINT width, UINT height, bool mode) {
-        ComPtr<IDXGIDevice> dx;
-        check(dev.As(&dx), "Resize DXGI device");
-        ComPtr<IDXGIAdapter> adapter;
-        check(dx->GetAdapter(&adapter), "Resize adapter");
-        ComPtr<IDXGIFactory2> factory;
-        check(adapter->GetParent(IID_PPV_ARGS(&factory)), "Resize factory");
+    void prepare_surface(SurfaceCandidate& out, IDXGIFactory2* factory, UINT width, UINT height, bool mode) {
         DXGI_SWAP_CHAIN_DESC1 sc{};
         sc.Width = width;
         sc.Height = height;
@@ -80,16 +77,16 @@ struct Renderer {
         sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
         sc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-        check(factory->CreateSwapChainForComposition(dev.Get(), &sc, nullptr, &out.swap), "Replacement swapchain");
+        check(factory->CreateSwapChainForComposition(dev.Get(), &sc, nullptr, &out.swap), "Composition swapchain");
         if (mode) swhdr::configure(out.swap.Get());
         ComPtr<IDXGISwapChain2> s2;
-        check(out.swap.As(&s2), "Replacement swapchain2");
-        check(s2->SetMaximumFrameLatency(1), "Replacement frame latency");
+        check(out.swap.As(&s2), "Composition swapchain2");
+        check(s2->SetMaximumFrameLatency(1), "Composition frame latency");
         ComPtr<ID3D11Texture2D> back;
-        check(out.swap->GetBuffer(0, IID_PPV_ARGS(&back)), "Replacement backbuffer");
-        check(dev->CreateRenderTargetView(back.Get(), nullptr, &out.rt), "Replacement RTV");
+        check(out.swap->GetBuffer(0, IID_PPV_ARGS(&back)), "Composition backbuffer");
+        check(dev->CreateRenderTargetView(back.Get(), nullptr, &out.rt), "Composition RTV");
         out.ready = s2->GetFrameLatencyWaitableObject();
-        if (!out.ready) throw std::runtime_error("No replacement latency handle");
+        if (!out.ready) throw std::runtime_error("No DXGI frame latency handle");
     }
     static D2D_MATRIX_3X2_F transform(UINT width, UINT height, UINT outputW, UINT outputH) {
         D2D_MATRIX_3X2_F m{};
@@ -112,7 +109,13 @@ struct Renderer {
             newTiming = std::make_unique<GpuTiming>(dev.Get(), instrumented && g ? g->ids : std::array<bool, 5>{});
         }
         SurfaceCandidate next;
-        prepare_surface(next, width, height, mode);
+        ComPtr<IDXGIDevice> dx;
+        check(dev.As(&dx), "Resize DXGI device");
+        ComPtr<IDXGIAdapter> adapter;
+        check(dx->GetAdapter(&adapter), "Resize adapter");
+        ComPtr<IDXGIFactory2> factory;
+        check(adapter->GetParent(IID_PPV_ARGS(&factory)), "Resize factory");
+        prepare_surface(next, factory.Get(), width, height, mode);
         // Both visual properties are submitted in one DirectComposition transaction.
         try {
             check(visual->SetContent(next.swap.Get()), "Replacement visual content");
@@ -167,36 +170,15 @@ struct Renderer {
         std::wcout << L"Adapter: " << desc.Description << L'\n';
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
-        DXGI_SWAP_CHAIN_DESC1 sc{};
-        sc.Width = w;
-        sc.Height = h;
-        sc.Format = hdr ? swhdr::format : DXGI_FORMAT_B8G8R8A8_UNORM;
-        sc.SampleDesc.Count = 1;
-        sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sc.BufferCount = 2;
-        sc.Scaling = DXGI_SCALING_STRETCH;
-        sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        sc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-        check(factory->CreateSwapChainForComposition(dev.Get(), &sc, nullptr, &swap), "composition swapchain");
-        if (hdr) {
-            swhdr::configure(swap.Get());
-            std::cout << "Output: FP16 linear scRGB (1.0 white = 80 nits)\n";
-        }
-        ComPtr<IDXGISwapChain2> s2;
-        check(swap.As(&s2), "swapchain2");
-        check(s2->SetMaximumFrameLatency(1), "frame latency");
+        SurfaceCandidate initial;
+        prepare_surface(initial, factory.Get(), w, h, hdr);
+        if (hdr) std::cout << "Output: FP16 linear scRGB (1.0 white = 80 nits)\n";
         check(DCompositionCreateDevice(dx.Get(), IID_PPV_ARGS(&comp)), "DirectComposition");
         check(comp->CreateTargetForHwnd(hwnd, TRUE, &target), "composition target");
         check(comp->CreateVisual(&visual), "visual");
-        check(visual->SetContent(swap.Get()), "visual content");
-        D2D_MATRIX_3X2_F matrix{};
-        matrix._11 = float(outputW) / w;
-        matrix._22 = float(outputH) / h;
-        check(visual->SetTransform(matrix), "visual scale");
+        check(visual->SetContent(initial.swap.Get()), "visual content");
+        check(visual->SetTransform(transform(w, h, outputW, outputH)), "visual scale");
         check(visual->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR), "visual interpolation");
-        check(target->SetRoot(visual.Get()), "root visual");
-        check(comp->Commit(), "composition commit");
         if (shared)
             vs = shared->vs;
         else {
@@ -208,23 +190,28 @@ struct Renderer {
         bd.Usage = D3D11_USAGE_DEFAULT;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         check(dev->CreateBuffer(&bd, nullptr, &cb), "constant buffer");
-        ComPtr<ID3D11Texture2D> back;
-        check(swap->GetBuffer(0, IID_PPV_ARGS(&back)), "backbuffer");
-        check(dev->CreateRenderTargetView(back.Get(), nullptr, &rt), "RTV");
         if (instrument || adaptive) {
             timing = std::make_unique<GpuTiming>(dev.Get());
             if (!timing->valid) std::cerr << "GPU timestamp queries unavailable\n";
         }
-        ready = s2->GetFrameLatencyWaitableObject();
-        if (!ready) throw std::runtime_error("No DXGI frame latency handle");
+        // Publish only after all potentially failing resource preparation is complete.
+        check(target->SetRoot(visual.Get()), "root visual");
+        check(comp->Commit(), "composition commit");
+        swap.Swap(initial.swap);
+        rt.Swap(initial.rt);
+        std::swap(ready, initial.ready);
     }
     // Application-owned off-screen target, no swapchain or desktop attachment.
     Renderer(ID3D11Device* device, ID3D11DeviceContext* context, UINT width, UINT height, bool hdrMode, bool shaderStage = false, std::shared_ptr<SharedGpu> gpu = {}) : w(width), h(height), hdr(hdrMode), shared(std::move(gpu)), stageOnly(shaderStage) {
         dev = device;
         ctx = context;
         if (stageOnly) return;
-        auto code = compile(swnative::vertexSource, "vs_5_0");
-        check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "preview vertex shader");
+        if (shared)
+            vs = shared->vs;
+        else {
+            auto code = compile(swnative::vertexSource, "vs_5_0");
+            check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "preview vertex shader");
+        }
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(Constants);
         bd.Usage = D3D11_USAGE_DEFAULT;
@@ -299,15 +286,16 @@ struct Renderer {
             classify(isStatic);
             return;
         }
-        bool date = shader_source::uses_date(shader.bytecode);
+        const auto& bytecode = shader.compiled_bytes();
+        bool date = shader_source::uses_date(bytecode);
         ComPtr<ID3D11PixelShader> candidate;
         ComPtr<ID3D11Buffer> extra;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
-            lease = shared->immutable.pixel(dev.Get(), shader.bytecode.data(), shader.bytecode.size());
+            lease = shared->immutable.pixel(dev.Get(), bytecode.data(), bytecode.size());
             candidate = *lease;
         } else
-            check(dev->CreatePixelShader(shader.bytecode.data(), shader.bytecode.size(), nullptr, &candidate), "compiled pixel shader");
+            check(dev->CreatePixelShader(bytecode.data(), bytecode.size(), nullptr, &candidate), "compiled pixel shader");
         if (date) {
             D3D11_BUFFER_DESC bd{};
             bd.ByteWidth = 16;
@@ -320,7 +308,7 @@ struct Renderer {
         ps = candidate;
         shaderLease = std::move(lease);
         dateBuffer = extra;
-        classify(swstatic::is_static(shader.bytecode.data(), shader.bytecode.size()));
+        classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
     void load(const fs::path& path) { load_prepared(shader_source::prepare(path, stopEvent, hdr)); }
     void render(const Constants& data, int phase = -1) {
@@ -360,7 +348,7 @@ struct Renderer {
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         auto start = submit ? Clock::now() : Clock::time_point{};
         render(data, phase);
-        auto before = submit ? Clock::now() : Clock::time_point{};
+        auto before = (submit || present) ? Clock::now() : Clock::time_point{};
         auto presented = swap->Present(1, 0);
         check(presented, "Present");
         if (presented == S_OK) cadence.presented_ok();

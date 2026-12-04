@@ -1,8 +1,11 @@
 import copy
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 import pack_wallpaper as p
 from test_compiler import fake_dxbc
 from make_graph_fixture import generate
@@ -40,4 +43,48 @@ class PackageTests(unittest.TestCase):
         a,b=self.parse();self.assertRaises(ValueError,p.encode,a,[(i,s,c,b'no') for i,s,c,w in b])
     def test_common(self):
         self.obj['Shader']['renderpass'].append(dict(type='common',code='float helper(){return 1.;}'));_,b=self.parse();self.assertTrue(all('float helper' in w for i,s,c,w in b))
+    def test_asset_read_limits(self):
+        with patch.object(p, 'MAX_FACE', 1), self.assertRaises(ValueError):
+            self.parse()
+        with patch.object(p, 'MAX_PACKAGE', 12 + 76 * 5 + 12), self.assertRaises(ValueError):
+            self.parse()
+
+    def test_encode_exact_package_limit(self):
+        assets, passes = self.parse()
+        compiled = [(i, s, ch, fake_dxbc()) for i, s, ch, _ in passes]
+        expected = p.encode(assets, compiled)
+        with patch.object(p, 'MAX_PACKAGE', len(expected)):
+            self.assertEqual(p.encode(assets, compiled), expected)
+        with patch.object(p, 'MAX_PACKAGE', len(expected) - 1), self.assertRaises(ValueError):
+            p.encode(assets, compiled)
+        with patch.object(p, 'MAX_FACE', 1), self.assertRaises(ValueError):
+            p.encode(assets, compiled)
+
+    def test_packer_reuses_metadata_and_compiled_bytes(self):
+        assets, passes = p.parse(self.obj, self.mapping, self.d, {})
+        expected = p.encode(assets, [(i, s, ch, fake_dxbc()) for i, s, ch, _ in passes])
+        tools = [self.d / f'tool{i}' for i in range(3)]
+        for tool in tools:
+            tool.write_bytes(b'fake tool')
+        output = self.d / 'out.swp'
+        metadata_seen = []
+
+        def compile_bytes(wrapped, cache, chosen, *, metadata):
+            self.assertEqual(chosen, tools)
+            self.assertIsNone(cache)
+            metadata_seen.append(metadata)
+            return 'test', fake_dxbc()
+
+        args = ['pack_wallpaper.py', str(self.d/'graph.json'), '--assets', str(self.d/'assets.json'),
+                '-o', str(output), '--no-cache']
+        with patch('sys.argv', args), patch.object(p.c, 'resolve', side_effect=tools), \
+                patch.object(p.c, 'compile_bytes', side_effect=compile_bytes), \
+                patch.object(p.c, 'fingerprint', wraps=p.c.fingerprint) as fingerprint, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(p.main(), 0)
+            self.assertEqual(fingerprint.call_count, 3)
+        self.assertEqual(len(metadata_seen), len(passes))
+        self.assertTrue(all(m is metadata_seen[0] for m in metadata_seen))
+        self.assertEqual(output.read_bytes(), expected)
+
 if __name__=='__main__':unittest.main(verbosity=2)

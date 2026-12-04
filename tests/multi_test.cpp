@@ -55,6 +55,14 @@ int main() {
     test(reject(base + "[defaults]\nmonitor=primary\n"));
     test(reject(base + "[monitor:x]\ndevice=\\\\?\\X\nmonitor=primary\n"));
     test(serialize(Config{}) == "version=2\nmode=all\n[defaults]\nshader=\nfps=20\nscale=0.5\nhdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
+    std::string full = base;
+    for (size_t i = 0; i < maxOutputs; ++i) {
+        const auto name = std::to_string(i);
+        full += "[monitor:" + name + "]\ndevice=\\\\?\\display-" + name + "\n";
+    }
+    test(parse(full).outputs.size() == maxOutputs);
+    test(parse(serialize(parse(full))).outputs.size() == maxOutputs);
+    test(reject(full + "[monitor:extra]\ndevice=\\\\?\\extra\n"));
     test(lookup({"a", "B"}, "b") == 1);
     test(lookup({"B", "b"}, "b") == -1);
     test(lookup({"A"}, "b") == -1);

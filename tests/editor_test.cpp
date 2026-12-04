@@ -67,10 +67,14 @@ int main(int argc, char** argv) {
     auto p = fs::u8path(argv[1]);
     if (fs::exists(p)) throw std::runtime_error("Test temp file already exists");
     check(!snapshot(p));
+    check(!swfile::regular_file(p));
+    check(!swfile::regular_file(p.parent_path()));
     {
         std::ofstream f(p);
         f << swmulti::serialize(c);
     }
+    check(swfile::regular_file(p));
+    check(!swfile::regular_file(p / "not-a-directory"));
     auto snap = snapshot(p);
     check(snap.has_value());
     assert_unchanged(p, snap);

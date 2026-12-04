@@ -7,11 +7,17 @@
 #include <stdexcept>
 #include <string>
 namespace swfile {
+// Optional affordances should fail closed on inaccessible paths. Strict
+// validation and loading still report errors to the caller.
+inline bool regular_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec) && !ec;
+}
 inline std::string read(const std::filesystem::path& path, size_t limit, const char* label) {
     // Check the size before allocating; read one additional byte to detect growth.
     // Regular-file checks preserve the caller's symlink policy (library is stricter).
+    if (!regular_file(path)) throw std::runtime_error(std::string("Cannot open ") + label);
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) || ec) throw std::runtime_error(std::string("Cannot open ") + label);
     const auto n = std::filesystem::file_size(path, ec);
     if (ec) throw std::runtime_error(std::string("Cannot inspect ") + label);
     if (n > limit || n >= static_cast<std::uintmax_t>((std::numeric_limits<std::streamsize>::max)()) || n >= (std::string{}.max_size()))

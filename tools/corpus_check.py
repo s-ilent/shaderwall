@@ -8,7 +8,6 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-import tempfile
 import compile_shader as c
 import pack_wallpaper as p
 
@@ -17,8 +16,7 @@ MAX_SOURCE=4*1024*1024
 def sha(b):return hashlib.sha256(b).hexdigest()
 
 def inspect(path, hdr=False):
-    if path.stat().st_size>MAX_SOURCE:raise ValueError('Source exceeds 4 MiB corpus limit')
-    raw=path.read_bytes();text=raw.decode('utf-8-sig');kind=path.suffix.lower()
+    raw=c.read_bounded(path, MAX_SOURCE);text=raw.decode('utf-8-sig');kind=path.suffix.lower()
     if kind=='.glsl':return 'single',[],[(4,1000,[],c.wrap(text,'glsl',hdr))],sha(raw),None
     obj=json.loads(text)
     shader=obj.get('Shader',obj) if isinstance(obj,dict) else obj
@@ -37,7 +35,7 @@ def inspect(path, hdr=False):
         graph=graph or typ=='buffer' or bool(inputs)
     if not graph:return 'single',[],[(4,1000,[],c.wrap(text,'json',hdr))],sha(raw),None
     asset_file=path.with_suffix('.assets.json')
-    asset_raw=asset_file.read_bytes() if asset_file.is_file() else None
+    asset_raw=c.read_bounded(asset_file, c.MAX_SOURCE) if asset_file.is_file() else None
     assets,passes=p.parse(obj,json.loads(asset_raw.decode('utf-8-sig')) if asset_raw else {},path.parent,{},hdr)
     return 'graph',assets,passes,sha(raw),sha(asset_raw) if asset_raw else None
 
@@ -61,7 +59,7 @@ def run(root,out,tools=None,hdr=False):
             # No cache: this checks the actual installed compiler pipeline.
             with (folder/'compiler.log').open('w',encoding='utf-8') as log,contextlib.redirect_stdout(log),contextlib.redirect_stderr(log):
                 for idx,scale,channels,wrapped in passes:
-                    dest=folder/f'pass-{idx}.dxbc';c.compile_source(wrapped,dest,None,tools);compiled.append((idx,scale,channels,dest.read_bytes()))
+                    dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools);c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
             row['bytecode']=[{'pass':i,'file':f'{n:04d}/pass-{i}.dxbc','sha256':sha(b)} for i,s,ch,b in compiled]
             if kind=='graph':
                 package=p.encode(assets,compiled,hdr);(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)

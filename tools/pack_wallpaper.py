@@ -9,13 +9,13 @@ from pathlib import Path
 import re
 import struct
 import sys
-import tempfile
 import compile_shader as c
 
 NAMES = ['Buffer A', 'Buffer B', 'Buffer C', 'Buffer D', 'Image']
 FILTERS = {'nearest': 0, 'linear': 1, 'mipmap': 2}
 WRAPS = {'clamp': 0, 'repeat': 1}
 MAX_PACKAGE = 256 * 1024 * 1024
+MAX_FACE = 32 * 1024 * 1024
 
 def flag(v):
     if v is True or v == 'true': return 1
@@ -48,6 +48,7 @@ def parse(obj, asset_map, root, scales, hdr=False):
     if not isinstance(asset_map,dict): raise ValueError("Asset map must be a JSON object")
     if any(k not in [NAMES[i] for i in by_id] for k in scales): raise ValueError("Scale supplied for a missing pass")
     assets, asset_ids, passes = [], {}, []
+    asset_bytes = 12 + 76 * len(by_id)  # header and fixed pass records
     for idx,p in sorted(by_id.items()):
         channels = [(0,0,0,0)] * 4
         inputs=p.get('inputs', [])
@@ -78,10 +79,16 @@ def parse(obj, asset_map, root, scales, hdr=False):
                 ident = (kind,flags,tuple(files))
                 if ident not in asset_ids:
                     faces=[]
+                    asset_bytes += 8
                     for f in files:
-                        path=root/f
-                        if not 0<path.stat().st_size<=32*1024*1024: raise ValueError('Asset exceeds 32 MiB face limit')
-                        faces.append(path.read_bytes())
+                        remaining = MAX_PACKAGE - asset_bytes - 4
+                        if remaining <= 0:
+                            raise ValueError('Package exceeds 256 MiB')
+                        face = c.read_bounded(root/f, min(MAX_FACE, remaining))
+                        if not face:
+                            raise ValueError('Empty texture asset')
+                        asset_bytes += 4 + len(face)
+                        faces.append(face)
                     asset_ids[ident]=len(assets);assets.append((kind,flags,faces))
                 channels[ch]=(kind,asset_ids[ident],filt,wrap)
             else: raise ValueError('Unsupported channel type: '+str(typ))
@@ -114,18 +121,26 @@ layout(location=0) out vec4 sw_color;
 def encode(assets,passes,hdr=False):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
     b=bytearray(b'SWPH' if hdr else b'SWP1')
-    def ints(*v): b.extend(struct.pack('<'+'I'*len(v),*v))
-    def blob(v): ints(len(v));b.extend(v)
+    def append(v):
+        if len(v) > MAX_PACKAGE - len(b):
+            raise ValueError('Package exceeds 256 MiB')
+        b.extend(v)
+    def ints(*v): append(struct.pack('<'+'I'*len(v),*v))
+    def blob(v):
+        ints(len(v))
+        append(v)
     ints(len(assets),len(passes))
     for kind,flags,faces in assets:
         ints(kind,flags)
-        for f in faces: blob(f)
+        for f in faces:
+            if not 0 < len(f) <= MAX_FACE:
+                raise ValueError('Invalid asset face size')
+            blob(f)
     for idx,scale,channels,dxbc in passes:
-        if not c.valid_dxbc(dxbc) or len(dxbc)>8*1024*1024: raise ValueError('Invalid compiled pass')
+        if not c.valid_dxbc(dxbc) or len(dxbc)>c.MAX_DXBC: raise ValueError('Invalid compiled pass')
         ints(idx,scale)
         for ch in channels: ints(*ch)
         blob(dxbc)
-    if len(b)>MAX_PACKAGE: raise ValueError('Package exceeds 256 MiB')
     return b
 
 def main():
@@ -137,12 +152,14 @@ def main():
             k,v=item.split('=',1)
             if k not in NAMES or k in scales: raise ValueError('Unknown/duplicate pass scale')
             scales[k]=float(v)
-        assets,passes=parse(json.loads(a.input.read_text(encoding='utf-8-sig')),json.loads(a.assets.read_text(encoding='utf-8-sig')) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
+        assets,passes=parse(json.loads(c.read_source(a.input)),json.loads(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
-        with tempfile.TemporaryDirectory(prefix='shaderwall-pack-') as d:
-            for idx,scale,channels,wrapped in passes:
-                out=Path(d)/f'{idx}.dxbc';c.compile_source(wrapped,out,None if a.no_cache else c.default_cache(),tools);compiled.append((idx,scale,channels,out.read_bytes()))
+        cache = None if a.no_cache else c.default_cache()
+        metadata = c.compiler_metadata(tools)
+        for idx,scale,channels,wrapped in passes:
+            _, bytecode = c.compile_bytes(wrapped, cache, tools, metadata=metadata)
+            compiled.append((idx,scale,channels,bytecode))
         c.atomic_write(a.output,encode(assets,compiled,a.hdr));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
     except (OSError,ValueError,TypeError,KeyError,AttributeError,c.subprocess.SubprocessError) as e:
         print('ShaderWall packer:',e,file=sys.stderr);return 1

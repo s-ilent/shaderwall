@@ -4,6 +4,7 @@
 #include <vector>
 #include <algorithm>
 namespace swmulti {
+inline constexpr size_t maxOutputs = 16;
 struct Profile {
     std::string name;
     swsettings::Settings settings;
@@ -23,7 +24,7 @@ inline void validate(const Config& c) {
     if (!std::isfinite(c.adapterBudget) || c.adapterBudget < 0 || (c.adapterBudget > 0 && c.adapterBudget < 1) || c.adapterBudget > 1000) throw std::runtime_error("Adapter budget must be zero or 1..1000 ms/s");
     swsettings::validate(c.defaults);
     if (c.defaults.monitor != "primary") throw std::runtime_error("Defaults cannot pin a monitor");
-    if (c.outputs.size() > 16 || (!c.all && c.outputs.empty())) throw std::runtime_error("Profile requires 1..16 monitor sections in independent mode");
+    if (c.outputs.size() > maxOutputs || (!c.all && c.outputs.empty())) throw std::runtime_error("Profile requires 1..16 monitor sections in independent mode");
     std::set<std::string> names, ids;
     for (const auto& p : c.outputs) {
         swsettings::validate(p.settings);
@@ -71,7 +72,7 @@ inline Config parse(std::string text) {
             continue;
         }
         if (l.rfind("[monitor:", 0) == 0 && l.back() == ']') {
-            if (sections.size() >= 16) throw std::runtime_error("Too many monitor sections");
+            if (sections.size() >= maxOutputs) throw std::runtime_error("Too many monitor sections");
             sections.push_back({l.substr(9, l.size() - 10), {}});
             current = &sections.back().second;
             continue;
@@ -122,8 +123,9 @@ inline bool same(const Config& a, const Config& b) {
 inline int lookup(const std::vector<std::string>& ids, const std::string& id) {
     int result = -1;
     if (id.empty()) return -1;
+    const auto key = fold(id);
     for (size_t i = 0; i < ids.size(); ++i)
-        if (fold(ids[i]) == fold(id)) {
+        if (fold(ids[i]) == key) {
             if (result != -1) return -1;
             result = static_cast<int>(i);
         }

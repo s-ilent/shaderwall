@@ -162,13 +162,14 @@ inline std::string translate(const std::string& source, Kind k, HANDLE stop, boo
 struct Loaded {
     Kind type;
     std::string source, bytecode;
+    // A raw DXBC file is already the compiled bytecode. Keep only one copy,
+    // while retaining the original source for benchmark snapshots.
+    const std::string& compiled_bytes() const { return type == Kind::Dxbc ? source : bytecode; }
 };
 inline Loaded prepare(const Path& path, HANDLE stop, bool hdr = false, bool quiet = false) {
     const auto k = kind(path);
     Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
-    if (k == Kind::Dxbc)
-        s.bytecode = s.source;
-    else if (k != Kind::Hlsl && k != Kind::Package)
+    if (k == Kind::Glsl || k == Kind::Json)
         s.bytecode = translate(s.source, k, stop, hdr, quiet);
     return s;
 }

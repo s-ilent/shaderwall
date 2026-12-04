@@ -209,7 +209,6 @@ struct Editor {
     std::vector<Monitor> displays;
     std::vector<std::string> descriptions;
     std::vector<int> hdrStates;
-    int selected = -1;
     std::string status;
     bool error = false;
     Process start, saver;
@@ -222,7 +221,6 @@ struct Editor {
     Clock::time_point diagnosticPoll{};
     swdiag::History diagnosticHistory;
     unsigned diagnosticSlot = 0;
-    int diagnosticVertices = 0;
     bool diagnosticCollect = true, diagnosticLeaseActive = false;
     bool closeRequested = false;
     swlibrary::ImportJob importJob;
@@ -233,8 +231,7 @@ struct Editor {
     Clock::time_point thumbnailNext{};
     int thumbnailTotal = 0, thumbnailDone = 0, thumbnailFailed = 0;
     std::string activeDisplay;
-    bool libraryLoaded = false, libraryPreview = false, importHdr = false, refreshLibraryPending = false, refreshRequested = false;
-    int librarySelected = -1;
+    bool libraryLoaded = false, importHdr = false, refreshLibraryPending = false, refreshRequested = false;
     std::string libraryFilter, importTitle, importSource, importAssets;
     swgallery::ThumbnailCache galleryCache;
     int galleryMode = 0;
@@ -259,9 +256,19 @@ struct Editor {
     }
     bool dirty() const { return loaded && !swmulti::same(base, draft); }
     bool reload() {
-        return action([&] {auto bytes=sweditor::snapshot(config);swmulti::Config next;
-        if(bytes)next=swmulti::parse(*bytes);else if(!custom&&fs::exists(swsettings::default_path()))next=swmulti::migrate(swsettings::load(swsettings::default_path()));
-        original=std::move(bytes);base=next;draft=std::move(next);loaded=true;selected=-1;status=original?"Profile loaded.":"No profile yet. Save to create it."; });
+        return action([&] {
+            auto bytes = sweditor::snapshot(config);
+            swmulti::Config next;
+            if (bytes)
+                next = swmulti::parse(*bytes);
+            else if (!custom && fs::exists(swsettings::default_path()))
+                next = swmulti::migrate(swsettings::load(swsettings::default_path()));
+            original = std::move(bytes);
+            base = next;
+            draft = std::move(next);
+            loaded = true;
+            status = original ? "Profile loaded." : "No profile yet. Save to create it.";
+        });
     }
     inline std::string edid_monitor_name(const std::wstring& device) {
         DISPLAY_DEVICEW mon{};
@@ -335,34 +342,39 @@ struct Editor {
         });
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
-    swsettings::Settings& settings() { return selected < 0 ? draft.defaults : draft.outputs.at(static_cast<size_t>(selected)).settings; }
     bool save() {
-        return action([&] {if(!loaded)throw std::runtime_error("Load a valid profile first");sweditor::validate_paths(draft,config,dir);sweditor::assert_unchanged(config,original);auto bytes=swmulti::serialize(draft);bool live=sweditor::live_compatible(base,draft);swsettings::atomic_save_bytes(config,bytes);original=bytes;base=draft;
-        bool signaled=live&&sweditor::notify(config);status=signaled?"Saved; live update requested. See Diagnostics for acknowledgement.":live?"Saved. Launch or restart ShaderWall to use these settings.":"Saved. Structural changes require restarting ShaderWall."; });
+        return action([&] {
+            if (!loaded) throw std::runtime_error("Load a valid profile first");
+            sweditor::validate_paths(draft, config, dir);
+            sweditor::assert_unchanged(config, original);
+            auto bytes = swmulti::serialize(draft);
+            const bool live = sweditor::live_compatible(base, draft);
+            swsettings::atomic_save_bytes(config, bytes);
+            original = std::move(bytes);
+            base = draft;
+            const bool signaled = live && sweditor::notify(config);
+            status = signaled ? "Saved; live update requested. See Diagnostics for acknowledgement."
+                : live        ? "Saved. Launch or restart ShaderWall to use these settings."
+                              : "Saved. Structural changes require restarting ShaderWall.";
+        });
     }
     void browse(swsettings::Settings& s) {
         action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
-    void launch_preview_path(const fs::path& p, bool hdr, bool fromLibrary) {
-        action([&] {if(!sweditor::supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Shader is missing or unsupported");auto candidate=shader_source::prepare(p,stopEvent,hdr,true);auto replacement=std::make_unique<swpreview::Preview>(device,context,candidate,hdr);preview=std::move(replacement);previewPath=p;previewHdr=hdr;libraryPreview=fromLibrary;status="Embedded preview started (320 x 180, up to 5 FPS for 15 seconds)."; });
+    void launch_preview_path(const fs::path& p, bool hdr) {
+        action([&] {
+            if (!sweditor::supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Shader is missing or unsupported");
+            auto candidate = shader_source::prepare(p, stopEvent, hdr, true);
+            auto replacement = std::make_unique<swpreview::Preview>(device, context, candidate, hdr);
+            preview = std::move(replacement);
+            previewPath = p;
+            previewHdr = hdr;
+            status = "Embedded preview started (320 x 180, up to 5 FPS for 15 seconds).";
+        });
     }
-    void launch_preview() {
-        action([&] {const auto& s=settings();swsettings::validate(s);launch_preview_path(swsettings::resolve_shader(s,config,dir),s.hdr,false);if(error)throw std::runtime_error(status); });
-    }
-    void preview_panel(bool fromLibrary = false) {
+    void preview_panel() {
         if (!preview) return;
         try {
-            if (libraryPreview != fromLibrary) {
-                preview.reset();
-                return;
-            }
-            if (!fromLibrary) {
-                auto p = swsettings::resolve_shader(settings(), config, dir);
-                if (p != previewPath || settings().hdr != previewHdr) {
-                    preview.reset();
-                    return;
-                }
-            }
             preview->tick(Clock::now());
         } catch (const std::exception& e) {
             status = e.what();
@@ -371,19 +383,13 @@ struct Editor {
             return;
         }
         if (preview->frame) {
-            float width = std::min((fromLibrary ? 560.f : 320.f) * ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain, ImGui::GetContentRegionAvail().x);
+            float width = std::min(560.f * ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain, ImGui::GetContentRegionAvail().x);
             if (width > 1) ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), ImVec2(width, width * 180.f / 320.f));
         }
         ImGui::TextDisabled(previewHdr ? "HDR preview tone-mapped to SDR; not a luminance reference." : "SDR preview, reduced resolution.");
         if (preview->ended) ImGui::TextDisabled("Preview finished; last frame retained.");
     }
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
-    void select_library(int i) {
-        if (i != librarySelected) {
-            preview.reset();
-            librarySelected = i;
-        }
-    }
     void seed_library() {
         struct Seed {
             const wchar_t* file;
@@ -453,18 +459,13 @@ struct Editor {
         }
         ++thumbnailDone;
     }
-    void refresh_library(const fs::path& select = {}) {
-        auto target = select;
-        if (target.empty() && librarySelected >= 0 && static_cast<size_t>(librarySelected) < library.size()) target = library.at(static_cast<size_t>(librarySelected)).folder;
+    void refresh_library() {
         auto next = swlibrary::scan(library_root());
         library = std::move(next);
         libraryLoaded = true;
         queue_thumbnails();
         galleryCache.clear();
-        librarySelected = -1;
         preview.reset();
-        for (size_t j = 0; j < library.size(); ++j)
-            if (library[j].folder == target) librarySelected = static_cast<int>(j);
     }
     std::optional<fs::path> pick_import(bool assets) {
         ComPtr<IFileOpenDialog> dlg;
@@ -483,7 +484,7 @@ struct Editor {
             auto completed = importJob.poll();
             if (completed) {
                 libraryBrowseFolder = completed->folder;
-                refresh_library(completed->folder);
+                refresh_library();
                 status = "Imported. Select the wallpaper on a display, then save.";
                 error = false;
             }
@@ -536,14 +537,14 @@ struct Editor {
             ImGui::TextDisabled("%d thumbnail(s) failed. Refresh to retry.", thumbnailFailed);
         swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importHdr=hdr;ImGui::OpenPopup("Import wallpaper"); });
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
-        librarySelected = assignment ? find_wallpaper(*assignment) : swlibrary::find_folder(library, libraryBrowseFolder);
+        const int librarySelected = assignment ? find_wallpaper(*assignment) : swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
             swui::caption(library.empty() ? "Import a wallpaper to get started." : "No wallpapers match this filter.");
         else {
             int choice = swgallery::grid(library, indices, librarySelected, galleryCache, device, appearance.colors());
             if (choice != librarySelected && choice >= 0) {
                 const auto& e = library.at(static_cast<size_t>(choice));
-                select_library(choice);
+                preview.reset();
                 if (assignment) {
                     assignment->shader = e.payload.u8string();
                     assignment->hdr = e.hdr;
@@ -555,7 +556,6 @@ struct Editor {
         import_dialog(hdr);
     }
     void diagnostics_panel(int display = -1) {
-        diagnosticVertices = 0;
         auto now = Clock::now();
         if (now >= diagnosticPoll) {
             diagnosticPoll = now + std::chrono::seconds(1);
@@ -604,7 +604,7 @@ struct Editor {
         if (swtheme::toggle("Collect GPU timing", &diagnosticCollect, palette)) diagnosticPoll = {};
         if (connected) {
             ImGui::TextDisabled("%s", diagnosticLeaseActive ? "Timing collection active" : "Timing collection inactive / waiting");
-            if (current(diagnosticSlot)) diagnosticVertices = swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
+            if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
         } else
             ImGui::TextWrapped("No fresh diagnostics for this display/profile.");
         if (ImGui::CollapsingHeader("Measurement details")) {
@@ -639,10 +639,10 @@ struct Editor {
             ImGui::TextWrapped("%s", s.shader.empty() ? "Built-in shader" : fs::u8path(s.shader).filename().u8string().c_str());
         auto p = swsettings::resolve_shader(s, config, dir);
         if (preview && (previewPath != p || previewHdr != s.hdr)) preview.reset();
-        swui::row({swui::button("Preview", [&] { launch_preview_path(p, s.hdr, true); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
-        swui::row({swui::button("Browse file...", [&] { browse(s); }), swui::button("Built-in", [&] {s.shader.clear();preview.reset(); })});
+        swui::row({swui::button("Preview", [&] { launch_preview_path(p, s.hdr); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
+        swui::row({swui::button("Browse file...", [&] { browse(s); if (swsettings::resolve_shader(s, config, dir) != p) preview.reset(); }), swui::button("Built-in", [&] {s.shader.clear();preview.reset(); })});
         if (preview) {
-            preview_panel(true);
+            preview_panel();
         }
         swui::section("Display");
         swui::display_controls(s);
@@ -663,7 +663,6 @@ struct Editor {
         const auto& m = displays.at(static_cast<size_t>(di));
         if (m.id.empty()) throw std::runtime_error("Display identity is unavailable");
         oi = static_cast<int>(sweditor::add(draft, utf8(m.id)));
-        selected = oi;
     }
     std::optional<unsigned> diagnostic_for_display(int di) const {
         if (di < 0 || static_cast<size_t>(di) >= displays.size()) return {};
@@ -695,9 +694,8 @@ struct Editor {
         if (di < 0 || static_cast<size_t>(di) >= displays.size()) return;
         const auto& m = displays.at(static_cast<size_t>(di));
         int oi = output_for_display(di);
-        auto initial = oi >= 0 ? draft.outputs.at(static_cast<size_t>(oi)).settings : draft.defaults;
+        const auto& initial = oi >= 0 ? draft.outputs.at(static_cast<size_t>(oi)).settings : draft.defaults;
         auto next = initial;
-        selected = oi;
         ImGui::TextDisabled("%dx%d  |  %s", static_cast<int>(m.area.right - m.area.left), static_cast<int>(m.area.bottom - m.area.top), runtime_state(di));
         ImGui::PushID(utf8(m.id.empty() ? m.name : m.id).c_str());
         swui::split("wallpaper-browser", [&] { library_panel(&next); }, [&] {monitor_settings(next,di);if(ImGui::CollapsingHeader("Diagnostics"))diagnostics_panel(di); });
@@ -749,11 +747,9 @@ struct Editor {
         }
     }
     void library_tab() {
-        selected = -1;
         library_panel(nullptr);
     }
     void general_page() {
-        selected = -1;
         general();
         performance();
         if (ImGui::CollapsingHeader("Default settings for new displays")) monitor_settings(draft.defaults, -1);
@@ -1074,7 +1070,7 @@ struct Gui {
             metric.rows[0].state = swdiag::State::Static;
             history.ingest(metric);
             if (ImGui::BeginChild("##test-charts", ImVec2(0, 230), ImGuiChildFlags_None)) {
-                swdiag::graphs(history, 0, 2000, appearance.colors());
+                if (swdiag::graphs(history, 0, 2000, appearance.colors()) <= 0) throw std::runtime_error("Hidden GUI generated no chart geometry");
             }
             ImGui::EndChild();
             fixtureGallery.begin_frame();
@@ -1334,10 +1330,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 f.rows[0].state = swdiag::State::Rendering;
                 f.tick = GetTickCount64();
                 if (!fixture.diagnosticHistory.ingest(f)) throw std::runtime_error("Layout fixture invalid");
-                for (int page : {0, 1, static_cast<int>(fixture.displays.size())}) {
+                for (int page = 0; page < static_cast<int>(fixture.displays.size()) + 2; ++page) {
                     fixture.section = page;
                     for (int i = 0; i < 3; ++i) state.frame(true, true);
-                    if (ImGui::GetDrawData()->TotalVtxCount <= 0 || (page == 4 && fixture.diagnosticVertices <= 0)) throw std::runtime_error("Editor layout generated no chart/page geometry");
+                    if (ImGui::GetDrawData()->TotalVtxCount <= 0 || fixture.lastTab != page) throw std::runtime_error("Editor layout did not render requested page");
                 }
                 if (!exportDir.empty()) {
                     swlibrary::fs::create_directories(exportDir);
@@ -1351,7 +1347,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     }
                     fixture.library = swlibrary::scan(exportDir / L"library-fixture");
                     fixture.libraryLoaded = true;
-                    fixture.librarySelected = fixture.library.empty() ? -1 : 0;
+                    if (!fixture.library.empty()) fixture.libraryBrowseFolder = fixture.library.front().folder;
                     fixture.diagnosticHistory.clear();
                     const uint64_t nowTick = GetTickCount64();
                     const uint64_t start = nowTick - 119000;
@@ -1378,6 +1374,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     }
                     std::vector<int> exportPages{0};
                     for (size_t i = 0; i < fixture.displays.size(); ++i) exportPages.push_back(static_cast<int>(i + 1));
+                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 1);
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);
@@ -1395,8 +1392,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         state.ctx->CopyResource(stage.Get(), shot.Get());
                         D3D11_MAPPED_SUBRESOURCE map{};
                         require(state.ctx->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &map), "Export map");
-                        const char* name = page == 0 ? (tallExport ? "page-general-tall.png" : "page-general.png") : page == 1 ? "page-display-1.png"
-                                                                                                                               : "page-display-2.png";
+                        const std::string name = page == 0                          ? (tallExport ? "page-general-tall.png" : "page-general.png")
+                            : page == static_cast<int>(fixture.displays.size()) + 1 ? "page-library.png"
+                                                                                    : "page-display-" + std::to_string(page) + ".png";
                         write_png(exportDir / name, sd.Width, sd.Height, static_cast<const unsigned char*>(map.pData), map.RowPitch);
                         state.ctx->Unmap(stage.Get(), 0);
                     }

@@ -18,15 +18,24 @@ struct GpuTiming {
     bool valid = true;
     unsigned skipped = 0, rejected = 0;
     explicit GpuTiming(ID3D11Device* d, std::array<bool, 5> ids = {}) : passes(ids) {
+        valid = allocate(d);
+        if (!valid) slots = {}; // Do not retain a partially allocated, unusable ring.
+    }
+
+  private:
+    bool allocate(ID3D11Device* d) {
         for (auto& s : slots) {
             D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
-            if (FAILED(d->CreateQuery(&q, &s.disjoint))) valid = false;
+            if (FAILED(d->CreateQuery(&q, &s.disjoint))) return false;
             q.Query = D3D11_QUERY_TIMESTAMP;
-            if (FAILED(d->CreateQuery(&q, &s.begin)) || FAILED(d->CreateQuery(&q, &s.end))) valid = false;
-            for (unsigned i = 0; i < 5; ++i)
-                if (passes[i] && (FAILED(d->CreateQuery(&q, &s.passBegin[i])) || FAILED(d->CreateQuery(&q, &s.passEnd[i])))) valid = false;
+            if (FAILED(d->CreateQuery(&q, &s.begin)) || FAILED(d->CreateQuery(&q, &s.end))) return false;
+            for (unsigned i = 0; i < passes.size(); ++i)
+                if (passes[i] && (FAILED(d->CreateQuery(&q, &s.passBegin[i])) || FAILED(d->CreateQuery(&q, &s.passEnd[i])))) return false;
         }
+        return true;
     }
+
+  public:
     Slot* start(ID3D11DeviceContext* c, uint64_t frame, int phase) {
         if (!valid) return nullptr;
         for (auto& s : slots)
@@ -62,7 +71,11 @@ struct GpuTiming {
                 UINT64 a = 0, b = 0;
                 std::array<UINT64, 5> pa{}, pb{};
                 bool failed = false, waiting = false;
-                auto read = [&](ID3D11Query* q, void* p, UINT n) {HRESULT h=c->GetData(q,p,n,D3D11_ASYNC_GETDATA_DONOTFLUSH);failed|=FAILED(h);waiting|=h!=S_OK; };
+                auto read = [&](ID3D11Query* q, void* p, UINT n) {
+                    HRESULT hr = c->GetData(q, p, n, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                    failed |= FAILED(hr);
+                    waiting |= hr != S_OK;
+                };
                 read(s.disjoint.Get(), &d, sizeof d);
                 read(s.begin.Get(), &a, sizeof a);
                 read(s.end.Get(), &b, sizeof b);

@@ -3,6 +3,11 @@
 #include "main.cpp"
 #undef wmain
 #include <cassert>
+#include <type_traits>
+static_assert(!std::is_copy_constructible_v<Renderer::SurfaceCandidate>);
+static_assert(!std::is_copy_assignable_v<Renderer::SurfaceCandidate>);
+static_assert(!std::is_copy_constructible_v<swgraph::Graph>);
+static_assert(!std::is_copy_constructible_v<swgraph::ComScope>);
 int main() {
     using namespace swmulti_win;
     // Mutual exclusion is tested with a private named mutex rather than the live desktop lease.
@@ -30,28 +35,49 @@ int main() {
         assert(SUCCEEDED(first.swap->GetDesc1(&sa)) && SUCCEEDED(second.swap->GetDesc1(&sb)));
         assert(sa.Format == DXGI_FORMAT_B8G8R8A8_UNORM && sb.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
         assert(sa.Width == 64 && sb.Width == 32);
+        DWORD flags = 0;
+        assert(first.ready && second.ready && first.ready != second.ready);
+        assert(GetHandleInformation(first.ready, &flags) && GetHandleInformation(second.ready, &flags));
+        assert(sa.BufferCount == sb.BufferCount && sa.SwapEffect == sb.SwapEffect && sa.Flags == sb.Flags);
         first.load_text("void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}");
         second.load_text("void mainImage(out float4 c,float2 p){c=float4(2,3,4,1);}");
         assert(first.ps && second.ps);
         const auto sameSource = "void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}";
         Renderer third(gpu->dev.Get(), gpu->ctx.Get(), 16, 8, false, false, gpu);
         third.load_text(sameSource);
-        assert(first.ps.Get() == third.ps.Get() && first.cb.Get() != third.cb.Get());
+        assert(first.ps.Get() == third.ps.Get() && first.cb.Get() != third.cb.Get() && first.vs.Get() == third.vs.Get());
+        // Raw DXBC preparation must not duplicate the snapshot or change its ABI.
+        shader_source::TempFile raw;
+        auto rawPath = raw.path;
+        rawPath += L".dxbc";
+        fs::rename(raw.path, rawPath);
+        raw.path = std::move(rawPath);
+        const auto blob = compile(swnative::wrap(sameSource), "ps_5_0");
+        const std::string bytes(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize());
+        shader_source::write(raw.path, bytes);
+        const auto loaded = shader_source::prepare(raw.path, nullptr);
+        assert(loaded.source == bytes && loaded.bytecode.empty());
+        assert(&loaded.compiled_bytes() == &loaded.source);
+        third.load_prepared(loaded);
+        assert(third.ps.Get() == first.ps.Get());
+        HANDLE previousReady = first.ready;
         auto* oldShader = first.ps.Get();
         auto* oldVisual = first.visual.Get();
         auto* otherSwap = second.swap.Get();
         first.cadence.presented_ok();
         first.reconfigure(48, 24, 64, 32, false, nullptr);
         assert(first.w == 48 && first.h == 24 && first.ps.Get() == oldShader && first.visual.Get() == oldVisual && first.needs_frame() && second.swap.Get() == otherSwap);
+        assert(first.ready && first.ready != previousReady && GetHandleInformation(first.ready, &flags));
         shader_source::Loaded invalid{shader_source::Kind::Hlsl, "invalid shader", {}};
         auto* before = first.swap.Get();
+        HANDLE beforeReady = first.ready;
         bool rejected = false;
         try {
             first.reconfigure(24, 12, 64, 32, true, &invalid);
         } catch (const std::exception&) {
             rejected = true;
         }
-        assert(rejected && first.swap.Get() == before && first.ps.Get() == oldShader && first.w == 48 && !first.hdr);
+        assert(rejected && first.swap.Get() == before && first.ready == beforeReady && first.ps.Get() == oldShader && first.w == 48 && !first.hdr);
         shader_source::Loaded hdrCode{shader_source::Kind::Hlsl, sameSource, {}};
         first.reconfigure(32, 16, 64, 32, true, &hdrCode);
         assert(first.hdr && first.w == 32 && first.visual.Get() == oldVisual && second.swap.Get() == otherSwap);

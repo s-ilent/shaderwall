@@ -65,6 +65,7 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         run_compiler(exeDir, snapshot, out, assets, hdr, stop);
         fs::remove(snapshot);
     } else {
+        if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);
         if (ext == ".hlsl") {
             auto wrapped = swnative::wrap(source, hdr);
@@ -74,7 +75,7 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         }
     }
     // Stage::commit already validates the complete payload before publication.
-    if (outExt == ".dxbc") (void)shader_source::uses_date(read(out, maxSource));
+    if (ext == ".glsl") (void)shader_source::uses_date(read(out, maxSource));
     check_cancel(stop);
     return stage.commit(title, hdr);
 }

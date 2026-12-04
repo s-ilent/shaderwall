@@ -628,7 +628,7 @@ int wmain(int argc, wchar_t** argv) {
             };
             if (benchmark) {
                 shader_source::write(snapshotPath, benchmarkSource->source);
-                if (!compiledPath.empty()) shader_source::write(compiledPath, benchmarkSource->bytecode);
+                if (!compiledPath.empty()) shader_source::write(compiledPath, benchmarkSource->compiled_bytes());
                 std::wcout << L"Benchmark output: " << prefix.wstring() << L"; minimize console, keep desktop idle.\n";
                 beginPhase();
                 results.save(nv->status, nv->pci, false, warmup, phaseSeconds);

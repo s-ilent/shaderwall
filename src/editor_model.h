@@ -18,8 +18,9 @@ inline void assert_unchanged(const fs::path& p, const std::optional<std::string>
     if (snapshot(p) != original) throw std::runtime_error("Profile changed on disk. Reload it before saving.");
 }
 inline int find(const Config& c, const std::string& id) {
+    const auto key = swmulti::fold(id);
     for (size_t i = 0; i < c.outputs.size(); ++i)
-        if (swmulti::fold(c.outputs[i].settings.monitor) == swmulti::fold(id)) return static_cast<int>(i);
+        if (swmulti::fold(c.outputs[i].settings.monitor) == key) return static_cast<int>(i);
     return -1;
 }
 inline size_t add(Config& c, const std::string& id) {

@@ -3,6 +3,8 @@
 #include "resolution_policy.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
 namespace swmulti_win {
+static_assert(swmulti::maxOutputs == swdiag::maxOutputs, "Profile and diagnostic output limits must agree");
+// swwin::Handle is the shared owner; the local struct was superseded by it.
 using Handle = swwin::Handle;
 struct SessionLease {
     Handle mutex;
@@ -453,7 +455,24 @@ inline int run(swmulti::Config config, const Options& opts) {
     bool collect = false;
     unsigned totalPresents = 0;
     std::set<std::wstring> warned;
-    auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {auto p=std::make_unique<Output>();p->key=key;p->label=label;p->settings=settings;p->adapterBudget=config.adapterBudget;p->path=fs::absolute(swsettings::resolve_shader(settings,opts.config,shader_source::executable_dir())).lexically_normal();p->automatic=automatic;p->attempt=Clock::now();outputs.push_back(std::move(p)); };
+    const auto exeDir = shader_source::executable_dir();
+    // At most one stop event, one readiness handle per output and one timer.
+    // Reuse the lists rather than allocating on every scheduler wake.
+    std::vector<HANDLE> handles;
+    std::vector<Output*> owners;
+    handles.reserve(swmulti::maxOutputs + 2);
+    owners.reserve(swmulti::maxOutputs);
+    auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
+        auto p = std::make_unique<Output>();
+        p->key = key;
+        p->label = label;
+        p->adapterBudget = config.adapterBudget;
+        p->path = fs::absolute(swsettings::resolve_shader(settings, opts.config, exeDir)).lexically_normal();
+        p->settings = std::move(settings);
+        p->automatic = automatic;
+        p->attempt = Clock::now();
+        outputs.push_back(std::move(p));
+    };
     for (auto& p : config.outputs) add(widen(p.settings.monitor), widen(p.name), p.settings, false);
     auto reconcile = [&](const std::vector<Monitor>& ds, Clock::time_point now) {
         // Pinned and automatic profiles must never attach to the same output.
@@ -473,7 +492,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 bool found = std::any_of(outputs.begin(), outputs.end(), [&](const auto& p) { return CompareStringOrdinal(p->key.c_str(), -1, m.id.c_str(), -1, TRUE) == CSTR_EQUAL; });
                 if (!found) {
-                    if (outputs.size() >= 16) {
+                    if (outputs.size() >= swmulti::maxOutputs) {
                         if (warned.insert(m.name).second) std::wcerr << L"Monitor profile capacity reached; skipping " << m.name << L'\n';
                         continue;
                     }
@@ -508,7 +527,25 @@ inline int run(swmulti::Config config, const Options& opts) {
         }
         // Retain disconnected outputs and their last known-good shaders for reconnection.
     };
-    auto update_tray = [&]() {if(!rt.tray)return;rt.tray->items.clear();for(auto& p:outputs){auto label=p->label;if(!p->renderer)label+=L" (unavailable)";rt.tray->items.push_back({label,p->manualPause});}rt.tray->allPaused=allPaused;rt.tray->canEdit=!opts.noConfig&&(fs::is_regular_file(shader_source::executable_dir()/L"ShaderWallSettings.exe")||fs::is_regular_file(opts.config));rt.tray->canStartup=!opts.custom&&!opts.noConfig&&fs::is_regular_file(default_profile());try{rt.tray->startupEnabled=!swtray::registered_command().empty();}catch(...){rt.tray->canStartup=false;} };
+    auto update_tray = [&]() {
+        if (!rt.tray) return;
+        rt.tray->items.clear();
+        for (const auto& p : outputs) {
+            auto label = p->label;
+            if (!p->renderer) label += L" (unavailable)";
+            rt.tray->items.push_back({std::move(label), p->manualPause});
+        }
+        rt.tray->allPaused = allPaused;
+        // Optional UI affordances must not terminate the resident engine when
+        // a file is inaccessible or disappears.
+        rt.tray->canEdit = !opts.noConfig && (swfile::regular_file(exeDir / L"ShaderWallSettings.exe") || swfile::regular_file(opts.config));
+        rt.tray->canStartup = !opts.custom && !opts.noConfig && swfile::regular_file(opts.config);
+        try {
+            rt.tray->startupEnabled = !swtray::registered_command().empty();
+        } catch (...) {
+            rt.tray->canStartup = false;
+        }
+    };
     while (WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
         pump_messages();
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
@@ -532,8 +569,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                 auto& p = outputs[action - swtray::first_monitor];
                 p->manualPause = !p->manualPause;
             } else if (action == swtray::edit && rt.tray->canEdit) {
-                auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
-                bool native = fs::is_regular_file(editor);
+                auto editor = exeDir / L"ShaderWallSettings.exe";
+                bool native = swfile::regular_file(editor);
                 auto arg = native && !opts.custom ? std::wstring{} : (native ? std::wstring(L"--config ") : std::wstring{}) + shader_source::quote(opts.config.wstring());
                 if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", native ? editor.c_str() : L"notepad.exe", arg.c_str(), nullptr, SW_SHOWNORMAL)) <= 32) std::cerr << "Cannot open profile editor\n";
             } else if (action == swtray::startup && rt.tray->canStartup) {
@@ -569,7 +606,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     }
                     std::vector<fs::path> paths;
                     paths.reserve(targets.size());
-                    for (auto* target : targets) paths.push_back(fs::absolute(swsettings::resolve_shader(*target, opts.config, shader_source::executable_dir())).lexically_normal());
+                    for (auto* target : targets) paths.push_back(fs::absolute(swsettings::resolve_shader(*target, opts.config, exeDir)).lexically_normal());
                     for (size_t i = 0; i < outputs.size(); ++i) {
                         auto& p = outputs[i];
                         auto* target = targets[i];
@@ -675,8 +712,9 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (inspect) nextHost = now + std::chrono::milliseconds(250);
         auto wake = std::min({nextTopology, nextHost, nextTray, now + std::chrono::milliseconds(250)});
         if (opts.seconds) wake = std::min(wake, started + std::chrono::seconds(opts.seconds));
-        std::vector<HANDLE> handles{stopEvent};
-        std::vector<Output*> owners;
+        handles.clear();
+        handles.push_back(stopEvent);
+        owners.clear();
         auto nextFrame = Clock::time_point::max();
         auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
         for (auto& p : outputs) {
@@ -1041,7 +1079,7 @@ inline int entry(int argc, wchar_t** argv) {
     swmulti::validate(config);
     if (o.save || o.print) {
         if (o.save && config.all) {
-            for (size_t i = 0; i < ds.size() && config.outputs.size() < 16; ++i) {
+            for (size_t i = 0; i < ds.size() && config.outputs.size() < swmulti::maxOutputs; ++i) {
                 auto& m = ds[i];
                 if (m.id.empty() || select_monitor(ds, m.id) != static_cast<int>(i)) continue;
                 bool exists = std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return select_monitor(ds, widen(p.settings.monitor)) == static_cast<int>(i); });

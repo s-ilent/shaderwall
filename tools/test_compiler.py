@@ -80,6 +80,63 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(len(self.calls),6);self.assertFalse(self.cache.exists())
     def test_atomic_write(self):
         c.atomic_write(self.out,b'first');c.atomic_write(self.out,b'second');self.assertEqual(self.out.read_bytes(),b'second');self.assertFalse(list(self.d.glob('.shaderwall-*')))
+    def test_bounded_source(self):
+        source = self.d / 'source.glsl'
+        source.write_bytes(b'\xef\xbb\xbfline1\r\nline2\rline3')
+        self.assertEqual(c.read_source(source), 'line1\nline2\nline3')
+        self.assertEqual(c.read_bounded(source, source.stat().st_size), source.read_bytes())
+        with self.assertRaises(ValueError):
+            c.read_bounded(source, source.stat().st_size - 1)
+
+    def test_oversized_cache_rebuilds(self):
+        key = self.compile()
+        entry = self.cache / (key + '.dxbc')
+        entry.write_bytes(b'x' * 128)
+        with patch.object(c, 'MAX_DXBC', 64):
+            self.assertEqual(self.compile(), key)
+        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(entry.read_bytes(), fake_dxbc())
+
+    def test_oversized_output_preserves_previous(self):
+        self.out.write_bytes(b'previous')
+        with patch.object(c, 'MAX_DXBC', 32), self.assertRaises(ValueError):
+            self.compile()
+        self.assertEqual(self.out.read_bytes(), b'previous')
+        self.assertFalse(self.cache.exists())
+
+    def test_in_memory_compilation(self):
+        wrapped = c.wrap(SIMPLE, 'glsl')
+        metadata = c.compiler_metadata(self.tools)
+        with contextlib.redirect_stdout(io.StringIO()):
+            key, data = c.compile_bytes(wrapped, self.cache, self.tools, runner=self.runner, metadata=metadata)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(data, fake_dxbc())
+        self.assertEqual(key, self.compile(wrapped))
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.out.read_bytes(), data)
+
+    def test_atomic_replace_failure_cleans_temp(self):
+        self.out.write_bytes(b'previous')
+        with patch.object(c.os, 'replace', side_effect=OSError('synthetic failure')), self.assertRaises(OSError):
+            c.atomic_write(self.out, b'replacement')
+        self.assertEqual(self.out.read_bytes(), b'previous')
+        self.assertFalse(list(self.d.glob('.shaderwall-*')))
+
+    def test_atomic_close_failure_cleans_temp(self):
+        self.out.write_bytes(b'previous')
+        original = c.tempfile.NamedTemporaryFile
+
+        @contextlib.contextmanager
+        def fail_close(*args, **kwargs):
+            with original(*args, **kwargs) as f:
+                yield f
+            raise OSError('synthetic close failure')
+
+        with patch.object(c.tempfile, 'NamedTemporaryFile', fail_close), self.assertRaises(OSError):
+            c.atomic_write(self.out, b'replacement')
+        self.assertEqual(self.out.read_bytes(), b'previous')
+        self.assertFalse(list(self.d.glob('.shaderwall-*')))
+
     def test_missing_tool(self):
         with self.assertRaises(ValueError):c.resolve('nonexistent-shaderwall-test-tool',None)
 

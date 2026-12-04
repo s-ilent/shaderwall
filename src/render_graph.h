@@ -61,6 +61,8 @@ struct ComScope {
     ComScope() {
         if (FAILED(result) && result != RPC_E_CHANGED_MODE) check(result, "COM initialization");
     }
+    ComScope(const ComScope&) = delete;
+    ComScope& operator=(const ComScope&) = delete;
     ~ComScope() {
         if (SUCCEEDED(result)) CoUninitialize();
     }
@@ -94,7 +96,6 @@ inline Pixels decode(IWICImagingFactory* factory, const std::string& bytes, bool
     return p;
 }
 struct Surface {
-    ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11RenderTargetView> rtv;
     ComPtr<ID3D11ShaderResourceView> srv;
     float time = 0;
@@ -194,9 +195,11 @@ class Graph {
         d.Usage = D3D11_USAGE_DEFAULT;
         d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         d.MiscFlags = mips ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
-        check(dev->CreateTexture2D(&d, nullptr, &s.texture), "Buffer texture");
-        check(dev->CreateRenderTargetView(s.texture.Get(), nullptr, &s.rtv), "Buffer RTV");
-        check(dev->CreateShaderResourceView(s.texture.Get(), nullptr, &s.srv), "Buffer SRV");
+        // Both views retain the resource; the graph does not need a third reference.
+        ComPtr<ID3D11Texture2D> texture;
+        check(dev->CreateTexture2D(&d, nullptr, &texture), "Buffer texture");
+        check(dev->CreateRenderTargetView(texture.Get(), nullptr, &s.rtv), "Buffer RTV");
+        check(dev->CreateShaderResourceView(texture.Get(), nullptr, &s.srv), "Buffer SRV");
         float zero[4]{};
         ctx->ClearRenderTargetView(s.rtv.Get(), zero);
         if (mips) ctx->GenerateMips(s.srv.Get());
@@ -247,6 +250,7 @@ class Graph {
     std::array<bool, 5> ids{};
     Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height) {
         auto plan = swp::plan(package);
+        passes.reserve(package.passes.size());
         std::array<bool, 20> assetUsed{}, assetMips{};
         bool date = false, channels = false;
         // Reflect and create all shaders before allocating render targets.
@@ -309,6 +313,8 @@ class Graph {
                 }
         }
     }
+    Graph(const Graph&) = delete;
+    Graph& operator=(const Graph&) = delete;
     void draw(Frame input, ID3D11VertexShader* vs, ID3D11RenderTargetView* image, GpuTiming* timing = nullptr, GpuTiming::Slot* slot = nullptr) {
         if (frame == 0) {
             origin = input.t;

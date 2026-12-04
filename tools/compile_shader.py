@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import stat
 import subprocess
 import sys
 import tempfile
@@ -100,8 +101,36 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+MAX_SOURCE = 8 * 1024 * 1024
+MAX_DXBC = 8 * 1024 * 1024
+MAX_HLSL = 32 * 1024 * 1024
+
+
+def read_bounded(path, limit):
+    # Read at most the allowed size plus one byte, even if the file grows.
+    with path.open('rb') as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f'{path.name} is not a regular file')
+        if info.st_size > limit:
+            raise ValueError(f'{path.name} exceeds {limit} byte limit')
+        data = f.read(info.st_size + 1)
+    if len(data) != info.st_size:
+        raise ValueError(f'{path.name} changed size during read')
+    return data
+
+
+def read_source(path):
+    # Match read_text's universal newline handling, including UTF-8 BOMs.
+    return read_bounded(path, MAX_SOURCE).decode('utf-8-sig').replace('\r\n', '\n').replace('\r', '\n')
+
+
 def fingerprint(path):
-    return {'path': str(path), 'sha256': sha(path.read_bytes())}
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return {'path': str(path), 'sha256': digest.hexdigest()}
 
 
 def valid_dxbc(data):
@@ -123,18 +152,15 @@ def valid_dxbc(data):
 
 def atomic_write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.shaderwall-', delete=False) as f:
-        tmp = Path(f.name)
-        try:
-            f.write(data)
-        except BaseException:
-            f.close()
-            tmp.unlink(missing_ok=True)
-            raise
+    tmp = None
     try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.shaderwall-', delete=False) as f:
+            tmp = Path(f.name)
+            f.write(data)
         os.replace(tmp, path)
     finally:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def run(args, cwd):
@@ -150,37 +176,56 @@ def default_cache():
     return Path(os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache') / 'ShaderWall' / 'compiler-v1'
 
 
-def compile_source(wrapped, output, cache, tools, translate_only=False, runner=run):
+def compiler_metadata(tools, translate_only=False):
     # Include wrapper, pipeline implementation and tool executables in the key.
     # Tool-dependent DLL changes may require --no-cache or a cache purge.
-    metadata = {'pipeline': sha(Path(__file__).read_bytes()), 'tools': [fingerprint(x) for x in tools],
-                'stage': 'hlsl' if translate_only else 'dxbc'}
-    key = sha(json.dumps(metadata, sort_keys=True).encode() + b'\0' + wrapped.encode())
+    return {'pipeline': sha(Path(__file__).read_bytes()), 'tools': [fingerprint(x) for x in tools],
+            'stage': 'hlsl' if translate_only else 'dxbc'}
+
+
+def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metadata=None):
+    # A package uses the same toolchain snapshot for each of its passes.
+    if metadata is None:
+        metadata = compiler_metadata(tools, translate_only)
+    source = wrapped.encode('utf-8')
+    key = sha(json.dumps(metadata, sort_keys=True).encode() + b'\0' + source)
     suffix = '.hlsl' if translate_only else '.dxbc'
+    limit = MAX_HLSL if translate_only else MAX_DXBC
     entry = cache / (key + suffix) if cache is not None else None
+
     def valid(b):
         return bool(b.strip()) if translate_only else valid_dxbc(b)
-    if entry is not None and entry.is_file():
-        data = entry.read_bytes()
-        if valid(data):
-            atomic_write(output, data)
-            print('ShaderWall compiler: cache hit ' + key[:12], flush=True)
-            return key
+
+    if entry is not None:
+        try:
+            data = read_bounded(entry, limit)
+        except (FileNotFoundError, ValueError):
+            # A missing or oversized cache entry is a miss, not a compile failure.
+            pass
+        else:
+            if valid(data):
+                print('ShaderWall compiler: cache hit ' + key[:12], flush=True)
+                return key, data
     with tempfile.TemporaryDirectory(prefix='shaderwall-compile-') as folder:
         d = Path(folder)
         glsl, spv, hlsl, dxbc = [d/n for n in ('input.frag','shader.spv','shader.hlsl','shader.dxbc')]
-        glsl.write_bytes(wrapped.encode('utf-8'))
+        glsl.write_bytes(source)
         runner([tools[0], '-V', '--target-env', 'vulkan1.0', '-S', 'frag', '-o', spv, glsl], d)
         runner([tools[1], spv, '--hlsl', '--shader-model', '50', '--output', hlsl], d)
         if not translate_only:
             runner([tools[2], '/nologo', '/T', 'ps_5_0', '/E', 'main', '/O3', '/Ges', '/Fo', dxbc, hlsl], d)
-        data = (hlsl if translate_only else dxbc).read_bytes()
+        data = read_bounded(hlsl if translate_only else dxbc, limit)
         if not valid(data):
             raise ValueError('Compiler output is not a valid-looking ' + suffix + ' file')
         if entry is not None:
             atomic_write(entry, data)
-        atomic_write(output, data)
     print('ShaderWall compiler: compiled ' + key[:12], flush=True)
+    return key, data
+
+
+def compile_source(wrapped, output, cache, tools, translate_only=False, runner=run):
+    key, data = compile_bytes(wrapped, cache, tools, translate_only, runner)
+    atomic_write(output, data)
     return key
 
 
@@ -205,7 +250,7 @@ def main():
         kind = a.format or a.input.suffix.lower().lstrip('.')
         if kind not in ('glsl','json'):
             raise ValueError('Expected .glsl or .json')
-        wrapped = wrap(a.input.read_text(encoding='utf-8-sig'), kind, a.hdr)
+        wrapped = wrap(read_source(a.input), kind, a.hdr)
         if a.wrap_only:
             atomic_write(a.output, wrapped.encode())
             return 0

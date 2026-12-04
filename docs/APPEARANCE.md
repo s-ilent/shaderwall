@@ -17,7 +17,7 @@ accent=76aaa5
 
 Accents are adjusted to maintain visibility on control surfaces; the chosen color in the picker remains the requested value. This is not a full accessibility certification. UI scale multiplies native window DPI and is reapplied from a fresh style on each change, avoiding cumulative scaling. The navigation sidebar switches to a combo when space is limited. Profile actions and a scrollable status area remain below the scrolling content. Toggles use public ImGui navigation APIs; keyboard focus, activation and disabled behavior should be validated on Windows. The editor's swapchain remains SDR. Preview images are not tinted by the UI.
 
-The library remains the existing selected-item thumbnail list; a full thumbnail grid, icon font, diagnostic charts and arbitrary custom palette files are deferred. There is no change to renderer, adaptive scheduler, IPC, import worker or screensaver behavior.
+The 0.13 library used a selected-item thumbnail list; 0.14 adds the [thumbnail grid](WALLPAPER-LIBRARY.md). Icon font, diagnostic charts and arbitrary custom palette files are deferred. There is no change to renderer, adaptive scheduler, IPC, import worker or screensaver behavior.
 
 ## Validation
 

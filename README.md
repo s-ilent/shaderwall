@@ -1,4 +1,6 @@
-# ShaderWall 0.13.0 RC1 — Themed settings editor
+# ShaderWall 0.14.0 RC1 — Wallpaper gallery
+
+**0.14 RC1:** Responsive, clipped thumbnail grid, lazy bounded cache, SDR/HDR and title filters, profile selection in Library, larger selected preview. No automatic shader execution. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows GUI validation pending.
 
 **0.13 RC1:** Editor-only semantic theme presets, live appearance changes, Windows light/dark preference, installed Segoe UI/Consolas fonts, density and scaling, navigation sidebar and persistent save/status area. See [Appearance](docs/APPEARANCE.md). Windows GUI validation pending.
 

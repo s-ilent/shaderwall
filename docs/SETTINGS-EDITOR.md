@@ -44,9 +44,7 @@ use an SDR Reinhard mapping followed by sRGB encoding (negative RGB clipped
 for display only). This is not a physical HDR or wide-gamut preview. GLSL
 compilation is synchronous on explicit preview request and can take time;
 no shader executes just by selecting it. Very expensive shaders can still
-stall the GPU, and package assets retain normal graph memory limits. No
-thumbnail library or online catalogue in this candidate. Unicode paths are
-preserved; the bundled default ImGui font may not display all glyphs.
+stall the GPU, and package assets retain normal graph memory limits. The local thumbnail library is described in [Wallpaper library](WALLPAPER-LIBRARY.md); no online catalogue. Unicode paths are preserved; installed Windows fonts and the ImGui fallback may not display all glyphs.
 
 Save validates profile structure and file existence, checks for an external
 edit since load, and uses the existing atomic write. This is not a concurrent

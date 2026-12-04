@@ -1,3 +1,11 @@
+# 0.14.0 RC1 (candidate)
+
+- Responsive thumbnail grid with one to six columns, clipped rows, keyboard selection and full-title tooltips.
+- Title and SDR/HDR filtering, direct target profile selection and larger selected preview (same bounded render resolution).
+- Editor-only 48-slot LRU thumbnail cache, at most four load attempts per frame, negative cache for missing/corrupt images, frame pinning and deferred invalidation.
+- Cache released when leaving Library or minimizing editor; no shader execution when browsing.
+- Portable gallery tests and hidden Windows draw/cache regressions; Windows validation pending.
+
 # 0.13.0 RC1 (candidate)
 
 - Original semantic palettes, live appearance presets and custom accents with contrast adjustment.

@@ -19,7 +19,7 @@ MAX_TOTAL = 128 * 1024 * 1024
 EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
 LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
-DOCS = ('README.md', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
+DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
         'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md')
 # ABI fixtures stay in the source validation tree, not the distribution.
 TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))
@@ -118,7 +118,7 @@ def verify(path):
         if m['schema']!=1 or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
         if set(names)!=set(m['files'])|{'manifest.json'}:raise ValueError('Unexpected or missing files')
         # Both schema-1 inventories stay verifiable; a partial mix does not.
-        actual_docs = {n for n in names if n == 'README.md' or n.startswith('docs/')}
+        actual_docs = {n for n in names if n in ('README.md', 'LICENSE') or n.startswith('docs/')}
         legacy = actual_docs == set(LEGACY_DOCS)
         if not legacy and actual_docs != set(DOCS):raise ValueError('Unexpected or missing documentation')
         required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())

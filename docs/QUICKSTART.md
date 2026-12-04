@@ -6,7 +6,7 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 
 - 64-bit Windows 10 or later, with a Direct3D 11 adapter that supports shader model 5.0.
 - Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK.
-- Python 3 for the verification pipeline and shader import tools.
+- Python 3.11 or later for the verification pipeline and shader import tools.
 - Git only if you want the settings editor, whose pinned Dear ImGui dependency is fetched through Git.
 
 ## Build

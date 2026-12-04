@@ -48,7 +48,13 @@ Modernization, readability and Core Guidelines families are deliberately absent.
 
 ## Findings
 
-859 findings across four translation units.
+Roughly 850 findings across four translation units, dominated by three classes.
+
+The exact total depends on how the compiler resolves system headers: a bare
+clang-tidy run reports 859, a run with a partial `INCLUDE` set reports far
+fewer because some headers stop resolving. Counts are therefore recorded as
+a baseline rather than a threshold. The gate fails on errors, not on this
+number changing.
 
 | Check | Count | Class |
 |---|---|---|

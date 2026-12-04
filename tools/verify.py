@@ -11,6 +11,7 @@ counts as a pass. Usage:
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -40,9 +41,21 @@ def which(name):
     return shutil.which(name)
 
 
-def run(args, cwd=ROOT, timeout=900, encoding=None):
+def clean_environment():
+    """Drop the variables vcvars exports.
+
+    INCLUDE and CL change how clang-cl resolves system headers, which silently
+    changes the diagnostic set. The compilation database carries the real flags,
+    so analysis must not inherit a second, conflicting configuration.
+    """
+    drop = {'INCLUDE', 'CL', 'LIB', 'LIBPATH', '_CL_', 'VSCMD_ARG_TGT_ARCH'}
+    return {k: v for k, v in os.environ.items() if k.upper() not in drop}
+
+
+def run(args, cwd=ROOT, timeout=900, encoding=None, env=None):
     try:
-        return subprocess.run(args, cwd=str(cwd), capture_output=True, text=True, encoding=encoding, errors='replace', timeout=timeout)
+        return subprocess.run(args, cwd=str(cwd), capture_output=True, text=True,
+                              encoding=encoding, errors='replace', timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return subprocess.CompletedProcess(args, 127, '', str(exc))
 
@@ -178,7 +191,7 @@ def tidy():
     notes = 0
     started = time.time()
     for unit in units:
-        proc = run([tool, '-p', str(db.parent), '--quiet', str(unit)])
+        proc = run([tool, '-p', str(db.parent), '--quiet', str(unit)], env=clean_environment())
         text = proc.stdout + proc.stderr
         errors = len(re.findall(r'error:', text))
         warns = len(re.findall(r'warning:', text))

@@ -1,6 +1,6 @@
 #pragma once
-#include "metrics.h"
 #include "version.h"
+#include "metrics.h"
 #include <cstdio>
 #include <stdexcept>
 #include <utility>

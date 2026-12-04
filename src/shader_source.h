@@ -66,7 +66,7 @@ inline bool uses_date(const std::string& bytes){
     if(FAILED(D3DReflect(bytes.data(),bytes.size(),IID_ID3D11ShaderReflection,reinterpret_cast<void**>(reflection.GetAddressOf()))))throw std::runtime_error("Cannot reflect DXBC; use ShaderWall compiler output with reflection retained");
     D3D11_SHADER_DESC desc{};if(FAILED(reflection->GetDesc(&desc)))throw std::runtime_error("Cannot inspect shader resources");
     bool date=false;
-    for(UINT i=0;i<desc.BoundResources;++i){D3D11_SHADER_INPUT_BIND_DESC bind{};if(FAILED(reflection->GetResourceBindingDesc(i,&bind))||bind.Type!=D3D_SIT_CBUFFER||bind.BindCount!=1||bind.BindPoint>1)throw std::runtime_error("Unsupported shader resource binding (0.3 supports only b0/b1)");
+    for(UINT i=0;i<desc.BoundResources;++i){D3D11_SHADER_INPUT_BIND_DESC bind{};if(FAILED(reflection->GetResourceBindingDesc(i,&bind))||bind.Type!=D3D_SIT_CBUFFER||bind.BindCount!=1||bind.BindPoint>1)throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports only b0/b1)");
         auto* cb=reflection->GetConstantBufferByName(bind.Name);D3D11_SHADER_BUFFER_DESC buffer{};if(!cb||FAILED(cb->GetDesc(&buffer))||buffer.Size>(bind.BindPoint==0?32u:16u))throw std::runtime_error("DXBC constant-buffer ABI mismatch");
         if(bind.BindPoint==1)date=true;
     }

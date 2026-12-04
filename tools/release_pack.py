@@ -17,13 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2}
-DOCS = ('README.md', 'README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md')
+DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md'))
 TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 def digest(b): return hashlib.sha256(b).hexdigest()
 
 def version(root):
-    m = re.search(r'^#define SW_VERSION_LABEL "([0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+)"$', (root/'version.h').read_text(), re.M)
+    m = re.search(r'^#define SW_VERSION_LABEL "([0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+)"$', (root/'src'/'version.h').read_text(), re.M)
     if not m: raise ValueError('Missing candidate version')
     return m.group(1)
 

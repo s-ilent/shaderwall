@@ -17,14 +17,15 @@ import tempfile
 HEADER = '''#version 450
 // ShaderWall ABI 0.3: b0 is two 16-byte registers, b1 is local date.
 layout(std140, set=0, binding=0) uniform SWFrame {
-    vec4 resolution_time;
+    vec3 resolution;
+    float time;
     vec4 delta_frame_padding;
 } sw;
 layout(std140, set=0, binding=1) uniform SWDate {
     vec4 date;
 } sw_date;
-#define iResolution (sw.resolution_time.xyz)
-#define iTime (sw.resolution_time.w)
+#define iResolution (sw.resolution)
+#define iTime (sw.time)
 #define iTimeDelta (sw.delta_frame_padding.x)
 #define iFrame (int(floatBitsToUint(sw.delta_frame_padding.y)))
 #define iFrameRate (iTimeDelta > 0.0 ? 1.0 / iTimeDelta : 0.0)

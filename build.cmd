@@ -6,13 +6,13 @@ if errorlevel 1 (
   echo Run from an x64 Native Tools Command Prompt for Visual Studio.
   exit /b 1
 )
-rc /nologo /fo ShaderWall-version.res version.rc || exit /b 1
-rc /nologo /d SW_LAUNCHER /fo ShaderWallStartup-version.res version.rc || exit /b 1
-cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 main.cpp ShaderWall-version.res /Fe:ShaderWall.exe /link d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib dwmapi.lib user32.lib wtsapi32.lib psapi.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib advapi32.lib
+rc /nologo /fo ShaderWall-version.res src\version.rc || exit /b 1
+rc /nologo /d SW_LAUNCHER /fo ShaderWallStartup-version.res src\version.rc || exit /b 1
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\main.cpp ShaderWall-version.res /Fe:ShaderWall.exe /link d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib dwmapi.lib user32.lib wtsapi32.lib psapi.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib advapi32.lib
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 startup.cpp ShaderWallStartup-version.res /Fe:ShaderWallStartup.exe /link /SUBSYSTEM:WINDOWS
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\startup.cpp ShaderWallStartup-version.res /Fe:ShaderWallStartup.exe /link /SUBSYSTEM:WINDOWS
 if errorlevel 1 exit /b 1
-rc /nologo /d SW_SAVER /fo ShaderWallSaver-version.res version.rc || exit /b 1
-rc /nologo /fo ShaderWallSaver-dialog.res saver.rc || exit /b 1
-cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 saver.cpp ShaderWallSaver-version.res ShaderWallSaver-dialog.res /Fe:ShaderWall.scr /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib user32.lib gdi32.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib comdlg32.lib advapi32.lib
+rc /nologo /d SW_SAVER /fo ShaderWallSaver-version.res src\version.rc || exit /b 1
+rc /nologo /fo ShaderWallSaver-dialog.res src\saver.rc || exit /b 1
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\saver.cpp ShaderWallSaver-version.res ShaderWallSaver-dialog.res /Fe:ShaderWall.scr /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib user32.lib gdi32.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib comdlg32.lib advapi32.lib
 exit /b %errorlevel%

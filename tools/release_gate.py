@@ -29,7 +29,7 @@ def main():
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.fixture'):
+        if len(rel.parts)==1 and src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.fixture','.h','.cpp','.rc','.md'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
@@ -47,21 +47,21 @@ def main():
     py=sys.executable
     try:
         cmd('build','build.cmd')
-        for name in ('settings','glsl','graph','hdr','multi','saver'):cmd(name,'validate_'+name+'.cmd')
+        for name in ('settings','glsl','graph','hdr','multi','saver','static'):cmd(name,'validate_'+name+'.cmd')
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
             binary=build/'validation'/(name+'_test.exe')
-            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4',name+'_test.cpp','/Fe:'+str(binary)])
+            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/I','src','tests/'+name+'_test.cpp','/Fe:'+str(binary)])
             args=[binary] if name in ('pacing','metrics') else [binary,out/(name+'-synthetic')]
             step('run-'+name,args)
-        step('check-report',[py,'check_report.py',out/'report-synthetic'])
+        step('check-report',[py,'tests/check_report.py',out/'report-synthetic'])
         step('check-graph-report',[py,'tools/check_graph_report.py',out/'report_graph-synthetic'])
         # Existing validators execute shader draws only into application-owned targets; corpus only creates pixel shaders.
         corpus=out/'corpus';step('corpus',[py,'tools/corpus_check.py','compatibility','--out',corpus,'--compile'])
         r=json.loads((corpus/'corpus.json').read_text(encoding='utf-8'));cases={x['path']:x for x in r['rows']}
         expected={'arrays.glsl','common.json','derivatives.glsl','graph.json','integer.glsl','math.glsl'}
         if set(cases)!=expected|{'unsupported-audio.json'} or any(cases[n]['status']!='compiled' for n in expected) or cases['unsupported-audio.json']['status']!='unsupported':raise RuntimeError('Fixture classification mismatch')
-        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','corpus_probe.cpp','/Fe:corpus_probe.exe','/link','d3d11.lib'])
+        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','tests/corpus_probe.cpp','/Fe:corpus_probe.exe','/link','d3d11.lib'])
         step('corpus-warp-create',[build/'corpus_probe.exe',*[corpus/b['file'] for n in sorted(expected) for b in cases[n]['bytecode']]])
         step('version',[build/'ShaderWall.exe','--version']);expected_version='ShaderWall '+rp.version(ROOT)
         if (out/'version.log').read_text().strip()!=expected_version:raise RuntimeError('Binary version mismatch')

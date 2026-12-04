@@ -9,6 +9,7 @@
 #include <utility>
 #include "pacing.h"
 #include "performance_policy.h"
+#include "workload_win.h"
 namespace swperf {
 inline bool fullscreen_rect(const RECT& window,const RECT& monitor){
     // Cover the entire physical monitor, not merely the work area. Tolerance is
@@ -36,14 +37,16 @@ inline bool scan(const std::vector<std::wstring>& rules,bool& matched){
     DWORD error=GetLastError();CloseHandle(snapshot);return error==ERROR_NO_MORE_FILES;
 }
 struct GamePause {
-    bool fullscreenEnabled=false,fullscreen=false,application=false,warned=false;std::vector<std::wstring> rules;
+    bool fullscreenEnabled=false,fullscreen=false,application=false,warned=false,gpuEnabled=false;GpuWatch gpu;int lastGpu=2;std::vector<std::wstring> rules;
     Clock::time_point nextWindow{},nextProcess{};PauseLatch latch;unsigned logged=0;
-    void add(bool full,const std::string& apps){fullscreenEnabled|=full;for(auto& name:names(apps)){auto w=std::filesystem::u8path(name).wstring();if(std::none_of(rules.begin(),rules.end(),[&](const auto& old){return CompareStringOrdinal(old.c_str(),-1,w.c_str(),-1,TRUE)==CSTR_EQUAL;}))rules.push_back(std::move(w));}}
+    void add(bool full,const std::string& apps,bool automatic){fullscreenEnabled|=full;gpuEnabled|=automatic;for(auto& name:names(apps)){auto w=std::filesystem::u8path(name).wstring();if(std::none_of(rules.begin(),rules.end(),[&](const auto& old){return CompareStringOrdinal(old.c_str(),-1,w.c_str(),-1,TRUE)==CSTR_EQUAL;}))rules.push_back(std::move(w));}}
+    bool enabled()const noexcept{return gpuEnabled||fullscreenEnabled||!rules.empty();}
     unsigned reasons(Clock::time_point now){
         if(fullscreenEnabled&&now>=nextWindow){nextWindow=now+std::chrono::milliseconds(250);fullscreen=fullscreen_now();}
         if(!rules.empty()&&now>=nextProcess){nextProcess=now+std::chrono::seconds(1);bool found=false;if(scan(rules,found)){application=found;warned=false;}else if(!warned){std::cerr<<"Pause application scan unavailable; retaining last known state\n";warned=true;}}
-        unsigned active=latch.update((fullscreen?1u:0u)|(application?2u:0u),now);
-        if(active!=logged){std::cout<<"Global pause:"<<(active&1?" fullscreen/presentation":"")<<(active&2?" application-running":"")<<(!active?" none":"")<<'\n';logged=active;}
+        int state=gpuEnabled?gpu.read():0;if(gpuEnabled&&state!=lastGpu){if(state<0||state==3)std::cerr<<"GPU workload counters unavailable; "<<(state==3?"retaining recent pause":"automatic detection temporarily unavailable")<<'\n';else if(lastGpu<0||lastGpu==3)std::cout<<"GPU workload counters restored\n";lastGpu=state;}
+        unsigned active=latch.update((fullscreen?1u:0u)|(application?2u:0u)|((state==1||state==3)?4u:0u)|(state==2?8u:0u),now);
+        if(active!=logged){std::cout<<"Global pause:"<<(active&1?" fullscreen/presentation":"")<<(active&2?" application-running":"")<<(active&4?" gpu-workload":"")<<(active&8?" gpu-counter-warmup":"")<<(!active?" none":"")<<'\n';logged=active;}
         return active;
     }
 };

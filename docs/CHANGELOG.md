@@ -1,3 +1,9 @@
+# 0.9.0 RC2 (candidate)
+
+- Default automatic per-process WDDM GPU-engine workload suspension on a low-priority sampler thread, independent of window geometry.
+- Optional legacy fullscreen and executable rules; no executable list required.
+- Portable workload policy and native PDH validation. Thresholds and Windows integration pending hardware validation.
+
 # 0.9.0 RC1 (candidate)
 
 - Global fullscreen and explicit running-application pause, all outputs; separate from per-monitor occlusion.

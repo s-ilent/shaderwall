@@ -1,6 +1,6 @@
-# ShaderWall 0.9.0 RC1 — game-aware pause and adaptive GPU budget
+# ShaderWall 0.9.0 RC2 — automatic workload pause and adaptive GPU budget
 
-**New:** global fullscreen / executable pause rules and opt-in per-output GPU-time budgets. See [performance settings and validation](docs/PERFORMANCE.md).
+**New:** default vendor-neutral WDDM GPU-workload suspension across all monitors; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
 
 Rebased onto uploaded Git commit `1174ded1aa1409576e9e551c3e90af8922e31aea`. Build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`. See [screensaver](docs/SCREENSAVER.md), [static scheduling](docs/STATIC-SHADERS.md), [release gates](docs/RELEASE-GATES.md), [quick start](docs/QUICKSTART.md) and [compatibility](docs/COMPATIBILITY.md). This is a source candidate; Windows validation pending.
 

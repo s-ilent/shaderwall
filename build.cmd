@@ -8,7 +8,7 @@ if errorlevel 1 (
 )
 rc /nologo /fo ShaderWall-version.res src\version.rc || exit /b 1
 rc /nologo /d SW_LAUNCHER /fo ShaderWallStartup-version.res src\version.rc || exit /b 1
-cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\main.cpp ShaderWall-version.res /Fe:ShaderWall.exe /link d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib dwmapi.lib user32.lib wtsapi32.lib psapi.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib advapi32.lib
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\main.cpp ShaderWall-version.res /Fe:ShaderWall.exe /link d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib dwmapi.lib user32.lib wtsapi32.lib psapi.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib advapi32.lib pdh.lib
 if errorlevel 1 exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\startup.cpp ShaderWallStartup-version.res /Fe:ShaderWallStartup.exe /link /SUBSYSTEM:WINDOWS
 if errorlevel 1 exit /b 1

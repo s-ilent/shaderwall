@@ -1,55 +1,61 @@
-# Game-aware pause and adaptive performance (0.9.0 RC1)
+# Automatic workload suspension and adaptive performance (0.9.0 RC2)
 
-## Start here
+## Default policy — no game list required
 
-In the existing v2 multi.ini `[defaults]` section, add or replace:
+Existing profiles gain `pause_gpu=true` unless they explicitly opt out. No configuration
+or window size requirement. New profiles default to `pause_fullscreen=false` and an
+empty `pause_apps`; older profiles that explicitly saved fullscreen or executable rules
+retain them. To use only automatic workload detection for an existing profile:
 
-```ini
-pause_fullscreen=true
-pause_apps=Game.exe;OtherGame.exe
-gpu_budget=50
+```bat
+ShaderWall.exe --multi --pause-gpu --no-pause-fullscreen --pause-apps ""
 ```
 
-Use executable **basenames** from Task Manager's Details tab. No wildcards or paths;
-comparison is case-insensitive, same Windows session only. Empty `pause_apps=` disables
-explicit rules. Fullscreen pause is enabled by default, and can be disabled separately.
-For a temporary run, `ShaderWall.exe --multi --gpu-budget 50 --pause-apps "Game.exe;OtherGame.exe"`.
-Add `--save-settings` to persist the overrides; CLI overrides apply to all output sections.
-Edit the current profile rather than recreating it to retain per-display HDR choices.
-Both v1 and v2 profiles support the new optional fields; older profiles migrate with
-fullscreen enabled, empty executable list, and adaptive budget disabled.
+Add `--save-settings` to persist these settings. For a single-output profile omit
+`--multi`. To disable automatic detection, use `--no-pause-gpu` or `pause_gpu=false`.
+`--no-pause` only disables the original per-monitor foreground coverage rule.
 
-## Pause semantics
+## Automatic detection
 
-* Per-output foreground coverage (`pause` / `--no-pause`) is unchanged.
-* Global fullscreen detection combines the documented shell notification state
-  (exclusive Direct3D fullscreen, presentation mode, user-not-present) with a visible
-  foreground window covering an entire physical monitor. Normal decorated maximized
-  windows are excluded from the geometric test. Fullscreen video may intentionally
-  trigger the same rule; this is not a reliable universal game classifier.
-* `pause_apps` stops **all** wallpaper outputs while a listed executable is alive,
-  including windowed and minimized games. Process snapshots are read-only and scoped
-  to matching process IDs in the current session; no hooks, injection, game memory
-  inspection, GPU process monitoring or elevation. A snapshot failure retains the
-  last known match and logs a warning. Only basename identity is checked.
-* For multi profiles, fullscreen flags are ORed and executable lists are unioned across
-  defaults and all configured sections. A trigger from any section pauses every output.
-  Set `pause_fullscreen=false` in defaults and overrides to disable globally, or use
-  `--no-pause-fullscreen`. `--no-pause` only disables the preexisting per-output heuristic.
-* Window state is sampled at most every 250 ms, executable list at most once a second.
-  Resume is debounced by 500 ms from the last observed active state. These are polling
-  intervals, not hard realtime latency bounds. No new draw/Present, no reload or
-  renderer reattachment while globally paused in the main loops. Initial single-output
-  setup can still allocate/compile before the first poll. Pending GPU work is not
-  preempted; resources and the last frame remain resident. Topology/device recovery
-  may release invalid resources. Windows desktop composition is outside our control.
-* Animation time does not advance during the pause, and feedback remains intact unless
-  the device/desktop has to be recreated. No catch-up frame burst. Diagnostic logs show
-  `Global pause: fullscreen/presentation`, `application-running`, or `none`.
-* Benchmark mode deliberately bypasses the new pause policy and budget to preserve the
-  validated historical measurement semantics. Explicit `--preview` bypasses global
-  pause as well. The screensaver renderer itself is unchanged; the wallpaper can pause
-  when the shell reports user-not-present. Secure desktop behavior remains unverified.
+A low-priority worker samples Windows WDDM `GPU Engine(*)/Utilization Percentage`
+using PDH's English-counter API and wildcard formatted arrays. There is no vendor DLL,
+admin requirement, ETW trace session, process injection, game catalog or cloud service.
+The main render loop observes the worker's atomic result; PDH collection does not run
+on the rendering thread. A first sample warms up the rate counter, then sampling is
+approximately once per second. Every valid 3D/compute/CUDA/graphics instance is
+considered across adapters. Copy and video decode/encode engines do not trigger by
+themselves. Exclude ShaderWall's own PID, the shell PID, DWM and other sessions. Use the
+busiest individual engine for each process, not a sum of unrelated engines.
+
+* Trigger on a foreground process using at least 3% of an eligible engine or any other
+  same-session process using at least 15%. Thresholds are initial conservative defaults,
+  not tuned from hardware data. No check of fullscreen or window dimensions is involved.
+* Suspend every wallpaper output until eight seconds of valid quiet samples have
+  elapsed, plus the existing 500 ms pause debounce. Active background workloads also
+  suspend wallpapers, even after switching away. A lightweight or idle game can fall
+  below these thresholds; this is a workload detector, not an authoritative game detector.
+* The first warm-up temporarily suspends submissions. Unavailable counters log a warning,
+  retain recent workload suspension for at most ten seconds of invalid observations,
+  and retry after five seconds. Unknown is not reported as measured idle. If the provider
+  blocks, its thread may remain in the provider; shutdown joins the thread, not a hard
+  realtime timeout. Threshold tuning and sampling overhead require real hardware testing.
+* Foreground detection uses the HWND's process ID; a renderer hosted by another process
+  can instead meet the background threshold. Browsers, editors and compute tasks can
+  trigger legitimately. Video playback can still trigger if it also uses the 3D engine.
+* Global pause rules are ORed across defaults and all configured outputs. The optional
+  explicit executable list matches basenames, not paths, and fullscreen heuristics are
+  retained only for opt-in compatibility. Neither is required for ordinary operation.
+* During global suspension, no new wallpaper draw/Present, reload or reattachment.
+  The last frame and resources remain resident, animation and feedback state survive
+  unless recovery invalidates the device. Previously submitted work is not preempted.
+  The single-output path can still create initial resources before its first pause check.
+* Benchmarks and explicit preview bypass automatic detection and retain fixed cadence.
+  The screensaver renderer is unchanged. DWM composition and panel power are outside
+  ShaderWall's control.
+
+References: Microsoft DirectX blog, [GPUs in Task Manager](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/);
+[PDH formatted counter arrays](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcounterarrayw),
+[English counter paths](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw).
 
 ## Adaptive budget
 
@@ -87,14 +93,17 @@ Example estimates with a 50 ms/s budget and 20 FPS ceiling:
 Run `validate_release.cmd ..\ShaderWall-validation-0.9`, which includes `validate_performance.cmd`
 after graph compilation. The performance validator checks portable policy, same-session
 process enumeration using its own executable, negative-coordinate fullscreen geometry,
+valid WDDM PDH GPU-engine samples, exclusion of the current process, sampler cancellation,
 and real hardware aggregate-only offscreen graph timing/readback. No visible window
 or foreground manipulation. `validate_settings` tests temporary profile CLI roundtrip.
 
 With explicit permission only, use existing Dell/Spectrum profile copies and verify:
-1. Set a benign process already running as a rule; both rates settle at zero, no reloads;
-   remove it from the running process set normally (user closes the process, not agent).
-2. A real game fullscreen/borderless and windowed with explicit basename: both pause,
-   even after Alt+Tab. Resume after close; no lost DXGI readiness or time jump.
+1. Use an isolated profile with `pause_gpu=true`, `pause_fullscreen=false`, and
+   `pause_apps=`. Confirm both outputs pause during an actual GPU workload, including
+   windowed/borderless games and a background compute workload. Do not manipulate focus.
+2. Observe Alt+Tab, lightweight games and idle menus; report misses and false positives
+   rather than claiming universal game recognition. Verify eight-second quiet hysteresis,
+   no lost DXGI readiness or time jump, and measure idle sampler CPU overhead.
 3. A known heavy shader with multiple budgets, then a cheap shader. Verify effective
    cadence, sample counts and GPU cost; test missing/disjoint timestamp handling,
    static latch, feedback persistence and reload. Benchmarks must remain fixed cadence.

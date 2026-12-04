@@ -17,7 +17,7 @@ struct Settings {
     std::string shader, monitor="primary"; // monitor is primary or an OS monitor interface path.
     double fps=20,scale=.5;
     bool hdr=false,pause=true,recovery=true;
-    bool pauseFullscreen=true;std::string pauseApps;double gpuBudget=0;
+    bool pauseFullscreen=false,pauseGpu=true;std::string pauseApps;double gpuBudget=0;
 };
 inline bool utf8(const std::string& s){
     for(size_t i=0;i<s.size();){unsigned a=static_cast<unsigned char>(s[i++]);if(a<0x80){if(a<32||a==127)return false;continue;}
@@ -43,11 +43,11 @@ inline Settings parse(std::string text){
         auto eq=line.find('=');if(eq==std::string::npos)throw std::runtime_error("Expected key=value in settings line "+std::to_string(n));auto k=line.substr(0,eq),v=line.substr(eq+1);
         if(!seen.insert(k).second)throw std::runtime_error("Duplicate settings key: "+k);
         if(k=="version"){if(v!="1")throw std::runtime_error("Unsupported settings version");}
-        else if(k=="shader")s.shader=v;else if(k=="monitor")s.monitor=v;else if(k=="fps")s.fps=number(v);else if(k=="scale")s.scale=number(v);else if(k=="hdr")s.hdr=boolean(v);else if(k=="pause")s.pause=boolean(v);else if(k=="recovery")s.recovery=boolean(v);else if(k=="pause_fullscreen")s.pauseFullscreen=boolean(v);else if(k=="pause_apps")s.pauseApps=v;else if(k=="gpu_budget")s.gpuBudget=number(v);else throw std::runtime_error("Unknown settings key: "+k);
+        else if(k=="shader")s.shader=v;else if(k=="monitor")s.monitor=v;else if(k=="fps")s.fps=number(v);else if(k=="scale")s.scale=number(v);else if(k=="hdr")s.hdr=boolean(v);else if(k=="pause")s.pause=boolean(v);else if(k=="recovery")s.recovery=boolean(v);else if(k=="pause_fullscreen")s.pauseFullscreen=boolean(v);else if(k=="pause_gpu")s.pauseGpu=boolean(v);else if(k=="pause_apps")s.pauseApps=v;else if(k=="gpu_budget")s.gpuBudget=number(v);else throw std::runtime_error("Unknown settings key: "+k);
     }
     if(!seen.count("version"))throw std::runtime_error("Settings version=1 is required");validate(s);return s;
 }
-inline std::string serialize(const Settings& s){validate(s);std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<std::boolalpha<<"version=1\nshader="<<s.shader<<"\nmonitor="<<s.monitor<<"\nfps="<<s.fps<<"\nscale="<<s.scale<<"\nhdr="<<s.hdr<<"\npause="<<s.pause<<"\nrecovery="<<s.recovery<<"\npause_fullscreen="<<s.pauseFullscreen<<"\npause_apps="<<s.pauseApps<<"\ngpu_budget="<<s.gpuBudget<<'\n';auto bytes=out.str();if(bytes.size()>max_bytes)throw std::runtime_error("Settings exceeds 64 KiB");return bytes;}
+inline std::string serialize(const Settings& s){validate(s);std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<std::boolalpha<<"version=1\nshader="<<s.shader<<"\nmonitor="<<s.monitor<<"\nfps="<<s.fps<<"\nscale="<<s.scale<<"\nhdr="<<s.hdr<<"\npause="<<s.pause<<"\nrecovery="<<s.recovery<<"\npause_fullscreen="<<s.pauseFullscreen<<"\npause_gpu="<<s.pauseGpu<<"\npause_apps="<<s.pauseApps<<"\ngpu_budget="<<s.gpuBudget<<'\n';auto bytes=out.str();if(bytes.size()>max_bytes)throw std::runtime_error("Settings exceeds 64 KiB");return bytes;}
 inline Settings load(const std::filesystem::path& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open settings file");std::string bytes(max_bytes+1,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));if(f.bad())throw std::runtime_error("Cannot read settings file");bytes.resize(static_cast<size_t>(f.gcount()));return parse(bytes);}
 inline std::filesystem::path resolve_shader(const Settings& s,const std::filesystem::path& config,const std::filesystem::path& exe){
     if(s.shader.empty())return exe/"shaders"/(s.hdr?"hdr-aurora.hlsl":"aurora.hlsl");

@@ -50,8 +50,11 @@ def parse(obj, asset_map, root, scales, hdr=False):
     assets, asset_ids, passes = [], {}, []
     for idx,p in sorted(by_id.items()):
         channels = [(0,0,0,0)] * 4
-        for inp in p.get('inputs', []):
+        inputs=p.get('inputs', [])
+        if not isinstance(inputs,list) or not all(isinstance(inp,dict) for inp in inputs): raise ValueError('Invalid inputs array')
+        for inp in inputs:
             ch = inp.get('channel'); typ = inp.get('ctype', inp.get('type')); sampler = inp.get('sampler', {})
+            if not isinstance(sampler,dict): raise ValueError('Invalid sampler object')
             if type(ch) is not int or not 0 <= ch < 4 or channels[ch][0]: raise ValueError('Invalid or duplicate channel')
             filt = FILTERS.get(sampler.get('filter','linear')); wrap = WRAPS.get(sampler.get('wrap','clamp'))
             if filt is None or wrap is None: raise ValueError('Unsupported sampler filter/wrap')
@@ -89,8 +92,7 @@ def parse(obj, asset_map, root, scales, hdr=False):
 
 def wrap_pass(common,source,idx,channels,hdr=False):
     for part in (common,source):
-        stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',part,flags=re.S)
-        stripped=re.sub(r'\\\r?\n','',stripped)
+        stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',re.sub(r'\\\r?\n','',part),flags=re.S)
         if re.search(r'^\s*#\s*(include|version|extension)\b',stripped,re.M): raise ValueError('Unsupported shader directive')
     header=c.HEADER[:c.HEADER.index('const float iChannelTime')]
     header+='''layout(std140, set=0, binding=2) uniform SWChannels {

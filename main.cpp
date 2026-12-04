@@ -197,8 +197,10 @@ struct Renderer {
     }
 };
 #include "multi_controller.h"
+#include "version.h"
 int wmain(int argc,wchar_t** argv){
     try{
+        if(argc==2&&std::wstring(argv[1])==L"--version"){std::cout<<"ShaderWall " SW_VERSION_LABEL "\n";return 0;}
         if(swmulti_win::requested(argc,argv))return swmulti_win::entry(argc,argv);
         fs::path config;bool noConfig=false,customConfig=false,saveSettings=false,printSettings=false;
         // Scan options that select the config before applying ordinary CLI overrides. Skip value operands.

@@ -1,0 +1,1 @@
+{"Shader":{"renderpass":[{"type":"common","code":"float wave(float x){return .05+.04*sin(x);}"},{"type":"image","code":"void mainImage(out vec4 c,in vec2 p){c=vec4(vec3(wave(p.x*.01+iTime)),1.);}","inputs":[]}]}}

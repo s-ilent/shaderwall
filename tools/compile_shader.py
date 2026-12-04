@@ -59,10 +59,10 @@ def source_parts(text, kind):
         if not isinstance(p, dict):
             raise ValueError('Invalid renderpass entry')
         typ = p.get('type')
-        if typ not in ('image', 'common') or typ in parts:
-            raise ValueError('Only one Image and optional Common pass are supported; got %r' % typ)
+        if not isinstance(typ, str) or typ not in ('image', 'common') or typ in parts:
+            raise ValueError('Direct import supports one Image and optional Common pass; use tools/pack_wallpaper.py for supported multipass graphs; got %r' % typ)
         if p.get('inputs', []) != []:
-            raise ValueError('Texture, buffer, audio, keyboard and other inputs are not supported in 0.3')
+            raise ValueError('Direct import has no channels; use tools/pack_wallpaper.py for textures, cubemaps or buffers (audio/keyboard/video not supported)')
         if not isinstance(p.get('code'), str):
             raise ValueError('Pass has no GLSL code')
         parts[typ] = p['code']
@@ -75,12 +75,11 @@ def wrap(text, kind, hdr=False):
     common, image = source_parts(text, kind)
     # Strip comments for policy checks, including multiline preprocessor spelling.
     for part in (common, image):
-        stripped = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', part, flags=re.S)
-        stripped = re.sub(r'\\\r?\n', '', stripped)
+        stripped = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', re.sub(r'\\\r?\n', '', part), flags=re.S)
         if re.search(r'^\s*#\s*(include|version|extension)\b', stripped, re.M):
             raise ValueError('Use Shadertoy mainImage source without #include, #version or #extension')
         if re.search(r'\biChannel[0-3]\b', stripped):
-            raise ValueError('Texture channels are not implemented in 0.3')
+            raise ValueError('Direct GLSL import has no channels; use a Shadertoy JSON package with explicit channel bindings')
     return HEADER + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + (FOOTER.replace('clamp(c.rgb, 0.0, 1.0)', 'c.rgb') if hdr else FOOTER)
 
 

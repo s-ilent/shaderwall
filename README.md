@@ -1,81 +1,23 @@
-# ShaderWall 0.6 candidate — multiple displays, tray, sign-in launcher
+# ShaderWall 0.6.1-rc1 — Windows release preparation
 
-Native C++17 / D3D11 / DirectComposition. Cumulative candidate based on the distributed 0.5 tree plus Codex's reported one-line settings-test BOM fix. See README-0.5.md and earlier READMEs for previous options, shader/package formats, HDR, and benchmark commands. No new mandatory third-party runtime libraries.
+Small native C++17 / D3D11 / DirectComposition shader wallpaper renderer.
+This cumulative source candidate is based on the distributed 0.6 archive, which Codex reported
+passed Windows hardware validation without source changes. The 0.6.1 changes are not yet Windows-validated. It intentionally does not add new rendering features or modify desktop scheduling.
 
-## Build and start
+- [Quick start](QUICKSTART.md): portable Windows use, HDR, startup and removal.
+- [Compatibility](COMPATIBILITY.md): shader formats, platform status and local corpus tooling.
+- [Release gates](RELEASE-GATES.md): isolated build/validation and supervised checks.
+- [0.6 documentation](README-0.6.md): multi-monitor settings, tray, recovery and current restrictions.
+- [Changelog](CHANGELOG.md).
 
-Run `build.cmd` in an x64 Visual Studio Native Tools prompt. It builds `ShaderWall.exe` and the small GUI-subsystem `ShaderWallStartup.exe`. Keep these and the `shaders` directory together. Keep compiler tooling for source GLSL imports; DXBC and SWP/SWPH deployment do not need it.
+Build with `build.cmd` in an x64 Visual Studio Native Tools prompt. This version also requires the
+Windows SDK resource compiler (rc.exe, normally already on PATH in that prompt).
+`ShaderWall.exe --version` identifies the candidate; Windows file properties include version metadata.
+`validate_release.cmd ..\ShaderWall-release-validation-001` runs the noninteractive Windows gate.
+See release gates for tools, output and limitations. No automatic startup changes or desktop capture.
 
-```bat
-ShaderWall.exe --all --list
-ShaderWall.exe --all --seconds 15
-ShaderWall.exe --all --save-settings
-```
+The normal runtime is native, requires no Python or shader compiler installation for HLSL/prepared
+DXBC/SWP. The optional import tools require external compilers. No tools or third-party shader
+assets are downloaded, bundled or redistributed by this release-preparation change.
 
-The last command saves `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits. Review that file, setting `hdr=true` only on a monitor whose Windows HDR mode is active. Then run `ShaderWall.exe --multi`. With a saved default multi.ini, running the executable without arguments also selects the multi-output controller. Do not use a global `--hdr` override on a mixed SDR/HDR setup. It applies to every selected profile; non-HDR outputs refuse attachment rather than silently falling back.
-
-### Profile example
-
-Use the actual persistent device-interface paths printed by `--all --list`, not the illustrative values below. The generated profile includes connected, uniquely identifiable monitors. Replace paths/aliases as desired. Blank shader selects the installed mode-specific aurora example. Relative paths resolve from the profile directory. Values are literal UTF-8 key=value; do not quote paths. Lines beginning with `#` are comments.
-
-```ini
-version=2
-mode=all
-[defaults]
-shader=
-fps=20
-scale=0.5
-hdr=false
-pause=true
-recovery=true
-
-[monitor:dell]
-device=\\?\DISPLAY#DELL_EXAMPLE
-hdr=true
-
-[monitor:spectrum]
-device=\\?\DISPLAY#EVE_EXAMPLE
-hdr=false
-fps=10
-scale=0.25
-```
-
-`mode=all` uses defaults for newly detected displays without explicit overrides; `mode=independent` only manages named sections. Duplicate mode is simply the same shader assigned to each selected output (separate simulation state). Span is not implemented. Up to 16 retained profiles, including disconnected displays. Ambiguous identities are refused. The monitor identity can change after port/driver changes. A new device with a different identity is a new output in all mode. Defaults are SDR and do not automatically change Windows HDR settings. Section overrides inherit defaults when reading; the serializer writes effective values for each section. Changing defaults in an already-expanded saved file therefore does not replace explicit per-monitor values.
-
-`--multi` imports existing settings.ini (v1) in memory when no multi.ini exists, preserving its single-monitor selection. Save explicitly with `--multi --save-settings` to write v2 without altering v1. `--all --save-settings` explicitly selects all mode; if no v2 profile exists it starts from defaults instead of importing the old pinned selection. For migration plus all mode, save migrated v2 first and then run `--all --save-settings` (a primary alias is dropped in all mode). A supplied `--multi --config FILE` can also read v1, with relative paths interpreted against that file. `--no-config` is for ephemeral runs. `--monitor N` in multi mode restricts to one uniquely identified output. CLI setting overrides apply to all selected sections for that invocation; save only when requested. Profile edits require restarting ShaderWall; the tray reload command reloads shader content, not settings.
-
-## Tray
-
-Multi mode creates a native notification icon by default (`--no-tray` disables it). The menu offers pause all, per-monitor pause, reload shaders, retry unavailable monitors, edit saved profile, start at sign-in, exit. Pause/resume does not release the last displayed frame. Manual pause state is session-only. The icon is recreated after TaskbarCreated. No foreground activation except explicitly opening the tray menu/editor. No settings window, browser, service or resident launcher. Menu interaction uses the native modal Windows menu and may briefly interrupt scheduling.
-
-## Sign-in launch (explicit opt-in)
-
-First save and inspect the default multi.ini. Then:
-
-```bat
-ShaderWall.exe --install-autostart
-ShaderWall.exe --autostart-status
-ShaderWall.exe --remove-autostart
-```
-
-These manage only the `ShaderWall` value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run. No admin rights needed. Registration requires the launcher and a valid default v2 profile. Tray toggle performs the same explicit operation. The status reports registration, not Windows Startup Apps policy/approval. Moving the installation requires re-registering; remove entry before uninstalling. The launcher starts `ShaderWall.exe --multi --tray --quiet` without a console, using its own directory as CWD, and exits. Quiet mode writes `%LOCALAPPDATA%\ShaderWall\session.log` (replaced on each new quiet session). A per-session named mutex prevents multiple desktop owners; preview is exempt. No entry is installed during compilation or automated tests. To disable an existing entry explicitly, use remove-autostart.
-
-## Implementation and limits
-
-- One device, immediate context and vertex shader per DXGI adapter (matched to attached output), all on a single render thread. Separate composition target, swapchain, pixel shaders, constants, feedback and texture assets per monitor. Pixel shader/asset deduplication and shared rendered-image duplication are deferred.
-- Independent deadlines, readiness events, manual pause, foreground-coverage checks and bounded recovery per output. Wait on only due swapchains and message/timer/stop events. No catch-up loop. A slow shader, blocking Present or synchronous reload can still delay another output on the shared thread. The existing coverage heuristic checks the foreground window only, not all covering windows.
-- An unavailable pinned output remains in the controller; reconnect can reset retry budget. Other attached outputs continue. Device loss can affect all outputs on that adapter; Explorer restart can affect all host windows. Last-good source/package kept for recovery, feedback and animation reset on recreation. Tray retry explicitly resets failed outputs. No fullscreen fallback or automatic HDR downgrade.
-- Separate legacy path for single-output benchmark, stats and preview. `--multi --benchmark` is rejected. For benchmarks select one monitor with legacy arguments, preferably `--no-config` to make the workload explicit; exit the multi controller first. Combined and per-monitor multi-output GPU/power reports are deferred. Multi controller reports aggregate and individual Present calls/s every five seconds in nonquiet mode.
-- HDR output remains explicit FP16 scRGB. Physical output, incremental power, actual Explorer recovery and icon interaction remain unverified by existing reports.
-
-## Validation
-
-Portable tests executed here (Clang C++17, -Wall -Wextra -Werror): 42 new profile/startup assertions (also ASan/UBSan), 53 settings/recovery, 5 pacing, 18 metrics, native package and HDR parser/truncation tests using synthetic DXBC fixtures. Python discovery: 57 pass, 6 Windows-only skipped (includes inherited duplicate fixture discovery). No Windows SDK/runtime available; no actual tray, sign-in or multi-monitor rendering validation claimed.
-
-Windows handoff, in an isolated build directory:
-
-1. Preserve 0.5 source and executable. Confirm only the reported BOM fix is needed for its test; this candidate uses `u8"\uFEFF"` in both tests. Build at /W4 and run `validate_settings.cmd`, `validate_glsl.cmd`, `validate_graph.cmd`, `validate_hdr.cmd`, `validate_multi.cmd`. The last uses private hidden HWNDs and no presents to check shared device/context/VS, separate SDR/FP16 swapchains, readiness event selection and cancellation, plus read-only enumeration and autostart status. It does not validate simultaneous visible output.
-2. Use temporary v1/v2 profiles with spaces/Unicode and verify print/save/migration, CLI precedence, atomic saves and pinned monitor ambiguity, including all/independent modes. Do not write default profile or HKCU Run value. Verify default profile remains untouched.
-3. With explicit user approval, start a bounded two-monitor run using a temporary v2 profile, Dell HDR at 20 FPS/0.5 scale, Spectrum SDR at 10 FPS/0.25 scale. Confirm two separately positioned wallpaper HWNDs below icons, one shared GPU adapter, two distinct swapchains; verify each present rate and no bursts. Check user-observed visuals/clicks/Win+D, per-monitor pause, reload, exit, icon lifecycle, duplicate process rejection and cancellation. Test independent feedback graphs on both outputs and graph/single-pass interleaving; verify no state leakage. Compare ordinary CPU/working set and board power only under suitable controlled conditions.
-4. With separate explicit permission, test actual Explorer restart, display disconnect/reconnect and HDR loss/restore. Test tray restoration, no fallback to wrong monitor, no focus theft and no orphan windows. Do not assume hidden-window tests prove this. Autostart registration/removal or sign-in testing requires explicit approval, preserve previous registry value and startup state; no actual sign-out without permission.
-5. No desktop capture, topmost probes, foreground manipulation, display setting changes, session locks or startup writes without authorization. Correct concrete defects and return source/logs, not unrelated redesigns. Record /W4 output, hashes, per-output rates, and remaining limitations.
+Public release is blocked by pending validation, rights/license decisions, and owner approval.

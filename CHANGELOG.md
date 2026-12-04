@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.6.1-rc1 — release preparation (candidate)
+- Native Windows version resources for both executables, `--version`, and current version in benchmark summaries.
+- Updated source-import diagnostics for current graph packaging support.
+- Correct preprocessor line-splice order before comment checks; malformed graph inputs rejected.
+- Local corpus audit/compile tool; original small compatibility fixtures; WARP bytecode creation probe.
+- Existing Strata single-pass audit integrated, no external wallpapers bundled.
+- Allowlisted deterministic runtime/import-tools ZIP packaging, SHA-256 manifest, PE checks.
+- One noninteractive release gate with isolated settings, clean build, validators and staged ZIP checks.
+- User-facing quick start, compatibility matrix and supervised release gate checklist.
+- No renderer, scheduler, tray, recovery or benchmark architecture changes.
+
+## 0.6 candidate
+Multi-monitor profiles, shared adapter device, independent SDR/HDR outputs, tray and explicit sign-in launcher.
+
+## Earlier
+0.5 settings/recovery; 0.4-HDR native scRGB; 0.4 graphs/textures; 0.3 GLSL; 0.2 measurement; 0.1 renderer.
+See historical READMEs and validation reports for detailed behavior and qualifications.

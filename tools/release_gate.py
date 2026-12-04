@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Windows-only, noninteractive release-candidate gate, isolated source copy.
+Runs inherited private/off-screen validators and compiles the original fixture corpus.
+No desktop wallpaper attachment, autostart writes, or sign-in testing.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import time
+import release_pack as rp
+
+ROOT=Path(__file__).resolve().parents[1]
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
+    if os.name!='nt':p.error('Windows SDK/runtime required')
+    if sys.version_info<(3,11):p.error('Python 3.11+ required for full release gate (Strata TOML audit)')
+    out=a.out.resolve()
+    if out.exists():p.error('Output must be a new directory')
+    if out==ROOT or ROOT in out.parents:p.error('Output must be outside the source tree')
+    out.mkdir(parents=True);rows=[];build=out/'source';manifest={}
+    # Allowlisted source files; no old .exe/.obj/report/config artifacts or caches.
+    for src in sorted(ROOT.rglob('*')):
+        rel=src.relative_to(ROOT)
+        if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
+        if len(rel.parts)==1 and src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.fixture'):
+            dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+    (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+    env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
+    env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
+    def save():
+        (out/'gate.json').write_text(json.dumps({'schema':1,'candidate':rp.version(ROOT),'os':platform.platform(),'python':sys.version,'steps':rows,'status':'offscreen-pass-only' if rows and all(x['exit']==0 for x in rows) and rows[-1]['name']=='verify-package' else 'incomplete-or-failed'},indent=2),encoding='utf-8')
+    def step(name,args,timeout=900,cwd=build):
+        start=time.monotonic();log=out/(name+'.log');code=-1
+        with log.open('wb') as f:
+            try:code=subprocess.run(list(map(str,args)),cwd=cwd,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=timeout).returncode
+            except (OSError,subprocess.TimeoutExpired) as e:f.write(str(e).encode())
+        rows.append({'name':name,'exit':code,'seconds':round(time.monotonic()-start,3),'log':log.name});save();print(name,code,flush=True)
+        if code:raise RuntimeError(name+' failed; see '+str(log))
+    def cmd(name,file):step(name,[os.environ.get('ComSpec','cmd.exe'),'/d','/c',file])
+    py=sys.executable
+    try:
+        cmd('build','build.cmd')
+        for name in ('settings','glsl','graph','hdr','multi'):cmd(name,'validate_'+name+'.cmd')
+        step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
+        for name in ('pacing','metrics','report','report_graph'):
+            binary=build/'validation'/(name+'_test.exe')
+            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4',name+'_test.cpp','/Fe:'+str(binary)])
+            args=[binary] if name in ('pacing','metrics') else [binary,out/(name+'-synthetic')]
+            step('run-'+name,args)
+        step('check-report',[py,'check_report.py',out/'report-synthetic'])
+        step('check-graph-report',[py,'tools/check_graph_report.py',out/'report_graph-synthetic'])
+        # Existing validators execute shader draws only into application-owned targets; corpus only creates pixel shaders.
+        corpus=out/'corpus';step('corpus',[py,'tools/corpus_check.py','compatibility','--out',corpus,'--compile'])
+        r=json.loads((corpus/'corpus.json').read_text(encoding='utf-8'));cases={x['path']:x for x in r['rows']}
+        expected={'arrays.glsl','common.json','derivatives.glsl','graph.json','integer.glsl','math.glsl'}
+        if set(cases)!=expected|{'unsupported-audio.json'} or any(cases[n]['status']!='compiled' for n in expected) or cases['unsupported-audio.json']['status']!='unsupported':raise RuntimeError('Fixture classification mismatch')
+        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','corpus_probe.cpp','/Fe:corpus_probe.exe','/link','d3d11.lib'])
+        step('corpus-warp-create',[build/'corpus_probe.exe',*[corpus/b['file'] for n in sorted(expected) for b in cases[n]['bytecode']]])
+        step('version',[build/'ShaderWall.exe','--version']);expected_version='ShaderWall '+rp.version(ROOT)
+        if (out/'version.log').read_text().strip()!=expected_version:raise RuntimeError('Binary version mismatch')
+        archive=out/('ShaderWall-'+rp.version(ROOT)+'-win-x64.zip');step('package',[py,'tools/release_pack.py','create','--out',archive])
+        imports=out/('ShaderWall-'+rp.version(ROOT)+'-win-x64-import.zip');step('package-import-tools',[py,'tools/release_pack.py','create','--out',imports,'--with-import-tools'])
+        step('verify-import-package',[py,'tools/release_pack.py','verify',imports])
+        # Test the actual extracted distribution in a new working directory, not source tree.
+        import zipfile
+        rp.verify(archive);stage=out/'extracted';stage.mkdir()
+        with zipfile.ZipFile(archive) as z:z.extractall(stage)
+        step('staged-version',[stage/'ShaderWall.exe','--version'],cwd=out)
+        step('staged-list',[stage/'ShaderWall.exe','--no-config','--list'],cwd=out)
+        step('staged-multi-list',[stage/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
+        step('staged-default-shader',[stage/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)
+        settings=dict(line.split('=',1) for line in (out/'staged-default-shader.log').read_text(encoding='utf-8').splitlines())
+        if Path(settings['shader']).resolve()!=(stage/'shaders'/'aurora.hlsl').resolve():raise RuntimeError('Default shader does not resolve relative to executable')
+        step('verify-package',[py,'tools/release_pack.py','verify',archive]);return 0
+    except (OSError,RuntimeError,ValueError,KeyError) as e:print('Gate:',e,file=sys.stderr);save();return 1
+if __name__=='__main__':sys.exit(main())

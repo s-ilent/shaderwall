@@ -1,3 +1,9 @@
+# 0.7.0 RC1 (candidate)
+
+- Native Windows screensaver with independent settings, preview and mixed SDR/HDR fullscreen output.
+- Shared renderer extracted without logic changes; separate `.scr` process and release packaging.
+- Portable policy tests and private preview validator; Windows runtime and supervised gates pending.
+
 # Changelog
 
 ## 0.6.1-rc1 — release preparation (candidate)

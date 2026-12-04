@@ -47,7 +47,7 @@ def main():
     py=sys.executable
     try:
         cmd('build','build.cmd')
-        for name in ('settings','glsl','graph','hdr','multi'):cmd(name,'validate_'+name+'.cmd')
+        for name in ('settings','glsl','graph','hdr','multi','saver'):cmd(name,'validate_'+name+'.cmd')
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
             binary=build/'validation'/(name+'_test.exe')

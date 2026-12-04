@@ -1,0 +1,161 @@
+// Native Windows .scr entry point. No Explorer attachment, tray, or wallpaper profile writes.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <d3d11.h>
+#include <dxgi1_3.h>
+#include <d2d1.h>
+#include <dcomp.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <memory>
+#include <map>
+#include <utility>
+#include <cstring>
+#include <cstdio>
+#include <cstddef>
+#include <algorithm>
+#include "pacing.h"
+#include "gpu_timing.h"
+#include "shader_source.h"
+#include "render_graph.h"
+#include "native_shader.h"
+#include "hdr_output.h"
+#include "settings_win.h"
+#include "saver_policy.h"
+#include "saver_ids.h"
+using Microsoft::WRL::ComPtr;
+namespace fs=std::filesystem;
+static HANDLE stopEvent=nullptr;
+static void check(HRESULT hr,const char* what){if(FAILED(hr))throw std::runtime_error(std::string(what)+" failed (HRESULT "+std::to_string(static_cast<unsigned long>(hr))+")");}
+#include "renderer.h"
+namespace {
+constexpr wchar_t cls[]=L"ShaderWallSaverWindow";
+const GUID displayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
+bool full=false,armed=false;POINT anchor{};DWORD initialInput=0;bool inputKnown=false;
+void stop(){if(stopEvent)SetEvent(stopEvent);}
+bool stopped(){return WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0;}
+void diagnostic(const std::exception& e){auto message=std::string("ShaderWallSaver: ")+e.what()+"\n";OutputDebugStringA(message.c_str());}
+void pump(){MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT)stop();TranslateMessage(&m);DispatchMessageW(&m);}}
+void mouse_check(){if(!full||!armed)return;POINT p{};if(GetCursorPos(&p)&&swsaver::moved(p.x,p.y,anchor.x,anchor.y))stop();
+    LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};if(inputKnown&&GetLastInputInfo(&input)&&input.dwTime!=initialInput)stop();}
+LRESULT CALLBACK window_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+    switch(m){
+    case WM_CLOSE:case WM_DESTROY:stop();return 0;
+    case WM_DISPLAYCHANGE:if(full)stop();return 0;
+    case WM_ACTIVATEAPP:if(full&&armed&&!a)stop();break;
+    case WM_KEYDOWN:case WM_SYSKEYDOWN:case WM_CHAR:case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:case WM_XBUTTONDOWN:case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:if(full&&armed){stop();return 0;}break;
+    case WM_MOUSEMOVE:mouse_check();break;
+    case WM_SETCURSOR:if(full){SetCursor(nullptr);return TRUE;}break;
+    case WM_POWERBROADCAST:
+        if(a==PBT_APMSUSPEND)stop();
+        if(a==PBT_POWERSETTINGCHANGE){auto* p=reinterpret_cast<POWERBROADCAST_SETTING*>(b);if(p&&IsEqualGUID(p->PowerSetting,displayState)&&p->DataLength>=sizeof(DWORD)){DWORD v=0;std::memcpy(&v,p->Data,sizeof v);if(v==0)stop();}}
+        return TRUE;
+    case WM_PAINT:{PAINTSTRUCT p{};BeginPaint(w,&p);EndPaint(w,&p);return 0;}
+    }return DefWindowProcW(w,m,a,b);
+}
+struct Display {RECT rect{};std::wstring name;bool primary=false;};
+BOOL CALLBACK enumerate(HMONITOR h,HDC,LPRECT,LPARAM p){MONITORINFOEXW i{};i.cbSize=sizeof i;if(GetMonitorInfoW(h,reinterpret_cast<MONITORINFO*>(&i)))reinterpret_cast<std::vector<Display>*>(p)->push_back({i.rcMonitor,i.szDevice,(i.dwFlags&MONITORINFOF_PRIMARY)!=0});return TRUE;}
+struct AdapterPool {
+    std::map<std::pair<LONG,DWORD>,std::weak_ptr<SharedGpu>> cache;
+    std::shared_ptr<SharedGpu> get(const std::wstring& name){
+        ComPtr<IDXGIFactory1> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)),"adapter factory");
+        for(UINT a=0;;++a){ComPtr<IDXGIAdapter1> adapter;auto hr=factory->EnumAdapters1(a,&adapter);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"adapter enumeration");
+            for(UINT i=0;;++i){ComPtr<IDXGIOutput> out;hr=adapter->EnumOutputs(i,&out);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"output enumeration");DXGI_OUTPUT_DESC desc{};check(out->GetDesc(&desc),"output description");
+                if(desc.AttachedToDesktop&&name==desc.DeviceName){DXGI_ADAPTER_DESC1 d{};check(adapter->GetDesc1(&d),"adapter description");auto key=std::make_pair(d.AdapterLuid.HighPart,d.AdapterLuid.LowPart);auto gpu=cache[key].lock();if(!gpu){gpu=std::make_shared<SharedGpu>(adapter.Get());cache[key]=gpu;}return gpu;}}}
+        throw std::runtime_error("No adapter for screensaver display");
+    }
+};
+struct Output {
+    HWND window=nullptr;HPOWERNOTIFY power=nullptr;std::unique_ptr<Renderer> renderer;std::shared_ptr<SharedGpu> gpu;
+    bool hdr=false,reserved=false;int width=0,height=0;uint32_t frame=0;Clock::time_point due{},last{},start{};
+    ~Output(){renderer.reset();if(power)UnregisterPowerSettingNotification(power);if(window&&IsWindow(window))DestroyWindow(window);}
+};
+fs::path config_path(){return swsettings::default_path().parent_path()/L"screensaver.ini";}
+swsaver::Config load_config(){
+#ifdef SW_SAVER_TEST
+    return {};
+#else
+    auto p=config_path();if(!fs::exists(p))return {};std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("Cannot open screensaver settings");std::string bytes(swsettings::max_bytes+1,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));if(f.bad())throw std::runtime_error("Cannot read screensaver settings");bytes.resize(static_cast<size_t>(f.gcount()));return swsaver::parse(bytes);
+#endif
+}
+void initialize(Output& o,const swsaver::Config& cfg){
+    o.renderer.reset();o.reserved=false;o.frame=0;
+    const auto w=static_cast<UINT>(std::max(1.,std::round(o.width*cfg.scale))),h=static_cast<UINT>(std::max(1.,std::round(o.height*cfg.scale)));
+    auto r=std::make_unique<Renderer>(o.window,w,h,static_cast<UINT>(o.width),static_cast<UINT>(o.height),false,o.hdr,o.gpu);
+    const auto& path=o.hdr?cfg.hdr:cfg.sdr;
+    if(path.empty())r->load_text(swsaver::default_shader);
+    else {try{r->load(fs::u8path(path));}catch(const std::exception& e){diagnostic(e);r->load_text(swsaver::default_shader);}}
+    o.renderer=std::move(r);o.start=o.last=o.due=Clock::now();
+}
+int run(HINSTANCE instance,const swsaver::Invocation& inv,const swsaver::Config& cfg){
+    full=inv.mode==swsaver::Mode::Full;armed=false;
+    HWND parent=reinterpret_cast<HWND>(inv.parent);if(!full&&(!parent||!IsWindow(parent)))return 1;
+    if(full&&!GetCursorPos(&anchor))return 1;
+    if(full){LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};inputKnown=GetLastInputInfo(&input)!=FALSE;initialInput=input.dwTime;}
+    shader_source::Handle event(CreateEventW(nullptr,TRUE,FALSE,nullptr));if(!event.h)throw std::runtime_error("Cannot create saver stop event");stopEvent=event.h;
+    struct Reset {~Reset(){armed=false;stopEvent=nullptr;}} reset;
+    WNDCLASSW wc{};wc.lpfnWndProc=window_proc;wc.hInstance=instance;wc.lpszClassName=cls;wc.hbrBackground=reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Cannot register saver window class");
+    std::vector<Display> ds;if(full){if(!EnumDisplayMonitors(nullptr,nullptr,enumerate,reinterpret_cast<LPARAM>(&ds))||ds.empty()||ds.size()>32)throw std::runtime_error("Unsupported screensaver monitor topology");}
+    else{RECT r{};if(!GetClientRect(parent,&r)||r.right<=0||r.bottom<=0)return 1;ds.push_back({r,L"",true});}
+    AdapterPool adapters;std::vector<std::unique_ptr<Output>> outputs;HWND primary=nullptr;
+    for(auto& d:ds){auto o=std::make_unique<Output>();o->width=d.rect.right-d.rect.left;o->height=d.rect.bottom-d.rect.top;
+        if(o->width<=0||o->height<=0)throw std::runtime_error("Invalid screensaver display geometry");
+        DWORD style=full?WS_POPUP:WS_CHILD;DWORD ex=WS_EX_NOREDIRECTIONBITMAP|(full?WS_EX_TOPMOST|WS_EX_TOOLWINDOW:0);
+        o->window=CreateWindowExW(ex,cls,L"ShaderWall screensaver",style,d.rect.left,d.rect.top,o->width,o->height,parent,nullptr,instance,nullptr);
+        if(!o->window)throw std::runtime_error("Cannot create screensaver window");if(d.primary)primary=o->window;
+        if(full){o->power=RegisterPowerSettingNotification(o->window,&displayState,DEVICE_NOTIFY_WINDOW_HANDLE);if(cfg.advanced){try{o->hdr=swhdr::hdr_active(swhdr::MonitorProbe(d.name).read().ColorSpace);}catch(const std::exception& e){diagnostic(e);}}}
+        try{if(full)o->gpu=adapters.get(d.name);initialize(*o,cfg);}catch(const std::exception& e){diagnostic(e);return 1;}
+        outputs.push_back(std::move(o));pump();if(stopped())return 0;
+        if(full){POINT p{};if(GetCursorPos(&p)&&swsaver::moved(p.x,p.y,anchor.x,anchor.y))return 0;}
+    }
+    if(full&&!std::all_of(outputs.begin(),outputs.end(),[](auto& o){return bool(o->renderer);}))return 1;
+    if(full){if(!primary)primary=outputs.front()->window;for(auto& o:outputs)if(o->window!=primary)ShowWindow(o->window,SW_SHOWNOACTIVATE);ShowWindow(primary,SW_SHOW);pump();armed=true;mouse_check();}
+    else ShowWindow(outputs.front()->window,SW_SHOWNOACTIVATE);
+    auto period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/cfg.fps));
+    shader_source::Handle timer(CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS));
+    auto inspect=Clock::now();for(auto& o:outputs)o->start=o->last=o->due=inspect;
+    while(!stopped()){
+        pump();if(stopped())break;auto now=Clock::now();
+        if(now>=inspect){inspect=now+std::chrono::milliseconds(100);mouse_check();
+            if(!full){auto& o=*outputs.front();RECT r{};if(!IsWindow(parent)||!IsWindow(o.window)||!GetClientRect(parent,&r))break;
+                if(r.right<=0||r.bottom<=0){o.renderer.reset();o.width=o.height=0;}else if(r.right!=o.width||r.bottom!=o.height){o.width=r.right;o.height=r.bottom;if(!SetWindowPos(o.window,nullptr,0,0,o.width,o.height,SWP_NOZORDER|SWP_NOACTIVATE))break;initialize(o,cfg);}}
+            else for(auto& o:outputs)if(!IsWindow(o->window))stop();
+        }
+        if(stopped())break;
+        for(auto& o:outputs){if(!o->renderer||now<o->due)continue;DWORD ready=o->reserved?WAIT_OBJECT_0:WaitForSingleObject(o->renderer->ready,0);if(ready==WAIT_FAILED)throw std::runtime_error("Saver frame wait failed");if(ready!=WAIT_OBJECT_0)continue;o->reserved=false;
+            auto t=Clock::now();double dt=o->frame?std::chrono::duration<double>(t-o->last).count():0;Constants data{float(o->renderer->w),float(o->renderer->h),1,float(std::chrono::duration<double>(t-o->start).count()),float(dt),o->frame,{0,0}};
+            o->renderer->draw(data);++o->frame;o->last=t;o->due=next_frame(o->due,Clock::now(),period);pump();if(stopped())break;
+        }
+        if(stopped())break;now=Clock::now();auto until=inspect;std::vector<HANDLE> waits{stopEvent};std::vector<Output*> owners;
+        for(auto& o:outputs)if(o->renderer){if(o->due>now)until=std::min(until,o->due);else if(!o->reserved){waits.push_back(o->renderer->ready);owners.push_back(o.get());}else until=now;}
+        DWORD ms=wait_ms(until,now);bool high=false;if(timer.h&&until>now){LARGE_INTEGER t{};t.QuadPart=-std::max<LONGLONG>(1,std::chrono::duration_cast<std::chrono::nanoseconds>(until-now).count()/100);if(SetWaitableTimer(timer.h,&t,0,nullptr,nullptr,FALSE)){waits.push_back(timer.h);high=true;ms=INFINITE;}}
+        DWORD result=MsgWaitForMultipleObjectsEx(static_cast<DWORD>(waits.size()),waits.data(),ms,QS_ALLINPUT,MWMO_INPUTAVAILABLE);if(high)CancelWaitableTimer(timer.h);if(result==WAIT_FAILED)throw std::runtime_error("Saver message wait failed");if(result>WAIT_OBJECT_0&&result<WAIT_OBJECT_0+1+owners.size())owners[result-WAIT_OBJECT_0-1]->reserved=true;
+    }
+    armed=false;return 0;
+}
+std::wstring edit(HWND w,int id){HWND e=GetDlgItem(w,id);int n=GetWindowTextLengthW(e);std::wstring s(static_cast<size_t>(n)+1,L'\0');int used=GetWindowTextW(e,s.data(),n+1);s.resize(static_cast<size_t>(used));return s;}
+void populate(HWND w,const swsaver::Config& c){SetDlgItemTextW(w,IDC_SDR,fs::u8path(c.sdr).c_str());SetDlgItemTextW(w,IDC_HDR,fs::u8path(c.hdr).c_str());SetDlgItemTextW(w,IDC_FPS,std::to_wstring(c.fps).c_str());SetDlgItemTextW(w,IDC_SCALE,std::to_wstring(c.scale).c_str());CheckDlgButton(w,IDC_ENABLE_HDR,c.advanced?BST_CHECKED:BST_UNCHECKED);}
+void browse(HWND w,int id){std::wstring path(32768,L'\0');OPENFILENAMEW of{};of.lStructSize=sizeof of;of.hwndOwner=w;of.lpstrFilter=L"ShaderWall shaders (*.hlsl;*.dxbc;*.swp)\0*.hlsl;*.dxbc;*.swp\0All files\0*.*\0";of.lpstrFile=path.data();of.nMaxFile=static_cast<DWORD>(path.size());of.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;if(GetOpenFileNameW(&of))SetDlgItemTextW(w,id,path.c_str());}
+INT_PTR CALLBACK config_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+    try{if(m==WM_INITDIALOG){auto* c=reinterpret_cast<swsaver::Config*>(b);populate(w,*c);return TRUE;}
+        if(m==WM_COMMAND){switch(LOWORD(a)){case IDCANCEL:EndDialog(w,0);return TRUE;case IDC_RESET:populate(w,{});return TRUE;case IDC_BROWSE_SDR:browse(w,IDC_SDR);return TRUE;case IDC_BROWSE_HDR:browse(w,IDC_HDR);return TRUE;case IDOK:{swsaver::Config c;c.sdr=fs::path(edit(w,IDC_SDR)).u8string();c.hdr=fs::path(edit(w,IDC_HDR)).u8string();c.fps=swsettings::number(fs::path(edit(w,IDC_FPS)).u8string());c.scale=swsettings::number(fs::path(edit(w,IDC_SCALE)).u8string());c.advanced=IsDlgButtonChecked(w,IDC_ENABLE_HDR)==BST_CHECKED;swsaver::validate(c);for(auto* p:{&c.sdr,&c.hdr})if(!p->empty()&&!fs::is_regular_file(fs::u8path(*p)))throw std::runtime_error("Selected shader file does not exist");swsettings::atomic_save_bytes(config_path(),swsaver::serialize(c));EndDialog(w,0);return TRUE;}}}
+    }catch(const std::exception& e){MessageBoxA(w,e.what(),"ShaderWall screensaver",MB_OK|MB_ICONERROR);return TRUE;}return FALSE;
+}
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
+    try{int argc=0;auto raw=CommandLineToArgvW(GetCommandLineW(),&argc);if(!raw)return 1;std::vector<std::wstring> args;try{for(int i=1;i<argc;++i)args.emplace_back(raw[i]);}catch(...){LocalFree(raw);throw;}LocalFree(raw);
+        auto inv=swsaver::parse_args(std::move(args));SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        swsaver::Config cfg;try{cfg=load_config();}catch(const std::exception& e){diagnostic(e);if(inv.mode==swsaver::Mode::Config)MessageBoxA(nullptr,"Settings could not be loaded. Defaults will be shown; OK replaces the file.","ShaderWall screensaver",MB_OK|MB_ICONWARNING);}
+        if(inv.mode==swsaver::Mode::Config){HWND parent=reinterpret_cast<HWND>(inv.parent);if(parent&&!IsWindow(parent))return 1;return DialogBoxParamW(instance,MAKEINTRESOURCEW(IDD_SAVER),parent,config_proc,reinterpret_cast<LPARAM>(&cfg))==-1?1:0;}
+        return run(instance,inv,cfg);
+    }catch(const std::exception& e){diagnostic(e);return 1;}
+}

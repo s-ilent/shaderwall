@@ -68,3 +68,7 @@ changes, screen capture, shell restart, session lock or startup writes without s
 - Decide owner/license, signing, release channel, third-party notice requirements before public release.
 - Remaining planned static scheduling/adaptive budgets/screensaver/span are not included in this RC.
 - Record explicit user approval to publish; otherwise this remains a private candidate.
+
+## Screensaver addition
+
+`validate_saver.cmd` is included in the noninteractive gate. Fullscreen, configuration dialog, real idle launch, secure resume, display power and wallpaper coexistence remain supervised gates. See SCREENSAVER.md.

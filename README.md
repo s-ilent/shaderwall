@@ -1,3 +1,9 @@
+# ShaderWall 0.7.0 RC1 — screensaver candidate
+
+Adds native `ShaderWall.scr` with independent configuration, full-screen multi-monitor rendering and Windows preview. See [SCREENSAVER.md](SCREENSAVER.md) for installation, settings and validation. The existing wallpaper architecture is unchanged apart from extracting the shared renderer into `renderer.h`. Windows-specific validation remains pending.
+
+---
+
 # ShaderWall 0.6.1-rc1 — Windows release preparation
 
 Small native C++17 / D3D11 / DirectComposition shader wallpaper renderer.

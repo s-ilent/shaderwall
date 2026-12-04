@@ -1,0 +1,9 @@
+#define IDD_SAVER 101
+#define IDC_SDR 1001
+#define IDC_HDR 1002
+#define IDC_BROWSE_SDR 1003
+#define IDC_BROWSE_HDR 1004
+#define IDC_FPS 1005
+#define IDC_SCALE 1006
+#define IDC_ENABLE_HDR 1007
+#define IDC_RESET 1008

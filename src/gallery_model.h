@@ -2,6 +2,7 @@
 // Editor-only, portable gallery layout/filtering and bounded thumbnail residency.
 #include "library_model.h"
 #include <map>
+#include <memory>
 #include <cstdint>
 #include <cmath>
 namespace swgallery {
@@ -34,10 +35,10 @@ public:
     size_t size()const{return slots.size();}
     size_t attempted()const{return loads;}
     template<class Loader> const Value* get(const swlibrary::fs::path& key,Loader&& loader){
-        auto found=slots.find(key);if(found!=slots.end()){found->second.touched=epoch;return &found->second.value;}
+        auto found=slots.find(key);if(found!=slots.end()){found->second.touched=epoch;return std::addressof(found->second.value);}
         if(loads>=uploadsPerFrame)return nullptr;
         if(slots.size()>=cacheCapacity){auto victim=slots.end();for(auto it=slots.begin();it!=slots.end();++it)if(it->second.touched!=epoch&&(victim==slots.end()||it->second.touched<victim->second.touched))victim=it;if(victim==slots.end())return nullptr;slots.erase(victim);}
-        ++loads;auto result=slots.emplace(key,Slot{loader(key),epoch,false});return &result.first->second.value;
+        ++loads;auto result=slots.emplace(key,Slot{loader(key),epoch,false});return std::addressof(result.first->second.value);
     }
 };
 }

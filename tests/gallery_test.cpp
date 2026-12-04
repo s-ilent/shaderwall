@@ -15,5 +15,15 @@ int main(){unsigned checks=0;auto expect=[&](bool b){if(!b)throw std::runtime_er
     cache.begin_frame();for(size_t i=0;i<g::cacheCapacity;++i)expect(cache.get(key(i),load)!=nullptr);expect(cache.get(key(100),load)==nullptr);expect(cache.attempted()==0); // all pinned
     cache.begin_frame();auto* pinned=cache.get(key(0),load);expect(pinned&&*pinned==0);for(size_t i=100;i<104;++i)expect(cache.get(key(i),load)!=nullptr);expect(cache.size()==g::cacheCapacity);expect(*pinned==0);expect(cache.get(key(0),load)==pinned);expect(cache.get(key(1),load)==nullptr); // evicted, budget spent
     cache.begin_frame();int failures=0;auto fail=[&](const auto&){++failures;return -1;};expect(*cache.get("missing",fail)==-1);cache.begin_frame();expect(*cache.get("missing",fail)==-1&&failures==1);cache.invalidate("missing");expect(*cache.get("missing",fail)==-1&&failures==1);cache.begin_frame();expect(*cache.get("missing",fail)==-1&&failures==2);cache.clear();expect(cache.size()==0);cache.begin_frame();expect(cache.attempted()==0);
+    // WRL ComPtr overloads operator& with a proxy whose conversion releases the
+    // interface. Cache::get must not take the address that way.
+    struct Poisoned{int* held;Poisoned(int* h=nullptr):held(h){}
+        struct Proxy{Poisoned* owner;operator const Poisoned*()const{owner->held=nullptr;return owner;}};
+        Proxy operator&(){return Proxy{this};}};
+    {g::Cache<Poisoned> poisoned;poisoned.begin_frame();int payload=7;int calls=0;
+     auto load=[&](const auto&){++calls;return Poisoned(&payload);};
+     const Poisoned* firstCall=poisoned.get("key",load);expect(firstCall&&firstCall->held==&payload);
+     const Poisoned* secondCall=poisoned.get("key",load);expect(secondCall&&secondCall->held==&payload);
+     expect(calls==1);}
     std::cout<<"PASS: "<<checks<<" gallery assertions\n";
 }

@@ -1,115 +1,147 @@
-# ShaderWall 0.16.0 RC1 — Reference-aligned editor
+# ShaderWall
 
-**0.16 RC1:** Flatter workspace, compact profile actions, responsive navigation, dedicated metric cards and unobtrusive status details. Existing diagnostics protocol and resident engine unchanged. See [UI refinement](docs/UI-REFINEMENT.md). Windows visual validation pending.
+ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Each monitor has its own shader, frame rate, render scale and SDR or HDR output. The engine is native C++17 on D3D11 and DirectComposition; it needs no browser, service or runtime framework.
 
-**0.15 RC1:** Per-monitor two-minute diagnostic graphs, state history and expiring on-demand aggregate GPU timing. See [Diagnostics](docs/DIAGNOSTICS.md). Windows validation pending.
+Current source tree: 0.17.0 (`src/version.h`).
 
-**0.14 RC1:** Responsive, clipped thumbnail grid, lazy bounded cache, SDR/HDR and title filters, profile selection in Library, larger selected preview. No automatic shader execution. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows GUI validation pending.
+## Status
 
-**0.13 RC1:** Editor-only semantic theme presets, live appearance changes, Windows light/dark preference, installed Segoe UI/Consolas fonts, density and scaling, navigation sidebar and persistent save/status area. See [Appearance](docs/APPEARANCE.md). Windows GUI validation pending.
+- Source release, version 0.17.0. There is no installer, updater, code signing or telemetry upload.
+- The automated gate builds the binaries and runs nine offscreen validators, the Python suites and the packaging checks (`verify.cmd --full`). It does not establish visual correctness.
+- Supervised desktop checks remain outstanding: tray interaction, sign-in launch, mixed HDR/SDR output, Explorer restart, sleep and lock. `docs/RELEASE-GATES.md` lists them.
+- No licence has been selected. Redistribution terms are undefined until the owner chooses one.
 
-**0.12 RC1:** Local searchable library, explicit cached preview thumbnails, cancellable offline import of local shaders and Shadertoy JSON. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows execution pending.
+## Capabilities
 
-**0.11 RC1:** Live shader path changes in eligible multi-output sessions, embedded renderer-backed SDR/HDR previews, and profile-scoped diagnostics. See [Settings editor](docs/SETTINGS-EDITOR.md). Codex validated 0.11 at commit `1048451` (34-step gate and dual-output live switching); no product source corrections reported. 0.12 and 0.13 remain candidates.
+| Area | Behaviour |
+|---|---|
+| Outputs | One composition surface per monitor, with independent shader, frame rate (1–60), render scale (0.1–1) and SDR or linear scRGB HDR output. A profile holds up to 16 monitor sections. |
+| Shaders | HLSL source, compiled DXBC, SWP/SWPH packages, GLSL through the offline compiler, and Shadertoy JSON through the packer with a local asset map. |
+| Graphs | Multi-pass graphs with buffers and feedback. Texture and cubemap inputs are WIC-decoded assets declared in the package. |
+| Static shaders | Shaders whose reflected constants exclude time and frame are drawn once and the composed frame is retained. |
+| Workload pause | Automatic suspension from WDDM GPU engine load and from recognised Steam games and demos; optional fullscreen rule, process list and window-coverage rule. |
+| Adaptive resolution | Opt-in per output and requires an active GPU budget. Render scale moves between the configured value and half of it. |
+| Screensaver | `ShaderWall.scr`, with independent settings and `/c`, `/p` and `/s` modes. |
+| Settings editor | `ShaderWallSettings.exe` with General, one tab per display and Library tabs; previews, diagnostics, appearance and live tuning. |
+| Library | Seeds eight bundled wallpapers when the library is empty, and imports local shaders with titles, SDR/HDR mode and optional thumbnails. |
+| Tray and sign-in | Tray pause, reload, retry, edit and exit. An optional HKCU Run entry starts `ShaderWall.exe` through `ShaderWallStartup.exe`. |
 
-**Inherited RC4:** Automatic read-only Steam game/demo recognition using local appinfo type metadata (v39–42); unknown and non-game types fall back to GPU workload monitoring. Retains RC3 and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
+## Requirements
 
-**RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Codex reported the RC2 34-step Windows gate and runtime saver-mutex suspension/resume passed without edits.
+| Component | Requirement |
+|---|---|
+| Runtime | 64-bit Windows 10 or later. Reported validation used Windows 11; Windows 10 remains a target rather than a tested platform. |
+| GPU | A Direct3D 11 adapter that supports shader model 5.0. |
+| Build | Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK. |
+| Tooling | Python 3 for the verification pipeline and compiler tools. Git to fetch the pinned Dear ImGui dependency for the settings editor. |
+| Shader import | Python, glslangValidator, SPIRV-Cross and fxc on `PATH` for GLSL and Shadertoy JSON. |
 
-**New:** separate Dear ImGui settings editor with monitor profiles and live tuning. The 0.9 RC2 vendor-neutral WDDM GPU-workload suspension remains the default; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
+## Build
 
-Rebased onto uploaded Git commit `1174ded1aa1409576e9e551c3e90af8922e31aea`. Build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`, plus `ShaderWallSettings.exe` when the pinned ImGui dependency has been fetched. See [screensaver](docs/SCREENSAVER.md), [static scheduling](docs/STATIC-SHADERS.md), [release gates](docs/RELEASE-GATES.md), [quick start](docs/QUICKSTART.md) and [compatibility](docs/COMPATIBILITY.md). This is a source candidate; Windows validation pending.
+1. Install the Visual Studio workload and Windows SDK, then open an x64 Native Tools Command Prompt for VS 2022.
+2. Change to the repository root.
+3. Optional, for the settings editor: run `python tools\imgui_dependency.py fetch`. This needs Git and network access and pins Dear ImGui 1.92.5.
+4. Run `build.cmd`.
 
-## Existing multi-monitor operation
+The build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`. With the ImGui dependency present it also produces `ShaderWallSettings.exe`. Keep the executables and the `shaders` directory together.
 
-Native C++17 / D3D11 / DirectComposition. Cumulative candidate based on the distributed 0.5 tree plus Codex's reported one-line settings-test BOM fix. See docs/README-0.5.md and earlier READMEs for previous options, shader/package formats, HDR, and benchmark commands. No new mandatory third-party runtime libraries.
+## First run
 
-## Build and start
+1. Run `ShaderWall.exe --all --list`. Each connected display is printed with its index, name, resolution and `device=` path.
+2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits.
+3. Edit the profile. Set `hdr=true` only on a monitor whose Windows HDR mode is already active. Use the `device=` paths printed in step 1.
+4. Run `ShaderWall.exe --multi`. With a saved default profile, `ShaderWall.exe` without arguments selects the same controller.
 
-Run `build.cmd` in an x64 Visual Studio Native Tools prompt. It builds `ShaderWall.exe`, the small GUI-subsystem `ShaderWallStartup.exe` and `ShaderWall.scr`. Fetch the pinned ImGui sources with `python tools\imgui_dependency.py fetch` before `build.cmd` to also build `ShaderWallSettings.exe`. Keep these and the `shaders` directory together. Keep compiler tooling for source GLSL imports; DXBC and SWP/SWPH deployment do not need it.
-
-```bat
-ShaderWall.exe --all --list
-ShaderWall.exe --all --seconds 15
-ShaderWall.exe --all --save-settings
-```
-
-The last command saves `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits. Review that file, setting `hdr=true` only on a monitor whose Windows HDR mode is active. Then run `ShaderWall.exe --multi`. With a saved default multi.ini, running the executable without arguments also selects the multi-output controller. Do not use a global `--hdr` override on a mixed SDR/HDR setup. It applies to every selected profile; non-HDR outputs refuse attachment rather than silently falling back.
-
-### Profile example
-
-Use the actual persistent device-interface paths printed by `--all --list`, not the illustrative values below. The generated profile includes connected, uniquely identifiable monitors. Replace paths/aliases as desired. Blank shader selects the installed mode-specific aurora example. Relative paths resolve from the profile directory. Values are literal UTF-8 key=value; do not quote paths. Lines beginning with `#` are comments.
+A profile is literal UTF-8 `key=value` text; lines beginning with `#` are comments. This excerpt shows the shape written by `--all --save-settings`:
 
 ```ini
 version=2
 mode=all
+
 [defaults]
 shader=
 fps=20
 scale=0.5
 hdr=false
+adaptive_resolution=false
 pause=true
 recovery=true
+pause_fullscreen=false
+pause_gpu=true
+pause_apps=
+gpu_budget=0
 
 [monitor:dell]
-device=\\?\DISPLAY#DELL_EXAMPLE
+device=\\?\DISPLAY#DEL_EXAMPLE
 hdr=true
-
-[monitor:spectrum]
-device=\\?\DISPLAY#EVE_EXAMPLE
-hdr=false
-fps=10
-scale=0.25
 ```
 
-`mode=all` uses defaults for newly detected displays without explicit overrides; `mode=independent` only manages named sections. Duplicate mode is simply the same shader assigned to each selected output (separate simulation state). Span is not implemented. Up to 16 retained profiles, including disconnected displays. Ambiguous identities are refused. The monitor identity can change after port/driver changes. A new device with a different identity is a new output in all mode. Defaults are SDR and do not automatically change Windows HDR settings. Section overrides inherit defaults when reading; the serializer writes effective values for each section. Changing defaults in an already-expanded saved file therefore does not replace explicit per-monitor values.
+An empty `shader` selects the built-in aurora shader for the output mode. Relative paths resolve from the profile directory. `mode=all` applies `[defaults]` to newly detected displays and uses named sections as overrides; `mode=independent` manages only the named sections. Do not apply a global `--hdr` override on a mixed SDR/HDR setup, because it applies to every selected output.
 
-`--multi` imports existing settings.ini (v1) in memory when no multi.ini exists, preserving its single-monitor selection. Save explicitly with `--multi --save-settings` to write v2 without altering v1. `--all --save-settings` explicitly selects all mode; if no v2 profile exists it starts from defaults instead of importing the old pinned selection. For migration plus all mode, save migrated v2 first and then run `--all --save-settings` (a primary alias is dropped in all mode). A supplied `--multi --config FILE` can also read v1, with relative paths interpreted against that file. `--no-config` is for ephemeral runs. `--monitor N` in multi mode restricts to one uniquely identified output. CLI setting overrides apply to all selected sections for that invocation; save only when requested. Compatible editor saves can apply live; structural changes require restart. The tray reload command reloads shader content, not settings.
+Run `ShaderWall.exe --help` for the single-output command line, including bounded runs, preview, listing, statistics and benchmarks. `--multi --benchmark` is rejected; benchmark one monitor through the single-output path after exiting the multi controller.
 
-## Tray
+## Settings editor
 
-Multi mode creates a native notification icon by default (`--no-tray` disables it). The menu offers pause all, per-monitor pause, reload shaders, retry unavailable monitors, edit saved profile, start at sign-in, exit. Pause/resume does not release the last displayed frame. Manual pause state is session-only. The icon is recreated after TaskbarCreated. No foreground activation except explicitly opening the tray menu/editor. No settings window, browser, service or resident launcher. Menu interaction uses the native modal Windows menu and may briefly interrupt scheduling.
+`ShaderWallSettings.exe` is a separate Win32/D3D11 Dear ImGui process. It opens the default profile, or another profile through `--config PATH`, and creates no files, startup entries or wallpapers merely by opening. Opening it from the tray uses the running engine's profile.
 
-## Sign-in launch (explicit opt-in)
+- **General** holds launch, screensaver configuration, session log, sign-in registration, profile mode, workload suspension, shared adapter budget, defaults for new displays, appearance and system diagnostics.
+- **Each display tab** stages a shader from the library or a file, and edits frame rate, render scale, HDR, pause and recovery, GPU budget and adaptive resolution. Preview is explicit and bounded to 320 x 180.
+- **Library** manages imported wallpapers and captures preview thumbnails.
 
-First save and inspect the default multi.ini. Then:
+A compatible save can apply live to a running multi-output engine: shader path, render scale, HDR mode, per-output budget, frame rate, pause and recovery. Topology, the shared adapter budget, global workload policy and monitor sections still require a restart. Nothing is written by opening the editor; use **Save profile** to persist.
 
-```bat
-ShaderWall.exe --install-autostart
-ShaderWall.exe --autostart-status
-ShaderWall.exe --remove-autostart
-```
+## Screensaver
 
-These manage only the `ShaderWall` value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run. No admin rights needed. Registration requires the launcher and a valid default v2 profile. Tray toggle performs the same explicit operation. The status reports registration, not Windows Startup Apps policy/approval. Moving the installation requires re-registering; remove entry before uninstalling. The launcher starts `ShaderWall.exe --multi --tray --quiet` without a console, using its own directory as CWD, and exits. Quiet mode writes `%LOCALAPPDATA%\ShaderWall\session.log` (replaced on each new quiet session). A per-session named mutex prevents multiple desktop owners; preview is exempt. No entry is installed during compilation or automated tests. To disable an existing entry explicitly, use remove-autostart.
+`ShaderWall.scr` is a standalone screensaver with settings in `%LOCALAPPDATA%\ShaderWall\screensaver.ini`. Right-click the file and choose **Install**, or select it in Windows Screen Saver Settings. It accepts `/c` for configuration, `/p HWND` for the preview protocol and `/s` for fullscreen across the active monitors. The default is an embedded moving shader; custom inputs are restricted to `.hlsl`, `.dxbc` and `.swp`. The fullscreen saver holds a session-local mutex that suspends wallpaper drawing for its lifetime.
 
-## Implementation and limits
+## Verification
 
-- One device, immediate context and vertex shader per DXGI adapter (matched to attached output), all on a single render thread. Separate composition target, swapchain, pixel shaders, constants, feedback and texture assets per monitor. Pixel shader/asset deduplication and shared rendered-image duplication are deferred.
-- Independent deadlines, readiness events, manual pause, foreground-coverage checks and bounded recovery per output. Wait on only due swapchains and message/timer/stop events. No catch-up loop. A slow shader, blocking Present or synchronous reload can still delay another output on the shared thread. The existing coverage heuristic checks the foreground window only, not all covering windows.
-- An unavailable pinned output remains in the controller; reconnect can reset retry budget. Other attached outputs continue. Device loss can affect all outputs on that adapter; Explorer restart can affect all host windows. Last-good source/package kept for recovery, feedback and animation reset on recreation. Tray retry explicitly resets failed outputs. No fullscreen fallback or automatic HDR downgrade.
-- Separate legacy path for single-output benchmark, stats and preview. `--multi --benchmark` is rejected. For benchmarks select one monitor with legacy arguments, preferably `--no-config` to make the workload explicit; exit the multi controller first. Combined and per-monitor multi-output GPU/power reports are deferred. Multi controller reports aggregate and individual Present calls/s every five seconds in nonquiet mode.
-- HDR output remains explicit FP16 scRGB. Physical output, incremental power, actual Explorer recovery and icon interaction remain unverified by existing reports.
+| Command | Scope |
+|---|---|
+| `verify.cmd --quick` | Git hygiene, formatting, syntax through the real MSVC environment and clang-tidy over `src`. |
+| `verify.cmd --full` | The quick stages plus the build, nine validators and the release gate. |
+| `verify.cmd --audit` | Cppcheck, MSVC `/analyze` and an ASan capability probe. |
+| `verify.cmd --fix-format` | Applies clang-format in place; whitespace only. |
 
-## Validation
+Every stage reports PASS, FAIL, SKIP or UNAVAILABLE, and a missing tool never counts as a pass. The release gate runs offscreen: it creates no visible wallpaper windows, captures no desktop and changes no display settings. Visual behaviour, tray interaction and shell recovery need a supervised run.
 
-Portable tests executed here (Clang C++17, -Wall -Wextra -Werror): 42 new profile/startup assertions (also ASan/UBSan), 53 settings/recovery, 5 pacing, 18 metrics, native package and HDR parser/truncation tests using synthetic DXBC fixtures. Python discovery: 57 pass, 6 Windows-only skipped (includes inherited duplicate fixture discovery). No Windows SDK/runtime available; no actual tray, sign-in or multi-monitor rendering validation claimed.
+## Limits
 
-Windows handoff, in an isolated build directory:
+- Spanning one image across monitors is not implemented. Each output is independent.
+- Windows HDR mode is never changed. An HDR request on a monitor without HDR active is refused.
+- Outputs on one adapter share a device, immediate context and render thread. A slow shader, blocking Present or synchronous reload can delay another output.
+- An unavailable output stays in the controller for reconnection. Device loss affects between-output independence on that adapter, and an Explorer restart affects every host window.
+- Static scheduling, feedback and adaptive resolution are heuristics with the exclusions documented in the feature pages. They do not guarantee zero GPU work.
+- Imported library entries are immutable and are not watched for external edits. GLSL and JSON import needs the external compilers on `PATH`; the import-tools package ships scripts only.
 
-1. Preserve 0.5 source and executable. Confirm only the reported BOM fix is needed for its test; this candidate uses `u8"\uFEFF"` in both tests. Build at /W4 and run `validate_settings.cmd`, `validate_glsl.cmd`, `validate_graph.cmd`, `validate_hdr.cmd`, `validate_multi.cmd`. The last uses private hidden HWNDs and no presents to check shared device/context/VS, separate SDR/FP16 swapchains, readiness event selection and cancellation, plus read-only enumeration and autostart status. It does not validate simultaneous visible output.
-2. Use temporary v1/v2 profiles with spaces/Unicode and verify print/save/migration, CLI precedence, atomic saves and pinned monitor ambiguity, including all/independent modes. Do not write default profile or HKCU Run value. Verify default profile remains untouched.
-3. With explicit user approval, start a bounded two-monitor run using a temporary v2 profile, Dell HDR at 20 FPS/0.5 scale, Spectrum SDR at 10 FPS/0.25 scale. Confirm two separately positioned wallpaper HWNDs below icons, one shared GPU adapter, two distinct swapchains; verify each present rate and no bursts. Check user-observed visuals/clicks/Win+D, per-monitor pause, reload, exit, icon lifecycle, duplicate process rejection and cancellation. Test independent feedback graphs on both outputs and graph/single-pass interleaving; verify no state leakage. Compare ordinary CPU/working set and board power only under suitable controlled conditions.
-4. With separate explicit permission, test actual Explorer restart, display disconnect/reconnect and HDR loss/restore. Test tray restoration, no fallback to wrong monitor, no focus theft and no orphan windows. Do not assume hidden-window tests prove this. Autostart registration/removal or sign-in testing requires explicit approval, preserve previous registry value and startup state; no actual sign-out without permission.
-5. No desktop capture, topmost probes, foreground manipulation, display setting changes, session locks or startup writes without authorization. Correct concrete defects and return source/logs, not unrelated redesigns. Record /W4 output, hashes, per-output rates, and remaining limitations.
+## Licence
 
-Earlier version documentation, including the per-version READMEs, is in `docs/`.
+No licence file is present in this repository. No licence has been selected by the owner, so public redistribution terms are undefined (`docs/RELEASE-GATES.md`). Do not redistribute this source or its binaries until the owner selects a licence.
 
-## Native settings editor
+## References
 
-`ShaderWallSettings.exe` is a separate Dear ImGui settings application. Fetch the
-pinned build-only dependency explicitly with `python tools\imgui_dependency.py fetch`,
-then `build.cmd`. Open the editor directly or via the multi-monitor tray's
-**Settings...** item. See [Settings editor](docs/SETTINGS-EDITOR.md) for build,
-profile, preview, live tuning and validation details. Scale/HDR/topology
-changes require a normal restart; shader paths, FPS and compatible performance tuning can
-apply live in an eligible multi-output process. Nothing is written on opening.
+| Source | Use |
+|---|---|
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | Short installation and first-run path. |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Supported platforms, shader formats and corpus tools. |
+| [docs/RELEASE-GATES.md](docs/RELEASE-GATES.md) | Automated gate, supervised gates and distribution readiness. |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | Version history. |
+| [docs/SCREENSAVER.md](docs/SCREENSAVER.md) | Screensaver modes, settings and limits. |
+| [docs/STATIC-SHADERS.md](docs/STATIC-SHADERS.md) | Static detection and render-once scheduling. |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Workload suspension, GPU budgets, adaptive resolution and benchmarks. |
+| [docs/SETTINGS-EDITOR.md](docs/SETTINGS-EDITOR.md) | Editor pages, preview, live tuning and diagnostics. |
+| [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) | Per-output histories and the diagnostic transport. |
+| [docs/WALLPAPER-LIBRARY.md](docs/WALLPAPER-LIBRARY.md) | Library storage, imports and thumbnails. |
+| [docs/APPEARANCE.md](docs/APPEARANCE.md) | Themes, density, UI scale and appearance files. |
+| [docs/VISIBILITY-RECOGNITION.md](docs/VISIBILITY-RECOGNITION.md) | Steam recognition and multi-window coverage. |
+| [docs/LIVE-OUTPUT.md](docs/LIVE-OUTPUT.md) | Live reconfiguration, shared immutable resources and adaptive resolution. |
+| [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md) | Editor component layer and layout contract. |
+| [docs/CODE-QUALITY.md](docs/CODE-QUALITY.md) | Verification tools, configuration and static analysis results. |
+| [src/version.h](src/version.h) | Version labels and icon resource ids. |
+| [build.cmd](build.cmd) | Core build and output list. |
+| [verify.cmd](verify.cmd) | Verification entry point. |
+| [tools/release_gate.py](tools/release_gate.py) | Offscreen release gate steps. |
+| [tools/release_pack.py](tools/release_pack.py) | Distribution packaging and checks. |
+| [src/settings.h](src/settings.h) | Settings fields, defaults and limits. |
+| [src/multi_settings.h](src/multi_settings.h) | Profile format and monitor-section limits. |
+| [src/display_controls.h](src/display_controls.h) | Per-display controls exposed by the editor. |

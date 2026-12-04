@@ -3,41 +3,159 @@
 #include "main.cpp"
 #undef wmain
 #include <cassert>
-int main(){
+int main() {
     using namespace swmulti_win;
     // Mutual exclusion is tested with a private named mutex rather than the live desktop lease.
-    auto instance=GetModuleHandleW(nullptr);WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=instance;wc.lpszClassName=L"ShaderWallMultiHiddenTest";assert(RegisterClassW(&wc));
-    auto a=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_NOACTIVATE,wc.lpszClassName,L"Private A",WS_POPUP,0,0,64,32,nullptr,nullptr,instance,nullptr);
-    auto b=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_NOACTIVATE,wc.lpszClassName,L"Private B",WS_POPUP,0,0,32,16,nullptr,nullptr,instance,nullptr);assert(a&&b&&!IsWindowVisible(a)&&!IsWindowVisible(b));
-    auto ds=monitors();assert(!ds.empty());GpuPool pool;auto gpu=pool.get(ds[0]);auto sameGpu=pool.get(ds[0]);assert(gpu.get()==sameGpu.get());
-    {Renderer first(a,64,32,64,32,false,false,gpu);Renderer second(b,32,16,32,16,false,true,sameGpu);
-     assert(first.dev.Get()==second.dev.Get()&&first.ctx.Get()==second.ctx.Get()&&first.vs.Get()==second.vs.Get());assert(first.swap.Get()!=second.swap.Get()&&first.rt.Get()!=second.rt.Get()&&first.cb.Get()!=second.cb.Get());
-     DXGI_SWAP_CHAIN_DESC1 sa{},sb{};assert(SUCCEEDED(first.swap->GetDesc1(&sa))&&SUCCEEDED(second.swap->GetDesc1(&sb)));assert(sa.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&sb.Format==DXGI_FORMAT_R16G16B16A16_FLOAT);assert(sa.Width==64&&sb.Width==32);
-     first.load_text("void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}");second.load_text("void mainImage(out float4 c,float2 p){c=float4(2,3,4,1);}");assert(first.ps&&second.ps);
-     const auto sameSource="void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}";
-     Renderer third(gpu->dev.Get(),gpu->ctx.Get(),16,8,false,false,gpu);third.load_text(sameSource);assert(first.ps.Get()==third.ps.Get()&&first.cb.Get()!=third.cb.Get());
-     auto* oldShader=first.ps.Get();auto* oldVisual=first.visual.Get();auto* otherSwap=second.swap.Get();first.cadence.presented_ok();first.reconfigure(48,24,64,32,false,nullptr);assert(first.w==48&&first.h==24&&first.ps.Get()==oldShader&&first.visual.Get()==oldVisual&&first.needs_frame()&&second.swap.Get()==otherSwap);
-     shader_source::Loaded invalid{shader_source::Kind::Hlsl,"invalid shader",{}};auto* before=first.swap.Get();bool rejected=false;try{first.reconfigure(24,12,64,32,true,&invalid);}catch(const std::exception&){rejected=true;}assert(rejected&&first.swap.Get()==before&&first.ps.Get()==oldShader&&first.w==48&&!first.hdr);
-     shader_source::Loaded hdrCode{shader_source::Kind::Hlsl,sameSource,{}};first.reconfigure(32,16,64,32,true,&hdrCode);assert(first.hdr&&first.w==32&&first.visual.Get()==oldVisual&&second.swap.Get()==otherSwap);DXGI_SWAP_CHAIN_DESC1 changed{};assert(SUCCEEDED(first.swap->GetDesc1(&changed))&&changed.Format==DXGI_FORMAT_R16G16B16A16_FLOAT);
-     first.reconfigure(64,32,64,32,false,&hdrCode);assert(!first.hdr&&first.ps.Get()==third.ps.Get());
-
+    auto instance = GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"ShaderWallMultiHiddenTest";
+    assert(RegisterClassW(&wc));
+    auto a = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private A", WS_POPUP, 0, 0, 64, 32, nullptr, nullptr, instance, nullptr);
+    auto b = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private B", WS_POPUP, 0, 0, 32, 16, nullptr, nullptr, instance, nullptr);
+    assert(a && b && !IsWindowVisible(a) && !IsWindowVisible(b));
+    auto ds = monitors();
+    assert(!ds.empty());
+    GpuPool pool;
+    auto gpu = pool.get(ds[0]);
+    auto sameGpu = pool.get(ds[0]);
+    assert(gpu.get() == sameGpu.get());
+    {
+        Renderer first(a, 64, 32, 64, 32, false, false, gpu);
+        Renderer second(b, 32, 16, 32, 16, false, true, sameGpu);
+        assert(first.dev.Get() == second.dev.Get() && first.ctx.Get() == second.ctx.Get() && first.vs.Get() == second.vs.Get());
+        assert(first.swap.Get() != second.swap.Get() && first.rt.Get() != second.rt.Get() && first.cb.Get() != second.cb.Get());
+        DXGI_SWAP_CHAIN_DESC1 sa{}, sb{};
+        assert(SUCCEEDED(first.swap->GetDesc1(&sa)) && SUCCEEDED(second.swap->GetDesc1(&sb)));
+        assert(sa.Format == DXGI_FORMAT_B8G8R8A8_UNORM && sb.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+        assert(sa.Width == 64 && sb.Width == 32);
+        first.load_text("void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}");
+        second.load_text("void mainImage(out float4 c,float2 p){c=float4(2,3,4,1);}");
+        assert(first.ps && second.ps);
+        const auto sameSource = "void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}";
+        Renderer third(gpu->dev.Get(), gpu->ctx.Get(), 16, 8, false, false, gpu);
+        third.load_text(sameSource);
+        assert(first.ps.Get() == third.ps.Get() && first.cb.Get() != third.cb.Get());
+        auto* oldShader = first.ps.Get();
+        auto* oldVisual = first.visual.Get();
+        auto* otherSwap = second.swap.Get();
+        first.cadence.presented_ok();
+        first.reconfigure(48, 24, 64, 32, false, nullptr);
+        assert(first.w == 48 && first.h == 24 && first.ps.Get() == oldShader && first.visual.Get() == oldVisual && first.needs_frame() && second.swap.Get() == otherSwap);
+        shader_source::Loaded invalid{shader_source::Kind::Hlsl, "invalid shader", {}};
+        auto* before = first.swap.Get();
+        bool rejected = false;
+        try {
+            first.reconfigure(24, 12, 64, 32, true, &invalid);
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        assert(rejected && first.swap.Get() == before && first.ps.Get() == oldShader && first.w == 48 && !first.hdr);
+        shader_source::Loaded hdrCode{shader_source::Kind::Hlsl, sameSource, {}};
+        first.reconfigure(32, 16, 64, 32, true, &hdrCode);
+        assert(first.hdr && first.w == 32 && first.visual.Get() == oldVisual && second.swap.Get() == otherSwap);
+        DXGI_SWAP_CHAIN_DESC1 changed{};
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+        first.reconfigure(64, 32, 64, 32, false, &hdrCode);
+        assert(!first.hdr && first.ps.Get() == third.ps.Get());
     }
-    assert(DestroyWindow(a)&&DestroyWindow(b));
+    assert(DestroyWindow(a) && DestroyWindow(b));
     // Wait for just the ready output; another output's event is not consumed.
-    Runtime runtime;assert(runtime.stop.h);stopEvent=runtime.stop.h;Output x,y;Handle h1(CreateEventW(nullptr,FALSE,FALSE,nullptr)),h2(CreateEventW(nullptr,FALSE,TRUE,nullptr));assert(h1.h&&h2.h);std::vector<HANDLE> handles{stopEvent,h1.h,h2.h};std::vector<Output*> owners{&x,&y};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners,true);assert(!x.reserved&&y.reserved);assert(WaitForSingleObject(h2.h,0)==WAIT_TIMEOUT);assert(SetEvent(h1.h));handles={stopEvent,h1.h};owners={&x};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners,false);assert(x.reserved);
+    Runtime runtime;
+    assert(runtime.stop.h);
+    stopEvent = runtime.stop.h;
+    Output x, y;
+    Handle h1(CreateEventW(nullptr, FALSE, FALSE, nullptr)), h2(CreateEventW(nullptr, FALSE, TRUE, nullptr));
+    assert(h1.h && h2.h);
+    std::vector<HANDLE> handles{stopEvent, h1.h, h2.h};
+    std::vector<Output*> owners{&x, &y};
+    runtime.wait(handles, Clock::now() + std::chrono::milliseconds(100), owners, true);
+    assert(!x.reserved && y.reserved);
+    assert(WaitForSingleObject(h2.h, 0) == WAIT_TIMEOUT);
+    assert(SetEvent(h1.h));
+    handles = {stopEvent, h1.h};
+    owners = {&x};
+    runtime.wait(handles, Clock::now() + std::chrono::milliseconds(100), owners, false);
+    assert(x.reserved);
     // Actual output switch bookkeeping without desktop presentation or a real profile.
-    {shader_source::TempFile good,bad;auto give_extension=[](shader_source::TempFile& f){auto dest=f.path;dest+=L".hlsl";fs::rename(f.path,dest);f.path=std::move(dest);};give_extension(good);give_extension(bad);
-     shader_source::write(good.path,"void mainImage(out float4 c,float2 p){c=float4(0,1,0,1);}");shader_source::write(bad.path,"invalid shader");
-     Output output;output.renderer=std::make_unique<Renderer>(gpu->dev.Get(),gpu->ctx.Get(),32,16,false);output.lastGood=std::make_unique<shader_source::Loaded>(shader_source::Loaded{shader_source::Kind::Hlsl,"void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}",{}});output.renderer->load_prepared(*output.lastGood);output.path=L"old.hlsl";output.frame=17;output.animation=5;output.renderer->cadence.presented_ok();auto* previous=output.lastGood.get();auto* shader=output.renderer->ps.Get();auto* renderer=output.renderer.get();
-     output.pendingPath=bad.path;output.requestedShader=bad.path.u8string();bool failed=false;try{output.switch_shader();}catch(const std::exception&){failed=true;}assert(failed&&output.lastGood.get()==previous&&output.renderer->ps.Get()==shader&&output.path==L"old.hlsl"&&output.frame==17&&output.animation==5&&!output.renderer->needs_frame());
-     output.pendingPath=good.path;output.requestedShader=good.path.u8string();output.switch_shader();assert(output.renderer.get()==renderer&&output.path==good.path&&output.frame==0&&output.animation==0&&output.renderer->needs_frame()&&output.lastGood->source==shader_source::read(good.path));}
+    {
+        shader_source::TempFile good, bad;
+        auto give_extension = [](shader_source::TempFile& f) {auto dest=f.path;dest+=L".hlsl";fs::rename(f.path,dest);f.path=std::move(dest); };
+        give_extension(good);
+        give_extension(bad);
+        shader_source::write(good.path, "void mainImage(out float4 c,float2 p){c=float4(0,1,0,1);}");
+        shader_source::write(bad.path, "invalid shader");
+        Output output;
+        output.renderer = std::make_unique<Renderer>(gpu->dev.Get(), gpu->ctx.Get(), 32, 16, false);
+        output.lastGood = std::make_unique<shader_source::Loaded>(shader_source::Loaded{shader_source::Kind::Hlsl, "void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}", {}});
+        output.renderer->load_prepared(*output.lastGood);
+        output.path = L"old.hlsl";
+        output.frame = 17;
+        output.animation = 5;
+        output.renderer->cadence.presented_ok();
+        auto* previous = output.lastGood.get();
+        auto* shader = output.renderer->ps.Get();
+        auto* renderer = output.renderer.get();
+        output.pendingPath = bad.path;
+        output.requestedShader = bad.path.u8string();
+        bool failed = false;
+        try {
+            output.switch_shader();
+        } catch (const std::exception&) {
+            failed = true;
+        }
+        assert(failed && output.lastGood.get() == previous && output.renderer->ps.Get() == shader && output.path == L"old.hlsl" && output.frame == 17 && output.animation == 5 && !output.renderer->needs_frame());
+        output.pendingPath = good.path;
+        output.requestedShader = good.path.u8string();
+        output.switch_shader();
+        assert(output.renderer.get() == renderer && output.path == good.path && output.frame == 0 && output.animation == 0 && output.renderer->needs_frame() && output.lastGood->source == shader_source::read(good.path));
+    }
     // Diagnostic lease only allocates aggregate queries; never presents or changes cadence.
-    {Output output;output.renderer=std::make_unique<Renderer>(gpu->dev.Get(),gpu->ctx.Get(),32,16,false);auto& r=*output.renderer;r.load_text("void mainImage(out float4 c,float2 p){c=float4(iTime,.2,.3,1);}");assert(!r.timing);output.diagnostic_lease(true);assert(r.timing&&r.timing->valid);for(bool pass:r.timing->passes)assert(!pass);
-     r.render(Constants{32,16,1,1,0,0,{0,0}},0);r.ctx->Flush();for(unsigned i=0;i<200&&output.diagGpu.count==0;++i){r.timing->poll(r.ctx.Get(),[&](int,uint64_t,double ms){output.diagGpu.add(ms);});if(!output.diagGpu.count)Sleep(10);}assert(output.diagGpu.count==1&&output.diagGpu.mean()>=0);output.diagnostic_lease(false);assert(!r.timing&&!output.diagActive&&output.diagGpu.count==0);
-     output.budget.reset(30,4);output.sync_budget_timing();assert(r.adaptive&&r.timing&&r.timing->valid);auto* existing=r.timing.get();output.sync_budget_timing();assert(r.timing.get()==existing);
-     output.diagnostic_lease(true);output.diagnostic_lease(false);assert(r.timing.get()==existing);
-     output.diagnostic_lease(true);output.budget.reset(30,0);output.sync_budget_timing();assert(!r.adaptive&&r.timing.get()==existing);output.diagnostic_lease(false);assert(!r.timing);
-     output.budget.reset(30,4);output.sync_budget_timing();assert(r.adaptive&&r.timing&&r.timing->valid);output.budget.reset(30,0);output.sync_budget_timing();assert(!r.adaptive&&!r.timing);}
-    assert(SetEvent(runtime.stop.h));handles={stopEvent};owners.clear();runtime.wait(handles,Clock::now()+std::chrono::seconds(1),owners,false);assert(WaitForSingleObject(runtime.stop.h,0)==WAIT_OBJECT_0);
-    std::cout<<"PASS: shared adapter/context/VS, separate SDR/HDR surfaces, readiness selection and cancellation (no presents)\n";
+    {
+        Output output;
+        output.renderer = std::make_unique<Renderer>(gpu->dev.Get(), gpu->ctx.Get(), 32, 16, false);
+        auto& r = *output.renderer;
+        r.load_text("void mainImage(out float4 c,float2 p){c=float4(iTime,.2,.3,1);}");
+        assert(!r.timing);
+        output.diagnostic_lease(true);
+        assert(r.timing && r.timing->valid);
+        for (bool pass : r.timing->passes) assert(!pass);
+        r.render(Constants{32, 16, 1, 1, 0, 0, {0, 0}}, 0);
+        r.ctx->Flush();
+        for (unsigned i = 0; i < 200 && output.diagGpu.count == 0; ++i) {
+            r.timing->poll(r.ctx.Get(), [&](int, uint64_t, double ms) { output.diagGpu.add(ms); });
+            if (!output.diagGpu.count) Sleep(10);
+        }
+        assert(output.diagGpu.count == 1 && output.diagGpu.mean() >= 0);
+        output.diagnostic_lease(false);
+        assert(!r.timing && !output.diagActive && output.diagGpu.count == 0);
+        output.budget.reset(30, 4);
+        output.sync_budget_timing();
+        assert(r.adaptive && r.timing && r.timing->valid);
+        auto* existing = r.timing.get();
+        output.sync_budget_timing();
+        assert(r.timing.get() == existing);
+        output.diagnostic_lease(true);
+        output.diagnostic_lease(false);
+        assert(r.timing.get() == existing);
+        output.diagnostic_lease(true);
+        output.budget.reset(30, 0);
+        output.sync_budget_timing();
+        assert(!r.adaptive && r.timing.get() == existing);
+        output.diagnostic_lease(false);
+        assert(!r.timing);
+        output.budget.reset(30, 4);
+        output.sync_budget_timing();
+        assert(r.adaptive && r.timing && r.timing->valid);
+        output.budget.reset(30, 0);
+        output.sync_budget_timing();
+        assert(!r.adaptive && !r.timing);
+    }
+    assert(SetEvent(runtime.stop.h));
+    handles = {stopEvent};
+    owners.clear();
+    runtime.wait(handles, Clock::now() + std::chrono::seconds(1), owners, false);
+    assert(WaitForSingleObject(runtime.stop.h, 0) == WAIT_OBJECT_0);
+    std::cout << "PASS: shared adapter/context/VS, separate SDR/HDR surfaces, readiness selection and cancellation (no presents)\n";
 }

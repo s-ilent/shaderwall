@@ -2,217 +2,1080 @@
 #include "resolution_policy.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
 namespace swmulti_win {
-struct Handle {HANDLE h=nullptr;explicit Handle(HANDLE v=nullptr):h(v){}~Handle(){if(h)CloseHandle(h);}Handle(const Handle&)=delete;Handle& operator=(const Handle&)=delete;};
-struct SessionLease {Handle mutex;explicit SessionLease(bool acquire):mutex(acquire?CreateMutexW(nullptr,FALSE,L"Local\\ShaderWall.DesktopOwner"):nullptr){if(acquire){DWORD e=GetLastError();if(!mutex.h)throw std::runtime_error("Cannot create desktop ownership mutex");if(e==ERROR_ALREADY_EXISTS)throw std::runtime_error("ShaderWall desktop instance already running; exit it first");}}};
-inline bool operand(const std::wstring& a){return a==L"--config"||a==L"--shader"||a==L"--fps"||a==L"--scale"||a==L"--monitor"||a==L"--seconds"||a==L"--repeat"||a==L"--phase-seconds"||a==L"--warmup"||a==L"--output"||a==L"--gpu-budget"||a==L"--pause-apps";}
-inline bool requested(int argc,wchar_t** argv){if(argc==1){std::error_code ec;return fs::is_regular_file(swsettings::default_path().parent_path()/L"multi.ini",ec);}for(int i=1;i<argc;++i){std::wstring a=argv[i];if(operand(a)){++i;continue;}if(a==L"--multi"||a==L"--all"||a==L"--tray"||a==L"--no-tray"||a==L"--quiet"||a==L"--install-autostart"||a==L"--remove-autostart"||a==L"--autostart-status")return true;}return false;}
-inline fs::path default_profile(){return swsettings::default_path().parent_path()/L"multi.ini";}
-inline std::wstring exe_path(){std::wstring buf(32768,L'\0');DWORD n=GetModuleFileNameW(nullptr,buf.data(),static_cast<DWORD>(buf.size()));if(!n||n>=buf.size())throw std::runtime_error("Cannot locate executable");buf.resize(n);return buf;}
-inline std::wstring startup_command(){return swmulti::startup_command((fs::path(exe_path()).parent_path()/L"ShaderWallStartup.exe").wstring());}
-inline void startup(bool enable){if(enable){if(!fs::is_regular_file(fs::path(exe_path()).parent_path()/L"ShaderWallStartup.exe"))throw std::runtime_error("Autostart launcher missing; run build.cmd");if(!fs::is_regular_file(default_profile()))throw std::runtime_error("Save default multi profile before enabling autostart");(void)swmulti::load(default_profile());swtray::set_startup(startup_command(),true);}else swtray::set_startup(L"",false);}
-inline bool same(const Monitor& a,const Monitor& b){return a.name==b.name&&a.id==b.id&&a.primary==b.primary&&EqualRect(&a.area,&b.area)&&EqualRect(&a.work,&b.work);}
-inline std::wstring widen(const std::string& s){return fs::u8path(s).wstring();}
-using GpuKey=std::pair<LONG,DWORD>;
+struct Handle {
+    HANDLE h = nullptr;
+    explicit Handle(HANDLE v = nullptr) : h(v) {}
+    ~Handle() {
+        if (h) CloseHandle(h);
+    }
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+};
+struct SessionLease {
+    Handle mutex;
+    explicit SessionLease(bool acquire) : mutex(acquire ? CreateMutexW(nullptr, FALSE, L"Local\\ShaderWall.DesktopOwner") : nullptr) {
+        if (acquire) {
+            DWORD e = GetLastError();
+            if (!mutex.h) throw std::runtime_error("Cannot create desktop ownership mutex");
+            if (e == ERROR_ALREADY_EXISTS) throw std::runtime_error("ShaderWall desktop instance already running; exit it first");
+        }
+    }
+};
+inline bool operand(const std::wstring& a) { return a == L"--config" || a == L"--shader" || a == L"--fps" || a == L"--scale" || a == L"--monitor" || a == L"--seconds" || a == L"--repeat" || a == L"--phase-seconds" || a == L"--warmup" || a == L"--output" || a == L"--gpu-budget" || a == L"--pause-apps"; }
+inline bool requested(int argc, wchar_t** argv) {
+    if (argc == 1) {
+        std::error_code ec;
+        return fs::is_regular_file(swsettings::default_path().parent_path() / L"multi.ini", ec);
+    }
+    for (int i = 1; i < argc; ++i) {
+        std::wstring a = argv[i];
+        if (operand(a)) {
+            ++i;
+            continue;
+        }
+        if (a == L"--multi" || a == L"--all" || a == L"--tray" || a == L"--no-tray" || a == L"--quiet" || a == L"--install-autostart" || a == L"--remove-autostart" || a == L"--autostart-status") return true;
+    }
+    return false;
+}
+inline fs::path default_profile() { return swsettings::default_path().parent_path() / L"multi.ini"; }
+inline std::wstring exe_path() {
+    std::wstring buf(32768, L'\0');
+    DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    if (!n || n >= buf.size()) throw std::runtime_error("Cannot locate executable");
+    buf.resize(n);
+    return buf;
+}
+inline std::wstring startup_command() { return swmulti::startup_command((fs::path(exe_path()).parent_path() / L"ShaderWallStartup.exe").wstring()); }
+inline void startup(bool enable) {
+    if (enable) {
+        if (!fs::is_regular_file(fs::path(exe_path()).parent_path() / L"ShaderWallStartup.exe")) throw std::runtime_error("Autostart launcher missing; run build.cmd");
+        if (!fs::is_regular_file(default_profile())) throw std::runtime_error("Save default multi profile before enabling autostart");
+        (void)swmulti::load(default_profile());
+        swtray::set_startup(startup_command(), true);
+    } else
+        swtray::set_startup(L"", false);
+}
+inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
+inline std::wstring widen(const std::string& s) { return fs::u8path(s).wstring(); }
+using GpuKey = std::pair<LONG, DWORD>;
 struct GpuPool {
-    std::map<GpuKey,std::weak_ptr<SharedGpu>> devices;
-    std::shared_ptr<SharedGpu> get(const Monitor& m){ComPtr<IDXGIFactory1> f;check(CreateDXGIFactory1(IID_PPV_ARGS(&f)),"adapter enumeration factory");for(UINT a=0;;++a){ComPtr<IDXGIAdapter1> adapter;auto hr=f->EnumAdapters1(a,&adapter);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"adapter enumeration");for(UINT i=0;;++i){ComPtr<IDXGIOutput> out;hr=adapter->EnumOutputs(i,&out);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"output enumeration");DXGI_OUTPUT_DESC d{};check(out->GetDesc(&d),"output description");if(d.AttachedToDesktop&&m.name==d.DeviceName){DXGI_ADAPTER_DESC1 info{};check(adapter->GetDesc1(&info),"adapter description");GpuKey key{info.AdapterLuid.HighPart,info.AdapterLuid.LowPart};auto old=devices[key].lock();if(old&&SUCCEEDED(old->dev->GetDeviceRemovedReason()))return old;auto gpu=std::make_shared<SharedGpu>(adapter.Get());devices[key]=gpu;std::wcout<<L"Shared adapter device: "<<info.Description<<L'\n';return gpu;}}}throw std::runtime_error("No DXGI adapter for selected monitor");}
+    std::map<GpuKey, std::weak_ptr<SharedGpu>> devices;
+    std::shared_ptr<SharedGpu> get(const Monitor& m) {
+        ComPtr<IDXGIFactory1> f;
+        check(CreateDXGIFactory1(IID_PPV_ARGS(&f)), "adapter enumeration factory");
+        for (UINT a = 0;; ++a) {
+            ComPtr<IDXGIAdapter1> adapter;
+            auto hr = f->EnumAdapters1(a, &adapter);
+            if (hr == DXGI_ERROR_NOT_FOUND) break;
+            check(hr, "adapter enumeration");
+            for (UINT i = 0;; ++i) {
+                ComPtr<IDXGIOutput> out;
+                hr = adapter->EnumOutputs(i, &out);
+                if (hr == DXGI_ERROR_NOT_FOUND) break;
+                check(hr, "output enumeration");
+                DXGI_OUTPUT_DESC d{};
+                check(out->GetDesc(&d), "output description");
+                if (d.AttachedToDesktop && m.name == d.DeviceName) {
+                    DXGI_ADAPTER_DESC1 info{};
+                    check(adapter->GetDesc1(&info), "adapter description");
+                    GpuKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart};
+                    auto old = devices[key].lock();
+                    if (old && SUCCEEDED(old->dev->GetDeviceRemovedReason())) return old;
+                    auto gpu = std::make_shared<SharedGpu>(adapter.Get());
+                    devices[key] = gpu;
+                    std::wcout << L"Shared adapter device: " << info.Description << L'\n';
+                    return gpu;
+                }
+            }
+        }
+        throw std::runtime_error("No DXGI adapter for selected monitor");
+    }
 };
 struct Output {
-    std::wstring key,label;swsettings::Settings settings;fs::path path;std::optional<fs::path> pendingPath;std::optional<std::pair<double,bool>> pendingMode;swresolution::Policy resolution;std::string switchStatus;std::string requestedShader;uint64_t diagnosticPresents=0;bool automatic=false,manualPause=false,available=false,paused=true,reserved=false,forceReload=false,terminal=false,coveredNow=false;
-    swdiag::Aggregate diagGpu,diagInterval;Clock::time_point diagLast{};uint64_t diagFrom=0;bool diagActive=false,diagAttempted=false;
-    void reset_diagnostic(){diagGpu.clear();diagInterval.clear();diagLast={};diagFrom=frame;}
-    void diagnostic_lease(bool enabled){
-        if(enabled!=diagActive){diagActive=enabled;reset_diagnostic();diagAttempted=false;}
-        if(!renderer)return;
-        if(!enabled&&!renderer->adaptive&&!renderer->instrumented)renderer->timing.reset();
-        if(enabled&&!diagAttempted&&!renderer->timing){diagAttempted=true;try{renderer->timing=std::make_unique<GpuTiming>(renderer->dev.Get());}catch(const std::exception&){/* Optional diagnostics must not interrupt rendering. */}}
+    std::wstring key, label;
+    swsettings::Settings settings;
+    fs::path path;
+    std::optional<fs::path> pendingPath;
+    std::optional<std::pair<double, bool>> pendingMode;
+    swresolution::Policy resolution;
+    std::string switchStatus;
+    std::string requestedShader;
+    uint64_t diagnosticPresents = 0;
+    bool automatic = false, manualPause = false, available = false, paused = true, reserved = false, forceReload = false, terminal = false, coveredNow = false;
+    swdiag::Aggregate diagGpu, diagInterval;
+    Clock::time_point diagLast{};
+    uint64_t diagFrom = 0;
+    bool diagActive = false, diagAttempted = false;
+    void reset_diagnostic() {
+        diagGpu.clear();
+        diagInterval.clear();
+        diagLast = {};
+        diagFrom = frame;
+    }
+    void diagnostic_lease(bool enabled) {
+        if (enabled != diagActive) {
+            diagActive = enabled;
+            reset_diagnostic();
+            diagAttempted = false;
+        }
+        if (!renderer) return;
+        if (!enabled && !renderer->adaptive && !renderer->instrumented) renderer->timing.reset();
+        if (enabled && !diagAttempted && !renderer->timing) {
+            diagAttempted = true;
+            try {
+                renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+            } catch (const std::exception&) { /* Optional diagnostics must not interrupt rendering. */
+            }
+        }
     }
     // A live budget toggle must also change ownership of the timestamp ring.
     // Reuse an active diagnostics ring; never allocate or release per frame.
-    void sync_budget_timing(){
-        if(!renderer||renderer->adaptive==budget.enabled())return;
-        renderer->adaptive=budget.enabled();
-        if(renderer->adaptive){
-            if(!renderer->timing||!renderer->timing->valid){
-                try{renderer->timing=std::make_unique<GpuTiming>(renderer->dev.Get());}
-                catch(const std::exception& e){renderer->timing.reset();std::cerr<<"GPU budget timing allocation failed: "<<e.what()<<'\n';}
+    void sync_budget_timing() {
+        if (!renderer || renderer->adaptive == budget.enabled()) return;
+        renderer->adaptive = budget.enabled();
+        if (renderer->adaptive) {
+            if (!renderer->timing || !renderer->timing->valid) {
+                try {
+                    renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                } catch (const std::exception& e) {
+                    renderer->timing.reset();
+                    std::cerr << "GPU budget timing allocation failed: " << e.what() << '\n';
+                }
             }
-            if(!renderer->timing||!renderer->timing->valid)std::wcerr<<label<<L": GPU budget enabled but timestamps unavailable\n";
-            else std::wcout<<label<<L": GPU budget timing enabled\n";
-        }else{
-            if(!diagActive&&!renderer->instrumented)renderer->timing.reset();
-            std::wcout<<label<<L": GPU budget timing disabled\n";
+            if (!renderer->timing || !renderer->timing->valid)
+                std::wcerr << label << L": GPU budget enabled but timestamps unavailable\n";
+            else
+                std::wcout << label << L": GPU budget timing enabled\n";
+        } else {
+            if (!diagActive && !renderer->instrumented) renderer->timing.reset();
+            std::wcout << label << L": GPU budget timing disabled\n";
         }
     }
-    Monitor monitor{};Host host{};HWND hwnd=nullptr;std::unique_ptr<Renderer> renderer;std::unique_ptr<shader_source::Loaded> lastGood;std::unique_ptr<swhdr::MonitorProbe> hdr;
-    double adapterBudget=0;
-    double initial_budget()const noexcept{return adapterBudget>0?(settings.gpuBudget>0?std::min(adapterBudget,settings.gpuBudget):adapterBudget):settings.gpuBudget;}
-    swperf::Budget budget;swrecovery::Retry retry;Clock::time_point attempt{},attached{},due{},last{},poll{},hdrCheck{};Clock::duration period{};double animation=0;uint32_t frame=0;uint64_t intervalPresents=0;std::error_code ec;fs::file_time_type stamp{};
-    ~Output(){detach();}
-    void detach(){reset_diagnostic();diagAttempted=false;if(owned_window(hwnd))ShowWindow(hwnd,SW_HIDE);renderer.reset();hdr.reset();if(owned_window(hwnd))DestroyWindow(hwnd);hwnd=nullptr;reserved=false;paused=true;}
-    void defer(Clock::time_point now,bool reset=false){detach();if(reset){retry={};terminal=false;}attempt=now+std::chrono::milliseconds(retry.delay_ms());}
-    void reload(){auto candidate=std::make_unique<shader_source::Loaded>(shader_source::prepare(path,stopEvent,settings.hdr));if(renderer)renderer->load_prepared(*candidate);lastGood=std::move(candidate);resolution.blocked=false;resolution.expensive=resolution.cheap=0;reset_diagnostic();if(renderer&&!renderer->adaptive){renderer->timing.reset();diagAttempted=false;}budget.reset(settings.fps,budget.limit>0?budget.limit:initial_budget(),frame);period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/settings.fps));}
-    UINT width_at(double scale)const{return swresolution::pixels(static_cast<unsigned>(monitor.area.right-monitor.area.left),scale);}
-    UINT height_at(double scale)const{return swresolution::pixels(static_cast<unsigned>(monitor.area.bottom-monitor.area.top),scale);}
-    void reset_timing_after_surface(bool newSurface=true){if(newSurface)reserved=false;diagAttempted=false;reset_diagnostic();budget.reset(settings.fps,budget.limit>0?budget.limit:initial_budget(),frame);period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/settings.fps));last=due=Clock::now();}
-    void switch_shader(){
-        if(!pendingPath||!renderer)return;
-        auto candidatePath=*pendingPath;pendingPath.reset();auto mode=pendingMode.value_or(std::make_pair(settings.scale,settings.hdr));pendingMode.reset();
-        const bool pathChanged=candidatePath!=path, hdrChanged=mode.second!=settings.hdr;
-        const bool surfaceChanged=renderer->swap&&(hdrChanged||width_at(mode.first)!=renderer->w||height_at(mode.first)!=renderer->h);
-        std::unique_ptr<swhdr::MonitorProbe> probe;if(hdrChanged&&mode.second){probe=std::make_unique<swhdr::MonitorProbe>(monitor.name);probe->verify();}
+    Monitor monitor{};
+    Host host{};
+    HWND hwnd = nullptr;
+    std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<shader_source::Loaded> lastGood;
+    std::unique_ptr<swhdr::MonitorProbe> hdr;
+    double adapterBudget = 0;
+    double initial_budget() const noexcept { return adapterBudget > 0 ? (settings.gpuBudget > 0 ? std::min(adapterBudget, settings.gpuBudget) : adapterBudget) : settings.gpuBudget; }
+    swperf::Budget budget;
+    swrecovery::Retry retry;
+    Clock::time_point attempt{}, attached{}, due{}, last{}, poll{}, hdrCheck{};
+    Clock::duration period{};
+    double animation = 0;
+    uint32_t frame = 0;
+    uint64_t intervalPresents = 0;
+    std::error_code ec;
+    fs::file_time_type stamp{};
+    ~Output() { detach(); }
+    void detach() {
+        reset_diagnostic();
+        diagAttempted = false;
+        if (owned_window(hwnd)) ShowWindow(hwnd, SW_HIDE);
+        renderer.reset();
+        hdr.reset();
+        if (owned_window(hwnd)) DestroyWindow(hwnd);
+        hwnd = nullptr;
+        reserved = false;
+        paused = true;
+    }
+    void defer(Clock::time_point now, bool reset = false) {
+        detach();
+        if (reset) {
+            retry = {};
+            terminal = false;
+        }
+        attempt = now + std::chrono::milliseconds(retry.delay_ms());
+    }
+    void reload() {
+        auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, settings.hdr));
+        if (renderer) renderer->load_prepared(*candidate);
+        lastGood = std::move(candidate);
+        resolution.blocked = false;
+        resolution.expensive = resolution.cheap = 0;
+        reset_diagnostic();
+        if (renderer && !renderer->adaptive) {
+            renderer->timing.reset();
+            diagAttempted = false;
+        }
+        budget.reset(settings.fps, budget.limit > 0 ? budget.limit : initial_budget(), frame);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+    }
+    UINT width_at(double scale) const { return swresolution::pixels(static_cast<unsigned>(monitor.area.right - monitor.area.left), scale); }
+    UINT height_at(double scale) const { return swresolution::pixels(static_cast<unsigned>(monitor.area.bottom - monitor.area.top), scale); }
+    void reset_timing_after_surface(bool newSurface = true) {
+        if (newSurface) reserved = false;
+        diagAttempted = false;
+        reset_diagnostic();
+        budget.reset(settings.fps, budget.limit > 0 ? budget.limit : initial_budget(), frame);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+        last = due = Clock::now();
+    }
+    void switch_shader() {
+        if (!pendingPath || !renderer) return;
+        auto candidatePath = *pendingPath;
+        pendingPath.reset();
+        auto mode = pendingMode.value_or(std::make_pair(settings.scale, settings.hdr));
+        pendingMode.reset();
+        const bool pathChanged = candidatePath != path, hdrChanged = mode.second != settings.hdr;
+        const bool surfaceChanged = renderer->swap && (hdrChanged || width_at(mode.first) != renderer->w || height_at(mode.first) != renderer->h);
+        std::unique_ptr<swhdr::MonitorProbe> probe;
+        if (hdrChanged && mode.second) {
+            probe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
+            probe->verify();
+        }
         std::unique_ptr<shader_source::Loaded> candidate;
-        if(pathChanged||hdrChanged||!lastGood){candidate=std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath,stopEvent,mode.second));if(hdrChanged&&candidate->type==shader_source::Kind::Dxbc)throw std::runtime_error("Raw DXBC has no HDR mode metadata; select HLSL, GLSL or a mode-tagged SWP");}
-        const bool resetShader=bool(candidate)||(surfaceChanged&&bool(renderer->graph));
-        if(surfaceChanged){renderer->reconfigure(width_at(mode.first),height_at(mode.first),static_cast<UINT>(monitor.area.right-monitor.area.left),static_cast<UINT>(monitor.area.bottom-monitor.area.top),mode.second,resetShader?(candidate?candidate.get():lastGood.get()):nullptr);}
-        else if(candidate)renderer->load_prepared(*candidate);
-        if(candidate)lastGood=std::move(candidate);if(hdrChanged)hdr=std::move(probe);
-        path=std::move(candidatePath);settings.shader=std::move(requestedShader);settings.scale=mode.first;settings.hdr=mode.second;
-        stamp=fs::last_write_time(path,ec);forceReload=false;if(resetShader){frame=0;animation=0;}
-        if(!renderer->adaptive)renderer->timing.reset();resolution.reset(settings.scale,Clock::now());reset_timing_after_surface(surfaceChanged);switchStatus=resetShader&&surfaceChanged?"Applied (shader state reset)":"Applied";
+        if (pathChanged || hdrChanged || !lastGood) {
+            candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent, mode.second));
+            if (hdrChanged && candidate->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata; select HLSL, GLSL or a mode-tagged SWP");
+        }
+        const bool resetShader = bool(candidate) || (surfaceChanged && bool(renderer->graph));
+        if (surfaceChanged) {
+            renderer->reconfigure(width_at(mode.first), height_at(mode.first), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), mode.second, resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr);
+        } else if (candidate)
+            renderer->load_prepared(*candidate);
+        if (candidate) lastGood = std::move(candidate);
+        if (hdrChanged) hdr = std::move(probe);
+        path = std::move(candidatePath);
+        settings.shader = std::move(requestedShader);
+        settings.scale = mode.first;
+        settings.hdr = mode.second;
+        stamp = fs::last_write_time(path, ec);
+        forceReload = false;
+        if (resetShader) {
+            frame = 0;
+            animation = 0;
+        }
+        if (!renderer->adaptive) renderer->timing.reset();
+        resolution.reset(settings.scale, Clock::now());
+        reset_timing_after_surface(surfaceChanged);
+        switchStatus = resetShader && surfaceChanged ? "Applied (shader state reset)" : "Applied";
     }
-    void adaptive_resize(double scale){
-        if(!renderer||renderer->graph||!renderer->swap)return;
-        auto w=width_at(scale),h=height_at(scale);if(w==renderer->w&&h==renderer->h){resolution.changed(scale,Clock::now());return;}
-        renderer->reconfigure(w,h,static_cast<UINT>(monitor.area.right-monitor.area.left),static_cast<UINT>(monitor.area.bottom-monitor.area.top),settings.hdr,nullptr);
-        resolution.changed(scale,Clock::now());const auto priorRate=budget.rate;reset_timing_after_surface();budget.rate=std::min(priorRate,budget.ceiling);period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/budget.rate));
+    void adaptive_resize(double scale) {
+        if (!renderer || renderer->graph || !renderer->swap) return;
+        auto w = width_at(scale), h = height_at(scale);
+        if (w == renderer->w && h == renderer->h) {
+            resolution.changed(scale, Clock::now());
+            return;
+        }
+        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), settings.hdr, nullptr);
+        resolution.changed(scale, Clock::now());
+        const auto priorRate = budget.rate;
+        reset_timing_after_surface();
+        budget.rate = std::min(priorRate, budget.ceiling);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / budget.rate));
     }
-    void attach(HINSTANCE instance,GpuPool& pool){if(settings.hdr){hdr=std::make_unique<swhdr::MonitorProbe>(monitor.name);hdr->verify();}host=desktop();if(!host.parent)throw std::runtime_error("No safe desktop host available");int w=monitor.area.right-monitor.area.left,h=monitor.area.bottom-monitor.area.top;if(w<=0||h<=0)throw std::runtime_error("Invalid monitor dimensions");hwnd=wallpaper_window(instance,host,monitor,false,w,h);renderer=std::make_unique<Renderer>(hwnd,UINT(std::max(1.,std::round(w*settings.scale))),UINT(std::max(1.,std::round(h*settings.scale))),w,h,false,settings.hdr,pool.get(monitor),initial_budget()>0);if(!lastGood)reload();else renderer->load_prepared(*lastGood);pump_messages();if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0||locked||!displayOn||!valid_host(host,hwnd)||!safe_order(host,hwnd))throw std::runtime_error("Attachment invalidated before show");if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,SW_SHOWNOACTIVATE);if(!safe_order(host,hwnd)){ShowWindow(hwnd,SW_HIDE);throw std::runtime_error("Wallpaper is not below desktop icons");}attached=last=due=Clock::now();poll=attached+std::chrono::milliseconds(250);hdrCheck=attached+std::chrono::seconds(2);stamp=fs::last_write_time(path,ec);period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/settings.fps));frame=0;reset_diagnostic();diagAttempted=false;budget.reset(settings.fps,initial_budget());animation=0;resolution.reset(settings.scale,attached);paused=true;reserved=false;std::wcout<<L"Attached "<<label<<L" ("<<monitor.name<<L", "<<(settings.hdr?L"HDR":L"SDR")<<L")\n";}
+    void attach(HINSTANCE instance, GpuPool& pool) {
+        if (settings.hdr) {
+            hdr = std::make_unique<swhdr::MonitorProbe>(monitor.name);
+            hdr->verify();
+        }
+        host = desktop();
+        if (!host.parent) throw std::runtime_error("No safe desktop host available");
+        int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
+        if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
+        hwnd = wallpaper_window(instance, host, monitor, false, w, h);
+        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, settings.hdr, pool.get(monitor), initial_budget() > 0);
+        if (!lastGood)
+            reload();
+        else
+            renderer->load_prepared(*lastGood);
+        pump_messages();
+        if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0 || locked || !displayOn || !valid_host(host, hwnd) || !safe_order(host, hwnd)) throw std::runtime_error("Attachment invalidated before show");
+        if (host.raised) {
+            if (!SetWindowPos(hwnd, host.icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)) throw std::runtime_error("Cannot show below icons");
+        } else
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if (!safe_order(host, hwnd)) {
+            ShowWindow(hwnd, SW_HIDE);
+            throw std::runtime_error("Wallpaper is not below desktop icons");
+        }
+        attached = last = due = Clock::now();
+        poll = attached + std::chrono::milliseconds(250);
+        hdrCheck = attached + std::chrono::seconds(2);
+        stamp = fs::last_write_time(path, ec);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+        frame = 0;
+        reset_diagnostic();
+        diagAttempted = false;
+        budget.reset(settings.fps, initial_budget());
+        animation = 0;
+        resolution.reset(settings.scale, attached);
+        paused = true;
+        reserved = false;
+        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (settings.hdr ? L"HDR" : L"SDR") << L")\n";
+    }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
-    void attach_requested(HINSTANCE instance,GpuPool& pool){
-        if(!pendingPath){attach(instance,pool);return;}
-        auto newPath=*pendingPath;auto mode=pendingMode.value_or(std::make_pair(settings.scale,settings.hdr));
-        pendingPath.reset();pendingMode.reset();auto oldSettings=settings;auto oldPath=path;auto oldGood=std::move(lastGood);
-        const bool replace=newPath!=oldPath||mode.second!=oldSettings.hdr||!oldGood;
-        try{
-            if(replace){lastGood=std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath,stopEvent,mode.second));if(mode.second!=oldSettings.hdr&&lastGood->type==shader_source::Kind::Dxbc)throw std::runtime_error("Raw DXBC has no HDR mode metadata");}
-            else lastGood=std::move(oldGood);
-            path=std::move(newPath);settings.shader=requestedShader;settings.scale=mode.first;settings.hdr=mode.second;
-            attach(instance,pool);switchStatus="Applied during attachment";
-        }catch(...){if(!replace)oldGood=std::move(lastGood);lastGood=std::move(oldGood);settings=std::move(oldSettings);path=std::move(oldPath);switchStatus="Output update failed during attachment; previous settings retained";throw;}
+    void attach_requested(HINSTANCE instance, GpuPool& pool) {
+        if (!pendingPath) {
+            attach(instance, pool);
+            return;
+        }
+        auto newPath = *pendingPath;
+        auto mode = pendingMode.value_or(std::make_pair(settings.scale, settings.hdr));
+        pendingPath.reset();
+        pendingMode.reset();
+        auto oldSettings = settings;
+        auto oldPath = path;
+        auto oldGood = std::move(lastGood);
+        const bool replace = newPath != oldPath || mode.second != oldSettings.hdr || !oldGood;
+        try {
+            if (replace) {
+                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent, mode.second));
+                if (mode.second != oldSettings.hdr && lastGood->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata");
+            } else
+                lastGood = std::move(oldGood);
+            path = std::move(newPath);
+            settings.shader = requestedShader;
+            settings.scale = mode.first;
+            settings.hdr = mode.second;
+            attach(instance, pool);
+            switchStatus = "Applied during attachment";
+        } catch (...) {
+            if (!replace) oldGood = std::move(lastGood);
+            lastGood = std::move(oldGood);
+            settings = std::move(oldSettings);
+            path = std::move(oldPath);
+            switchStatus = "Output update failed during attachment; previous settings retained";
+            throw;
+        }
     }
-
 };
-struct Options{fs::path config;bool custom=false,noConfig=false,save=false,print=false,list=false,all=false,tray=true,quiet=false,continuous=false;int seconds=0;std::wstring monitor;std::vector<std::pair<std::wstring,std::wstring>> overrides;};
-inline int integer(const std::wstring& v){size_t n=0;int r=std::stoi(v,&n);if(n!=v.size())throw std::runtime_error("Invalid integer argument");return r;}
-inline void override_settings(swsettings::Settings& s,const std::vector<std::pair<std::wstring,std::wstring>>& opts){for(auto& v:opts){if(v.first==L"--shader")s.shader=fs::absolute(v.second).lexically_normal().u8string();else if(v.first==L"--fps")s.fps=swsettings::number(fs::path(v.second).u8string());else if(v.first==L"--scale")s.scale=swsettings::number(fs::path(v.second).u8string());else if(v.first==L"--hdr"||v.first==L"--sdr")s.hdr=v.first==L"--hdr";else if(v.first==L"--pause"||v.first==L"--no-pause")s.pause=v.first==L"--pause";else if(v.first==L"--gpu-budget")s.gpuBudget=swsettings::number(fs::path(v.second).u8string());else if(v.first==L"--pause-apps")s.pauseApps=fs::path(v.second).u8string();else if(v.first==L"--pause-gpu"||v.first==L"--no-pause-gpu")s.pauseGpu=v.first==L"--pause-gpu";else if(v.first==L"--pause-fullscreen"||v.first==L"--no-pause-fullscreen")s.pauseFullscreen=v.first==L"--pause-fullscreen";else if(v.first==L"--recover"||v.first==L"--no-recovery")s.recovery=v.first==L"--recover";}swsettings::validate(s);}
-inline void describe(const std::vector<Monitor>& ds){for(size_t i=0;i<ds.size();++i)std::wcout<<i<<L": "<<ds[i].name<<L" "<<ds[i].area.right-ds[i].area.left<<L"x"<<ds[i].area.bottom-ds[i].area.top<<(ds[i].primary?L" (primary)":L"")<<L"\n  device="<<(ds[i].id.empty()?L"(ambiguous/unavailable)":ds[i].id)<<L'\n';}
+struct Options {
+    fs::path config;
+    bool custom = false, noConfig = false, save = false, print = false, list = false, all = false, tray = true, quiet = false, continuous = false;
+    int seconds = 0;
+    std::wstring monitor;
+    std::vector<std::pair<std::wstring, std::wstring>> overrides;
+};
+inline int integer(const std::wstring& v) {
+    size_t n = 0;
+    int r = std::stoi(v, &n);
+    if (n != v.size()) throw std::runtime_error("Invalid integer argument");
+    return r;
+}
+inline void override_settings(swsettings::Settings& s, const std::vector<std::pair<std::wstring, std::wstring>>& opts) {
+    for (auto& v : opts) {
+        if (v.first == L"--shader")
+            s.shader = fs::absolute(v.second).lexically_normal().u8string();
+        else if (v.first == L"--fps")
+            s.fps = swsettings::number(fs::path(v.second).u8string());
+        else if (v.first == L"--scale")
+            s.scale = swsettings::number(fs::path(v.second).u8string());
+        else if (v.first == L"--hdr" || v.first == L"--sdr")
+            s.hdr = v.first == L"--hdr";
+        else if (v.first == L"--pause" || v.first == L"--no-pause")
+            s.pause = v.first == L"--pause";
+        else if (v.first == L"--gpu-budget")
+            s.gpuBudget = swsettings::number(fs::path(v.second).u8string());
+        else if (v.first == L"--pause-apps")
+            s.pauseApps = fs::path(v.second).u8string();
+        else if (v.first == L"--pause-gpu" || v.first == L"--no-pause-gpu")
+            s.pauseGpu = v.first == L"--pause-gpu";
+        else if (v.first == L"--pause-fullscreen" || v.first == L"--no-pause-fullscreen")
+            s.pauseFullscreen = v.first == L"--pause-fullscreen";
+        else if (v.first == L"--recover" || v.first == L"--no-recovery")
+            s.recovery = v.first == L"--recover";
+    }
+    swsettings::validate(s);
+}
+inline void describe(const std::vector<Monitor>& ds) {
+    for (size_t i = 0; i < ds.size(); ++i) std::wcout << i << L": " << ds[i].name << L" " << ds[i].area.right - ds[i].area.left << L"x" << ds[i].area.bottom - ds[i].area.top << (ds[i].primary ? L" (primary)" : L"") << L"\n  device=" << (ds[i].id.empty() ? L"(ambiguous/unavailable)" : ds[i].id) << L'\n';
+}
 struct Runtime {
-    Handle stop,timer;HWND control=nullptr;HPOWERNOTIFY power=nullptr;BOOL session=FALSE;std::unique_ptr<swtray::Tray> tray;HINSTANCE instance=GetModuleHandleW(nullptr);
-    Runtime():stop(CreateEventW(nullptr,TRUE,FALSE,nullptr)),timer(CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS)){}
-    void init(bool withTray){if(!stop.h)throw std::runtime_error("CreateEvent failed");stopEvent=stop.h;SetConsoleCtrlHandler(ctrl,TRUE);taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=L"ShaderWallWindow";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("RegisterClass failed");control=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"ShaderWallControl",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);if(!control)throw std::runtime_error("Control window failed");power=RegisterPowerSettingNotification(control,&displayState,DEVICE_NOTIFY_WINDOW_HANDLE);session=WTSRegisterSessionNotification(control,NOTIFY_FOR_THIS_SESSION);if(!power||!session)std::cerr<<"Power/session notification registration incomplete\n";if(withTray){tray=std::make_unique<swtray::Tray>(control);activeTray=tray.get();if(!tray->refresh())std::cerr<<"Tray unavailable; will retry\n";}}
-    ~Runtime(){activeTray=nullptr;tray.reset();if(session)WTSUnRegisterSessionNotification(control);if(power)UnregisterPowerSettingNotification(power);if(control)DestroyWindow(control);SetConsoleCtrlHandler(ctrl,FALSE);stopEvent=nullptr;}
-    void wait(std::vector<HANDLE>& handles,Clock::time_point until,std::vector<Output*>& owners,bool frameDeadline){auto now=Clock::now();DWORD ms=wait_ms(until,now);bool high=false;if(frameDeadline&&timer.h&&until>now&&until-now<std::chrono::milliseconds(250)){LARGE_INTEGER t;t.QuadPart=-std::max<LONGLONG>(1,std::chrono::duration_cast<std::chrono::nanoseconds>(until-now).count()/100);if(SetWaitableTimer(timer.h,&t,0,nullptr,nullptr,FALSE)){handles.push_back(timer.h);high=true;ms=INFINITE;}}
-        DWORD r=MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()),handles.data(),ms,QS_ALLINPUT,MWMO_INPUTAVAILABLE);if(high)CancelWaitableTimer(timer.h);if(r==WAIT_FAILED)throw std::runtime_error("Multi-output wait failed");if(r>WAIT_OBJECT_0&&r<WAIT_OBJECT_0+1+owners.size())owners[r-WAIT_OBJECT_0-1]->reserved=true;}
+    Handle stop, timer;
+    HWND control = nullptr;
+    HPOWERNOTIFY power = nullptr;
+    BOOL session = FALSE;
+    std::unique_ptr<swtray::Tray> tray;
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    Runtime() : stop(CreateEventW(nullptr, TRUE, FALSE, nullptr)), timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {}
+    void init(bool withTray) {
+        if (!stop.h) throw std::runtime_error("CreateEvent failed");
+        stopEvent = stop.h;
+        SetConsoleCtrlHandler(ctrl, TRUE);
+        taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = proc;
+        wc.hInstance = instance;
+        wc.lpszClassName = L"ShaderWallWindow";
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        if (!RegisterClassW(&wc)) throw std::runtime_error("RegisterClass failed");
+        control = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"ShaderWallControl", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+        if (!control) throw std::runtime_error("Control window failed");
+        power = RegisterPowerSettingNotification(control, &displayState, DEVICE_NOTIFY_WINDOW_HANDLE);
+        session = WTSRegisterSessionNotification(control, NOTIFY_FOR_THIS_SESSION);
+        if (!power || !session) std::cerr << "Power/session notification registration incomplete\n";
+        if (withTray) {
+            tray = std::make_unique<swtray::Tray>(control);
+            activeTray = tray.get();
+            if (!tray->refresh()) std::cerr << "Tray unavailable; will retry\n";
+        }
+    }
+    ~Runtime() {
+        activeTray = nullptr;
+        tray.reset();
+        if (session) WTSUnRegisterSessionNotification(control);
+        if (power) UnregisterPowerSettingNotification(power);
+        if (control) DestroyWindow(control);
+        SetConsoleCtrlHandler(ctrl, FALSE);
+        stopEvent = nullptr;
+    }
+    void wait(std::vector<HANDLE>& handles, Clock::time_point until, std::vector<Output*>& owners, bool frameDeadline) {
+        auto now = Clock::now();
+        DWORD ms = wait_ms(until, now);
+        bool high = false;
+        if (frameDeadline && timer.h && until > now && until - now < std::chrono::milliseconds(250)) {
+            LARGE_INTEGER t;
+            t.QuadPart = -std::max<LONGLONG>(1, std::chrono::duration_cast<std::chrono::nanoseconds>(until - now).count() / 100);
+            if (SetWaitableTimer(timer.h, &t, 0, nullptr, nullptr, FALSE)) {
+                handles.push_back(timer.h);
+                high = true;
+                ms = INFINITE;
+            }
+        }
+        DWORD r = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (high) CancelWaitableTimer(timer.h);
+        if (r == WAIT_FAILED) throw std::runtime_error("Multi-output wait failed");
+        if (r > WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + 1 + owners.size()) owners[r - WAIT_OBJECT_0 - 1]->reserved = true;
+    }
 };
-inline int run(swmulti::Config config,const Options& opts){
+inline int run(swmulti::Config config, const Options& opts) {
     SessionLease lease(!opts.quiet);
-    swperf::GamePause gamePause;gamePause.add(config.defaults.pauseFullscreen,config.defaults.pauseApps,config.defaults.pauseGpu);for(const auto& p:config.outputs)gamePause.add(p.settings.pauseFullscreen,p.settings.pauseApps,p.settings.pauseGpu);
-    const bool liveEligible=!opts.noConfig&&!opts.all&&opts.monitor.empty()&&opts.overrides.empty()&&!opts.seconds;
-    Handle profileChanged(liveEligible?CreateEventW(nullptr,FALSE,FALSE,sweditor::event_name(opts.config).c_str()):nullptr);
-    std::unique_ptr<swdiag::Publisher> diagnostics;std::unique_ptr<swdiag::RequestLease> diagnosticLease;if(liveEligible){diagnostics=std::make_unique<swdiag::Publisher>(opts.config);diagnosticLease=std::make_unique<swdiag::RequestLease>(opts.config);}FILETIME created{},exited{},kernel{},user{};GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user);const uint64_t diagnosticSession=(uint64_t(created.dwHighDateTime)<<32)|created.dwLowDateTime;
-    Runtime rt;rt.init(opts.tray);GpuPool pool;std::vector<std::unique_ptr<Output>> outputs;bool allPaused=false;auto started=Clock::now(),nextTopology=started,nextHost=started,nextTray=started,report=started,diagnosticAt=started,diagnosticLeasePoll=started;bool collect=false;unsigned totalPresents=0;std::set<std::wstring> warned;
-    auto add=[&](const std::wstring& key,const std::wstring& label,swsettings::Settings settings,bool automatic){auto p=std::make_unique<Output>();p->key=key;p->label=label;p->settings=settings;p->adapterBudget=config.adapterBudget;p->path=fs::absolute(swsettings::resolve_shader(settings,opts.config,shader_source::executable_dir())).lexically_normal();p->automatic=automatic;p->attempt=Clock::now();outputs.push_back(std::move(p));};
-    for(auto& p:config.outputs)add(widen(p.settings.monitor),widen(p.name),p.settings,false);
-    auto reconcile=[&](const std::vector<Monitor>& ds,Clock::time_point now){
+    swperf::GamePause gamePause;
+    gamePause.add(config.defaults.pauseFullscreen, config.defaults.pauseApps, config.defaults.pauseGpu);
+    for (const auto& p : config.outputs) gamePause.add(p.settings.pauseFullscreen, p.settings.pauseApps, p.settings.pauseGpu);
+    const bool liveEligible = !opts.noConfig && !opts.all && opts.monitor.empty() && opts.overrides.empty() && !opts.seconds;
+    Handle profileChanged(liveEligible ? CreateEventW(nullptr, FALSE, FALSE, sweditor::event_name(opts.config).c_str()) : nullptr);
+    std::unique_ptr<swdiag::Publisher> diagnostics;
+    std::unique_ptr<swdiag::RequestLease> diagnosticLease;
+    if (liveEligible) {
+        diagnostics = std::make_unique<swdiag::Publisher>(opts.config);
+        diagnosticLease = std::make_unique<swdiag::RequestLease>(opts.config);
+    }
+    FILETIME created{}, exited{}, kernel{}, user{};
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const uint64_t diagnosticSession = (uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    Runtime rt;
+    rt.init(opts.tray);
+    GpuPool pool;
+    std::vector<std::unique_ptr<Output>> outputs;
+    bool allPaused = false;
+    auto started = Clock::now(), nextTopology = started, nextHost = started, nextTray = started, report = started, diagnosticAt = started, diagnosticLeasePoll = started;
+    bool collect = false;
+    unsigned totalPresents = 0;
+    std::set<std::wstring> warned;
+    auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {auto p=std::make_unique<Output>();p->key=key;p->label=label;p->settings=settings;p->adapterBudget=config.adapterBudget;p->path=fs::absolute(swsettings::resolve_shader(settings,opts.config,shader_source::executable_dir())).lexically_normal();p->automatic=automatic;p->attempt=Clock::now();outputs.push_back(std::move(p)); };
+    for (auto& p : config.outputs) add(widen(p.settings.monitor), widen(p.name), p.settings, false);
+    auto reconcile = [&](const std::vector<Monitor>& ds, Clock::time_point now) {
         // Pinned and automatic profiles must never attach to the same output.
-        std::set<int> claimed;for(auto& p:outputs)if(!p->automatic){int n=select_monitor(ds,p->key);if(n>=0&&!claimed.insert(n).second)throw std::runtime_error("Two profiles resolve to the same monitor");}
-        if(config.all){for(size_t i=0;i<ds.size();++i){const auto& m=ds[i];if(claimed.count(static_cast<int>(i)))continue;if(m.id.empty()||select_monitor(ds,m.id)!=static_cast<int>(i)){if(warned.insert(m.name).second)std::wcerr<<L"Skipping ambiguous monitor "<<m.name<<L'\n';continue;}bool found=std::any_of(outputs.begin(),outputs.end(),[&](const auto& p){return CompareStringOrdinal(p->key.c_str(),-1,m.id.c_str(),-1,TRUE)==CSTR_EQUAL;});if(!found){if(outputs.size()>=16){if(warned.insert(m.name).second)std::wcerr<<L"Monitor profile capacity reached; skipping "<<m.name<<L'\n';continue;}auto settings=config.defaults;settings.monitor=fs::path(m.id).u8string();add(m.id,m.name,settings,true);}}}
-        for(auto& p:outputs){int n=select_monitor(ds,p->key);bool available=n>=0;if(!available){if(p->available){p->available=false;p->defer(now,false);if(!p->settings.recovery)p->terminal=true;std::wcout<<L"Unavailable "<<p->label<<L'\n';}continue;}auto& m=ds[static_cast<size_t>(n)];if(!p->available||!same(m,p->monitor)){bool reconnected=!p->available;bool wasAttached=p->renderer!=nullptr;p->monitor=m;p->available=true;p->defer(now,reconnected&&p->settings.recovery);if(wasAttached&&!p->settings.recovery)p->terminal=true;p->attempt=now;}}
+        std::set<int> claimed;
+        for (auto& p : outputs)
+            if (!p->automatic) {
+                int n = select_monitor(ds, p->key);
+                if (n >= 0 && !claimed.insert(n).second) throw std::runtime_error("Two profiles resolve to the same monitor");
+            }
+        if (config.all) {
+            for (size_t i = 0; i < ds.size(); ++i) {
+                const auto& m = ds[i];
+                if (claimed.count(static_cast<int>(i))) continue;
+                if (m.id.empty() || select_monitor(ds, m.id) != static_cast<int>(i)) {
+                    if (warned.insert(m.name).second) std::wcerr << L"Skipping ambiguous monitor " << m.name << L'\n';
+                    continue;
+                }
+                bool found = std::any_of(outputs.begin(), outputs.end(), [&](const auto& p) { return CompareStringOrdinal(p->key.c_str(), -1, m.id.c_str(), -1, TRUE) == CSTR_EQUAL; });
+                if (!found) {
+                    if (outputs.size() >= 16) {
+                        if (warned.insert(m.name).second) std::wcerr << L"Monitor profile capacity reached; skipping " << m.name << L'\n';
+                        continue;
+                    }
+                    auto settings = config.defaults;
+                    settings.monitor = fs::path(m.id).u8string();
+                    add(m.id, m.name, settings, true);
+                }
+            }
+        }
+        for (auto& p : outputs) {
+            int n = select_monitor(ds, p->key);
+            bool available = n >= 0;
+            if (!available) {
+                if (p->available) {
+                    p->available = false;
+                    p->defer(now, false);
+                    if (!p->settings.recovery) p->terminal = true;
+                    std::wcout << L"Unavailable " << p->label << L'\n';
+                }
+                continue;
+            }
+            auto& m = ds[static_cast<size_t>(n)];
+            if (!p->available || !same(m, p->monitor)) {
+                bool reconnected = !p->available;
+                bool wasAttached = p->renderer != nullptr;
+                p->monitor = m;
+                p->available = true;
+                p->defer(now, reconnected && p->settings.recovery);
+                if (wasAttached && !p->settings.recovery) p->terminal = true;
+                p->attempt = now;
+            }
+        }
         // Retain disconnected outputs and their last known-good shaders for reconnection.
     };
-    auto update_tray=[&](){if(!rt.tray)return;rt.tray->items.clear();for(auto& p:outputs){auto label=p->label;if(!p->renderer)label+=L" (unavailable)";rt.tray->items.push_back({label,p->manualPause});}rt.tray->allPaused=allPaused;rt.tray->canEdit=!opts.noConfig&&(fs::is_regular_file(shader_source::executable_dir()/L"ShaderWallSettings.exe")||fs::is_regular_file(opts.config));rt.tray->canStartup=!opts.custom&&!opts.noConfig&&fs::is_regular_file(default_profile());try{rt.tray->startupEnabled=!swtray::registered_command().empty();}catch(...){rt.tray->canStartup=false;}};
-    while(WaitForSingleObject(stopEvent,0)!=WAIT_OBJECT_0){pump_messages();if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;auto now=Clock::now();if(opts.seconds&&now-started>=std::chrono::seconds(opts.seconds))break;
-        if(rt.tray&&rt.tray->action){auto action=std::exchange(rt.tray->action,0u);if(action==swtray::quit)break;if(action==swtray::pause_all)allPaused=!allPaused;else if(action==swtray::reload){for(auto& p:outputs)p->forceReload=true;}else if(action==swtray::retry){for(auto& p:outputs)if(!p->renderer){p->retry={};p->terminal=false;p->attempt=now;}}else if(action>=swtray::first_monitor&&action-swtray::first_monitor<outputs.size()){auto& p=outputs[action-swtray::first_monitor];p->manualPause=!p->manualPause;}else if(action==swtray::edit&&rt.tray->canEdit){auto editor=shader_source::executable_dir()/L"ShaderWallSettings.exe";bool native=fs::is_regular_file(editor);auto arg=native&&!opts.custom?std::wstring{}:(native?std::wstring(L"--config "):std::wstring{})+shader_source::quote(opts.config.wstring());if(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",native?editor.c_str():L"notepad.exe",arg.c_str(),nullptr,SW_SHOWNORMAL))<=32)std::cerr<<"Cannot open profile editor\n";}else if(action==swtray::startup&&rt.tray->canStartup){try{startup(!rt.tray->startupEnabled);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';}}update_tray();}
-        if(profileChanged.h&&WaitForSingleObject(profileChanged.h,0)==WAIT_OBJECT_0){
-            try{auto next=swmulti::load(opts.config);
-                if(!sweditor::live_compatible(config,next)){std::cout<<"Profile saved; restart required for structural settings changes\n";for(auto& p:outputs){p->pendingPath.reset();p->pendingMode.reset();p->switchStatus="Profile requires restart";}}
-                else {
-                    std::vector<const swsettings::Settings*> targets;targets.reserve(outputs.size());
-                    for(auto& p:outputs){const auto* target=&next.defaults;if(!p->automatic){auto index=sweditor::find(next,fs::path(p->key).u8string());if(index<0)throw std::runtime_error("Live profile identity mismatch");target=&next.outputs[static_cast<size_t>(index)].settings;}targets.push_back(target);}
-                    std::vector<fs::path> paths;paths.reserve(targets.size());for(auto* target:targets)paths.push_back(fs::absolute(swsettings::resolve_shader(*target,opts.config,shader_source::executable_dir())).lexically_normal());
-                    for(size_t i=0;i<outputs.size();++i){auto& p=outputs[i];auto* target=targets[i];
-                        const bool modeChanged=p->settings.scale!=target->scale||p->settings.hdr!=target->hdr;
-                        const bool restoreScale=(!target->adaptiveResolution||(target->gpuBudget<=0&&next.adapterBudget<=0))&&p->renderer&&p->resolution.current!=target->scale;
-                        if(paths[i]!=p->path||modeChanged||restoreScale){if(!p->renderer&&!p->lastGood){p->path=paths[i];p->settings.shader=target->shader;p->settings.scale=target->scale;p->settings.hdr=target->hdr;p->pendingPath.reset();p->pendingMode.reset();p->retry={};p->terminal=false;p->attempt=now;p->switchStatus="Waiting for attachment";}else{p->pendingPath=paths[i];p->pendingMode=std::make_pair(target->scale,target->hdr);p->requestedShader=target->shader;p->switchStatus="Waiting to apply output settings";if(!p->renderer){p->terminal=false;p->retry={};p->attempt=now;}}}else{p->pendingPath.reset();p->pendingMode.reset();p->switchStatus="Profile current";p->settings.shader=target->shader;}
-                        if(p->settings.adaptiveResolution!=target->adaptiveResolution){p->resolution.blocked=false;p->resolution.expensive=p->resolution.cheap=0;}
-                        p->settings.adaptiveResolution=target->adaptiveResolution;
-                        const bool cadenceChanged=p->settings.fps!=target->fps||p->settings.gpuBudget!=target->gpuBudget;
-                        p->settings.fps=target->fps;p->settings.gpuBudget=target->gpuBudget;p->settings.pause=target->pause;p->settings.recovery=target->recovery;
-                        if(cadenceChanged){p->resolution.expensive=p->resolution.cheap=0;p->budget.reset(target->fps,p->initial_budget(),p->frame);p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/target->fps));p->due=std::max(now,p->last+p->period);}}
-                    config=std::move(next);std::cout<<"Accepted live profile settings; shader changes queued\n";
+    auto update_tray = [&]() {if(!rt.tray)return;rt.tray->items.clear();for(auto& p:outputs){auto label=p->label;if(!p->renderer)label+=L" (unavailable)";rt.tray->items.push_back({label,p->manualPause});}rt.tray->allPaused=allPaused;rt.tray->canEdit=!opts.noConfig&&(fs::is_regular_file(shader_source::executable_dir()/L"ShaderWallSettings.exe")||fs::is_regular_file(opts.config));rt.tray->canStartup=!opts.custom&&!opts.noConfig&&fs::is_regular_file(default_profile());try{rt.tray->startupEnabled=!swtray::registered_command().empty();}catch(...){rt.tray->canStartup=false;} };
+    while (WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
+        pump_messages();
+        if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
+        auto now = Clock::now();
+        if (opts.seconds && now - started >= std::chrono::seconds(opts.seconds)) break;
+        if (rt.tray && rt.tray->action) {
+            auto action = std::exchange(rt.tray->action, 0u);
+            if (action == swtray::quit) break;
+            if (action == swtray::pause_all)
+                allPaused = !allPaused;
+            else if (action == swtray::reload) {
+                for (auto& p : outputs) p->forceReload = true;
+            } else if (action == swtray::retry) {
+                for (auto& p : outputs)
+                    if (!p->renderer) {
+                        p->retry = {};
+                        p->terminal = false;
+                        p->attempt = now;
+                    }
+            } else if (action >= swtray::first_monitor && action - swtray::first_monitor < outputs.size()) {
+                auto& p = outputs[action - swtray::first_monitor];
+                p->manualPause = !p->manualPause;
+            } else if (action == swtray::edit && rt.tray->canEdit) {
+                auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
+                bool native = fs::is_regular_file(editor);
+                auto arg = native && !opts.custom ? std::wstring{} : (native ? std::wstring(L"--config ") : std::wstring{}) + shader_source::quote(opts.config.wstring());
+                if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", native ? editor.c_str() : L"notepad.exe", arg.c_str(), nullptr, SW_SHOWNORMAL)) <= 32) std::cerr << "Cannot open profile editor\n";
+            } else if (action == swtray::startup && rt.tray->canStartup) {
+                try {
+                    startup(!rt.tray->startupEnabled);
+                } catch (const std::exception& e) {
+                    std::cerr << e.what() << '\n';
                 }
-            }catch(const std::exception& e){std::cerr<<"Live profile rejected: "<<e.what()<<'\n';}
+            }
+            update_tray();
         }
-        if(changed||now>=nextTopology){changed=false;nextTopology=now+std::chrono::seconds(2);reconcile(monitors(),now);update_tray();}
-        if(now>=nextTray){nextTray=now+std::chrono::seconds(2);if(rt.tray&&!rt.tray->refresh())rt.tray->dirty=true;update_tray();}
-        unsigned globalReasons=gamePause.reasons(now);bool global=globalReasons!=0;if(diagnosticLease&&now>=diagnosticLeasePoll){collect=diagnosticLease->active();diagnosticLeasePoll=now+std::chrono::milliseconds(250);}
+        if (profileChanged.h && WaitForSingleObject(profileChanged.h, 0) == WAIT_OBJECT_0) {
+            try {
+                auto next = swmulti::load(opts.config);
+                if (!sweditor::live_compatible(config, next)) {
+                    std::cout << "Profile saved; restart required for structural settings changes\n";
+                    for (auto& p : outputs) {
+                        p->pendingPath.reset();
+                        p->pendingMode.reset();
+                        p->switchStatus = "Profile requires restart";
+                    }
+                } else {
+                    std::vector<const swsettings::Settings*> targets;
+                    targets.reserve(outputs.size());
+                    for (auto& p : outputs) {
+                        const auto* target = &next.defaults;
+                        if (!p->automatic) {
+                            auto index = sweditor::find(next, fs::path(p->key).u8string());
+                            if (index < 0) throw std::runtime_error("Live profile identity mismatch");
+                            target = &next.outputs[static_cast<size_t>(index)].settings;
+                        }
+                        targets.push_back(target);
+                    }
+                    std::vector<fs::path> paths;
+                    paths.reserve(targets.size());
+                    for (auto* target : targets) paths.push_back(fs::absolute(swsettings::resolve_shader(*target, opts.config, shader_source::executable_dir())).lexically_normal());
+                    for (size_t i = 0; i < outputs.size(); ++i) {
+                        auto& p = outputs[i];
+                        auto* target = targets[i];
+                        const bool modeChanged = p->settings.scale != target->scale || p->settings.hdr != target->hdr;
+                        const bool restoreScale = (!target->adaptiveResolution || (target->gpuBudget <= 0 && next.adapterBudget <= 0)) && p->renderer && p->resolution.current != target->scale;
+                        if (paths[i] != p->path || modeChanged || restoreScale) {
+                            if (!p->renderer && !p->lastGood) {
+                                p->path = paths[i];
+                                p->settings.shader = target->shader;
+                                p->settings.scale = target->scale;
+                                p->settings.hdr = target->hdr;
+                                p->pendingPath.reset();
+                                p->pendingMode.reset();
+                                p->retry = {};
+                                p->terminal = false;
+                                p->attempt = now;
+                                p->switchStatus = "Waiting for attachment";
+                            } else {
+                                p->pendingPath = paths[i];
+                                p->pendingMode = std::make_pair(target->scale, target->hdr);
+                                p->requestedShader = target->shader;
+                                p->switchStatus = "Waiting to apply output settings";
+                                if (!p->renderer) {
+                                    p->terminal = false;
+                                    p->retry = {};
+                                    p->attempt = now;
+                                }
+                            }
+                        } else {
+                            p->pendingPath.reset();
+                            p->pendingMode.reset();
+                            p->switchStatus = "Profile current";
+                            p->settings.shader = target->shader;
+                        }
+                        if (p->settings.adaptiveResolution != target->adaptiveResolution) {
+                            p->resolution.blocked = false;
+                            p->resolution.expensive = p->resolution.cheap = 0;
+                        }
+                        p->settings.adaptiveResolution = target->adaptiveResolution;
+                        const bool cadenceChanged = p->settings.fps != target->fps || p->settings.gpuBudget != target->gpuBudget;
+                        p->settings.fps = target->fps;
+                        p->settings.gpuBudget = target->gpuBudget;
+                        p->settings.pause = target->pause;
+                        p->settings.recovery = target->recovery;
+                        if (cadenceChanged) {
+                            p->resolution.expensive = p->resolution.cheap = 0;
+                            p->budget.reset(target->fps, p->initial_budget(), p->frame);
+                            p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / target->fps));
+                            p->due = std::max(now, p->last + p->period);
+                        }
+                    }
+                    config = std::move(next);
+                    std::cout << "Accepted live profile settings; shader changes queued\n";
+                }
+            } catch (const std::exception& e) {
+                std::cerr << "Live profile rejected: " << e.what() << '\n';
+            }
+        }
+        if (changed || now >= nextTopology) {
+            changed = false;
+            nextTopology = now + std::chrono::seconds(2);
+            reconcile(monitors(), now);
+            update_tray();
+        }
+        if (now >= nextTray) {
+            nextTray = now + std::chrono::seconds(2);
+            if (rt.tray && !rt.tray->refresh()) rt.tray->dirty = true;
+            update_tray();
+        }
+        unsigned globalReasons = gamePause.reasons(now);
+        bool global = globalReasons != 0;
+        if (diagnosticLease && now >= diagnosticLeasePoll) {
+            collect = diagnosticLease->active();
+            diagnosticLeasePoll = now + std::chrono::milliseconds(250);
+        }
         // Divide the optional per-adapter target across active animated outputs.
         // Static surfaces, paused/unavailable displays and other adapters do not consume shares.
-        if(config.adapterBudget>0&&!global&&!allPaused&&!locked&&displayOn){
-            std::map<GpuKey,std::vector<Output*>> groups;
-            for(auto& p:outputs)if(p->available&&p->renderer&&!p->manualPause){p->coveredNow=p->settings.pause&&swocclusion::covered(p->hwnd,p->monitor.work);if(!p->coveredNow&&(!p->renderer->cadence.renderOnce||opts.continuous)){
-                const auto& id=p->renderer->desc.AdapterLuid;groups[{id.HighPart,id.LowPart}].push_back(p.get());}}
-            for(auto& group:groups){std::vector<double> local;for(auto* p:group.second)local.push_back(p->settings.gpuBudget);
-                auto shares=swperf::share_budget(config.adapterBudget,local);
-                for(size_t i=0;i<shares.size();++i){auto* p=group.second[i];if(p->budget.limit!=shares[i])std::wcout<<p->label<<L": adapter share "<<shares[i]<<L" ms/s\n";if(p->budget.retarget(shares[i])){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);}}}
+        if (config.adapterBudget > 0 && !global && !allPaused && !locked && displayOn) {
+            std::map<GpuKey, std::vector<Output*>> groups;
+            for (auto& p : outputs)
+                if (p->available && p->renderer && !p->manualPause) {
+                    p->coveredNow = p->settings.pause && swocclusion::covered(p->hwnd, p->monitor.work);
+                    if (!p->coveredNow && (!p->renderer->cadence.renderOnce || opts.continuous)) {
+                        const auto& id = p->renderer->desc.AdapterLuid;
+                        groups[{id.HighPart, id.LowPart}].push_back(p.get());
+                    }
+                }
+            for (auto& group : groups) {
+                std::vector<double> local;
+                for (auto* p : group.second) local.push_back(p->settings.gpuBudget);
+                auto shares = swperf::share_budget(config.adapterBudget, local);
+                for (size_t i = 0; i < shares.size(); ++i) {
+                    auto* p = group.second[i];
+                    if (p->budget.limit != shares[i]) std::wcout << p->label << L": adapter share " << shares[i] << L" ms/s\n";
+                    if (p->budget.retarget(shares[i])) {
+                        p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / p->budget.rate));
+                        p->due = std::max(now, p->last + p->period);
+                    }
+                }
+            }
         }
-        bool inspect=now>=nextHost;if(inspect)nextHost=now+std::chrono::milliseconds(250);
-        auto wake=std::min({nextTopology,nextHost,nextTray,now+std::chrono::milliseconds(250)});if(opts.seconds)wake=std::min(wake,started+std::chrono::seconds(opts.seconds));std::vector<HANDLE> handles{stopEvent};std::vector<Output*> owners;auto nextFrame=Clock::time_point::max();
-        auto frame_wake=[&](Clock::time_point due){nextFrame=std::min(nextFrame,due);wake=std::min(wake,due);};
-        for(auto& p:outputs){if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;now=Clock::now();if(!collect&&p->diagActive)p->diagnostic_lease(false);if(!p->available)continue;if(p->renderer&&inspect){p->retry.healthy(now-p->attached);HRESULT removed=p->renderer->dev->GetDeviceRemovedReason();bool invalid=!valid_host(p->host,p->hwnd)||!safe_order(p->host,p->hwnd);if(FAILED(removed)||invalid){p->defer(now);if(!p->settings.recovery||(FAILED(removed)&&!device_lost(removed)))p->terminal=true;}}
-            if(p->renderer&&p->hdr&&displayOn&&!locked&&now>=p->hdrCheck){p->hdrCheck=now+std::chrono::seconds(2);try{p->hdr->verify();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';p->defer(now);if(!p->settings.recovery)p->terminal=true;}}
-            if(!p->renderer){if(!p->terminal&&!p->retry.exhausted()&&displayOn&&!locked&&!allPaused&&!p->manualPause&&!global){if(now>=p->attempt){p->retry.attempted();try{p->attach_requested(rt.instance,pool);}catch(const std::exception& e){std::wcerr<<p->label<<L": ";std::cerr<<e.what()<<'\n';p->defer(Clock::now());if(!p->settings.recovery)p->terminal=true;}update_tray();}if(!p->renderer)wake=std::min(wake,p->attempt);}continue;}
-            if(p->pendingPath&&!global&&!locked&&displayOn&&!allPaused&&!p->manualPause){try{p->switch_shader();std::wcout<<L"Switched wallpaper "<<p->label<<L'\n';}catch(const Renderer::CompositionLost& e){p->switchStatus=e.what();p->defer(Clock::now());continue;}catch(const std::exception& e){p->switchStatus=std::string("Switch failed; previous shader retained: ")+e.what()+" | Requested shader setting: "+p->requestedShader;std::cerr<<p->switchStatus<<'\n';p->last=p->due=Clock::now();}}
-            if(!global&&(p->forceReload||now>=p->poll)){p->poll=now+std::chrono::milliseconds(250);auto stamp=fs::last_write_time(p->path,p->ec);if(p->forceReload||(!p->ec&&stamp!=p->stamp)){p->forceReload=false;p->stamp=stamp;try{p->reload();std::wcout<<L"Reloaded "<<p->label<<L'\n';}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}p->last=p->due=Clock::now();}wake=std::min(wake,p->poll);}
-            p->sync_budget_timing();now=Clock::now();bool pause=global||allPaused||p->manualPause||locked||!displayOn||(p->settings.pause&&(config.adapterBudget>0?p->coveredNow:swocclusion::covered(p->hwnd,p->monitor.work)));if(pause!=p->paused){p->paused=pause;p->last=p->due=now;}if(pause||!p->renderer->needs_frame(opts.continuous)){p->diagLast={};continue;}if(collect&&(!p->renderer->cadence.renderOnce||opts.continuous))p->diagnostic_lease(true);
+        bool inspect = now >= nextHost;
+        if (inspect) nextHost = now + std::chrono::milliseconds(250);
+        auto wake = std::min({nextTopology, nextHost, nextTray, now + std::chrono::milliseconds(250)});
+        if (opts.seconds) wake = std::min(wake, started + std::chrono::seconds(opts.seconds));
+        std::vector<HANDLE> handles{stopEvent};
+        std::vector<Output*> owners;
+        auto nextFrame = Clock::time_point::max();
+        auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
+        for (auto& p : outputs) {
+            if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
+            now = Clock::now();
+            if (!collect && p->diagActive) p->diagnostic_lease(false);
+            if (!p->available) continue;
+            if (p->renderer && inspect) {
+                p->retry.healthy(now - p->attached);
+                HRESULT removed = p->renderer->dev->GetDeviceRemovedReason();
+                bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
+                if (FAILED(removed) || invalid) {
+                    p->defer(now);
+                    if (!p->settings.recovery || (FAILED(removed) && !device_lost(removed))) p->terminal = true;
+                }
+            }
+            if (p->renderer && p->hdr && displayOn && !locked && now >= p->hdrCheck) {
+                p->hdrCheck = now + std::chrono::seconds(2);
+                try {
+                    p->hdr->verify();
+                } catch (const std::exception& e) {
+                    std::cerr << e.what() << '\n';
+                    p->defer(now);
+                    if (!p->settings.recovery) p->terminal = true;
+                }
+            }
+            if (!p->renderer) {
+                if (!p->terminal && !p->retry.exhausted() && displayOn && !locked && !allPaused && !p->manualPause && !global) {
+                    if (now >= p->attempt) {
+                        p->retry.attempted();
+                        try {
+                            p->attach_requested(rt.instance, pool);
+                        } catch (const std::exception& e) {
+                            std::wcerr << p->label << L": ";
+                            std::cerr << e.what() << '\n';
+                            p->defer(Clock::now());
+                            if (!p->settings.recovery) p->terminal = true;
+                        }
+                        update_tray();
+                    }
+                    if (!p->renderer) wake = std::min(wake, p->attempt);
+                }
+                continue;
+            }
+            if (p->pendingPath && !global && !locked && displayOn && !allPaused && !p->manualPause) {
+                try {
+                    p->switch_shader();
+                    std::wcout << L"Switched wallpaper " << p->label << L'\n';
+                } catch (const Renderer::CompositionLost& e) {
+                    p->switchStatus = e.what();
+                    p->defer(Clock::now());
+                    continue;
+                } catch (const std::exception& e) {
+                    p->switchStatus = std::string("Switch failed; previous shader retained: ") + e.what() + " | Requested shader setting: " + p->requestedShader;
+                    std::cerr << p->switchStatus << '\n';
+                    p->last = p->due = Clock::now();
+                }
+            }
+            if (!global && (p->forceReload || now >= p->poll)) {
+                p->poll = now + std::chrono::milliseconds(250);
+                auto stamp = fs::last_write_time(p->path, p->ec);
+                if (p->forceReload || (!p->ec && stamp != p->stamp)) {
+                    p->forceReload = false;
+                    p->stamp = stamp;
+                    try {
+                        p->reload();
+                        std::wcout << L"Reloaded " << p->label << L'\n';
+                    } catch (const std::exception& e) {
+                        std::cerr << e.what() << " (previous shader retained)\n";
+                    }
+                    p->last = p->due = Clock::now();
+                }
+                wake = std::min(wake, p->poll);
+            }
+            p->sync_budget_timing();
+            now = Clock::now();
+            bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
+            if (pause != p->paused) {
+                p->paused = pause;
+                p->last = p->due = now;
+            }
+            if (pause || !p->renderer->needs_frame(opts.continuous)) {
+                p->diagLast = {};
+                continue;
+            }
+            if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
-            if((p->budget.enabled()||collect)&&p->renderer->timing){p->renderer->timing->poll(p->renderer->ctx.Get(),[&](int,uint64_t id,double ms){if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->settings.fps,now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';}});}
-            if(resize){try{p->adaptive_resize(*resize);std::wcout<<p->label<<L": adaptive scale "<<*resize<<L'\n';}catch(const Renderer::CompositionLost& e){p->switchStatus=e.what();p->defer(Clock::now());continue;}catch(const std::exception& e){p->resolution.failed();p->switchStatus=std::string("Adaptive resolution disabled after failure: ")+e.what();}now=Clock::now();}
-            if(now<p->due){frame_wake(p->due);continue;}
-            if(!p->reserved){DWORD ready=WaitForSingleObject(p->renderer->ready,0);if(ready==WAIT_FAILED){p->defer(now);if(!p->settings.recovery)p->terminal=true;continue;}p->reserved=ready==WAIT_OBJECT_0;}
-            if(!p->reserved){handles.push_back(p->renderer->ready);owners.push_back(p.get());continue;}
-            if(gamePause.reasons(Clock::now())){p->reserved=true;continue;}
-            p->reserved=false;double dt=p->frame?std::chrono::duration<double>(now-p->last).count():0;p->animation+=dt;p->last=now;Constants data{float(p->renderer->w),float(p->renderer->h),1,float(p->animation),float(dt),p->frame,{0,0}};
-            try{p->renderer->draw(data,(p->budget.enabled()&&(!p->renderer->cadence.renderOnce||opts.continuous))||(collect&&(!p->renderer->cadence.renderOnce||opts.continuous))?0:-1);if(collect){if(p->diagLast!=Clock::time_point{})p->diagInterval.add(std::chrono::duration<double,std::milli>(now-p->diagLast).count());p->diagLast=now;}++p->frame;++p->intervalPresents;++p->diagnosticPresents;++totalPresents;p->due=next_frame(p->due,Clock::now(),p->period);if(p->renderer->needs_frame(opts.continuous))frame_wake(p->due);}catch(const HrError& e){auto reason=p->renderer->dev->GetDeviceRemovedReason();bool recoverable=device_lost(e.code)||device_lost(reason);if(FAILED(reason)&&!device_lost(reason))recoverable=false;std::cerr<<e.what()<<'\n';p->defer(Clock::now());if(!recoverable||!p->settings.recovery)p->terminal=true;}
+            if ((p->budget.enabled() || collect) && p->renderer->timing) {
+                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->settings.fps,now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
+            }
+            if (resize) {
+                try {
+                    p->adaptive_resize(*resize);
+                    std::wcout << p->label << L": adaptive scale " << *resize << L'\n';
+                } catch (const Renderer::CompositionLost& e) {
+                    p->switchStatus = e.what();
+                    p->defer(Clock::now());
+                    continue;
+                } catch (const std::exception& e) {
+                    p->resolution.failed();
+                    p->switchStatus = std::string("Adaptive resolution disabled after failure: ") + e.what();
+                }
+                now = Clock::now();
+            }
+            if (now < p->due) {
+                frame_wake(p->due);
+                continue;
+            }
+            if (!p->reserved) {
+                DWORD ready = WaitForSingleObject(p->renderer->ready, 0);
+                if (ready == WAIT_FAILED) {
+                    p->defer(now);
+                    if (!p->settings.recovery) p->terminal = true;
+                    continue;
+                }
+                p->reserved = ready == WAIT_OBJECT_0;
+            }
+            if (!p->reserved) {
+                handles.push_back(p->renderer->ready);
+                owners.push_back(p.get());
+                continue;
+            }
+            if (gamePause.reasons(Clock::now())) {
+                p->reserved = true;
+                continue;
+            }
+            p->reserved = false;
+            double dt = p->frame ? std::chrono::duration<double>(now - p->last).count() : 0;
+            p->animation += dt;
+            p->last = now;
+            Constants data{float(p->renderer->w), float(p->renderer->h), 1, float(p->animation), float(dt), p->frame, {0, 0}};
+            try {
+                p->renderer->draw(data, (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1);
+                if (collect) {
+                    if (p->diagLast != Clock::time_point{}) p->diagInterval.add(std::chrono::duration<double, std::milli>(now - p->diagLast).count());
+                    p->diagLast = now;
+                }
+                ++p->frame;
+                ++p->intervalPresents;
+                ++p->diagnosticPresents;
+                ++totalPresents;
+                p->due = next_frame(p->due, Clock::now(), p->period);
+                if (p->renderer->needs_frame(opts.continuous)) frame_wake(p->due);
+            } catch (const HrError& e) {
+                auto reason = p->renderer->dev->GetDeviceRemovedReason();
+                bool recoverable = device_lost(e.code) || device_lost(reason);
+                if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+                std::cerr << e.what() << '\n';
+                p->defer(Clock::now());
+                if (!recoverable || !p->settings.recovery) p->terminal = true;
+            }
         }
-        now=Clock::now();if(now-report>=std::chrono::seconds(5)){double elapsed=std::chrono::duration<double>(now-report).count();if(!opts.quiet){std::cout<<"Multi-output presents/s: "<<double(totalPresents)/elapsed<<" (all outputs)\n";for(auto& p:outputs)std::wcout<<L"  "<<p->label<<L": "<<double(p->intervalPresents)/elapsed<<L" presents/s\n";}for(auto& p:outputs)p->intervalPresents=0;totalPresents=0;report=now;}
-        if(diagnostics&&now-diagnosticAt>=std::chrono::seconds(1)){
-            double elapsed=std::chrono::duration<double>(now-diagnosticAt).count();std::ostringstream text;text<<std::fixed<<std::setprecision(2);swdiag::Frame metrics;metrics.session=diagnosticSession?diagnosticSession:1;metrics.pid=GetCurrentProcessId();metrics.reasons=globalReasons;metrics.collecting=collect?1u:0u;
-            text<<"Engine PID "<<GetCurrentProcessId()<<" | Global pause:"<<(globalReasons&1?" fullscreen":"")<<(globalReasons&2?" application":"")<<(globalReasons&4?" GPU workload":"")<<(globalReasons&8?" GPU warmup":"")<<(globalReasons&16?" screensaver":"")<<(globalReasons&32?" Steam game":"")<<(!globalReasons?" none":"")<<"\n";
-            text<<"GPU counter state: "<<(gamePause.lastGpu==0?"quiet":gamePause.lastGpu==1?"busy":gamePause.lastGpu==2?"warming up":gamePause.lastGpu==3?"stale, retaining pause":"unavailable")<<"\n";
-            for(auto& p:outputs){auto state=!p->available?swdiag::State::Disconnected:!p->renderer?swdiag::State::Recovering:global?swdiag::State::GlobalPause:locked?swdiag::State::Locked:!displayOn?swdiag::State::DisplayOff:allPaused||p->manualPause?swdiag::State::ManualPause:p->paused?swdiag::State::Occluded:!p->renderer->needs_frame(opts.continuous)?swdiag::State::Static:swdiag::State::Rendering;
-                if(metrics.count<swdiag::maxOutputs){auto& row=metrics.rows[metrics.count];row.slot=metrics.count++;row.state=state;auto label=fs::path(p->label).u8string();if(label.size()>=sizeof row.label)label="Monitor "+std::to_string(row.slot+1);std::memcpy(row.label,label.data(),label.size());row.fps=double(p->diagnosticPresents)/elapsed;row.configured=p->settings.fps;row.target=p->budget.enabled()?p->budget.rate:p->settings.fps;row.gpuMean=p->diagGpu.mean();row.gpuMax=p->diagGpu.peak();row.gpuSamples=p->diagGpu.count;row.intervalMean=p->diagInterval.mean();row.intervalMax=p->diagInterval.peak();row.intervalSamples=p->diagInterval.count;}p->diagGpu.clear();p->diagInterval.clear();
-                text<<"\n"<<fs::path(p->label).u8string()<<" | "<<fs::path(p->key).u8string()<<"\n"<<"Active shader: "<<p->path.u8string()<<"\n";
-                text<<"Presents/s: "<<double(p->diagnosticPresents)/elapsed<<" | Target FPS: "<<(p->budget.enabled()?p->budget.rate:p->settings.fps)<<" | Configured FPS: "<<p->settings.fps<<"\n";p->diagnosticPresents=0;
-                if(p->renderer)text<<"Configured scale: "<<p->settings.scale<<" | Adaptive resolution: "<<(p->settings.adaptiveResolution?(p->renderer->graph?"ineligible (multipass)":p->renderer->cadence.renderOnce?"ineligible (static)":!p->budget.enabled()?"inactive (no GPU budget)":p->resolution.blocked?"disabled after failure":"enabled") : "off")<<"\n"<<p->renderer->w<<" x "<<p->renderer->h<<(p->settings.hdr?" HDR":" SDR")<<" | "<<(p->renderer->cadence.renderOnce&&!opts.continuous?"static":"animated")<<"\n";
-                text<<"State: "<<(!p->available?"disconnected":!p->renderer?"recovering/unavailable":global?"global pause":locked?"session locked":!displayOn?"display off":allPaused||p->manualPause?"manual pause":p->paused?"occluded":!p->renderer->needs_frame(opts.continuous)?"retained static frame":"rendering")<<"\n";
-                if(p->renderer&&p->settings.adaptiveResolution){text<<"Resolution policy: effective scale "<<p->resolution.current<<" | expensive samples "<<p->resolution.expensive<<" | cheap samples "<<p->resolution.cheap<<" | budget "<<p->budget.limit<<" ms/s | target "<<p->settings.fps<<" FPS\n";
-                    if(p->renderer->timing)text<<"Timing ring: "<<(p->renderer->timing->valid?"valid":"invalid")<<" | pending "<<p->renderer->timing->pending()<<" | skipped "<<p->renderer->timing->skipped<<" | rejected "<<p->renderer->timing->rejected<<"\n";else text<<"Timing ring: absent\n";
-                    if(p->budget.sampled)text<<"Estimated full-rate demand: "<<p->budget.estimate*p->settings.fps<<" ms/s\n";else text<<"No accepted budget samples\n";}
-                if(p->budget.sampled&&p->renderer)text<<"Adaptive GPU estimate: "<<p->budget.estimate<<" ms/frame | Budget: "<<p->budget.limit<<" ms/s\n";else text<<"GPU timing: unavailable (no adaptive sample)\n";
-                if(!p->switchStatus.empty())text<<p->switchStatus<<"\n";if(p->pendingPath)text<<"Requested: "<<p->pendingPath->u8string()<<"\n";
-            }diagnostics->publish(text.str(),metrics);diagnosticAt=now;
+        now = Clock::now();
+        if (now - report >= std::chrono::seconds(5)) {
+            double elapsed = std::chrono::duration<double>(now - report).count();
+            if (!opts.quiet) {
+                std::cout << "Multi-output presents/s: " << double(totalPresents) / elapsed << " (all outputs)\n";
+                for (auto& p : outputs) std::wcout << L"  " << p->label << L": " << double(p->intervalPresents) / elapsed << L" presents/s\n";
+            }
+            for (auto& p : outputs) p->intervalPresents = 0;
+            totalPresents = 0;
+            report = now;
+        }
+        if (diagnostics && now - diagnosticAt >= std::chrono::seconds(1)) {
+            double elapsed = std::chrono::duration<double>(now - diagnosticAt).count();
+            std::ostringstream text;
+            text << std::fixed << std::setprecision(2);
+            swdiag::Frame metrics;
+            metrics.session = diagnosticSession ? diagnosticSession : 1;
+            metrics.pid = GetCurrentProcessId();
+            metrics.reasons = globalReasons;
+            metrics.collecting = collect ? 1u : 0u;
+            text << "Engine PID " << GetCurrentProcessId() << " | Global pause:" << (globalReasons & 1 ? " fullscreen" : "") << (globalReasons & 2 ? " application" : "") << (globalReasons & 4 ? " GPU workload" : "") << (globalReasons & 8 ? " GPU warmup" : "") << (globalReasons & 16 ? " screensaver" : "") << (globalReasons & 32 ? " Steam game" : "") << (!globalReasons ? " none" : "") << "\n";
+            text << "GPU counter state: " << (gamePause.lastGpu == 0 ? "quiet" : gamePause.lastGpu == 1 ? "busy"
+                                                     : gamePause.lastGpu == 2                           ? "warming up"
+                                                     : gamePause.lastGpu == 3                           ? "stale, retaining pause"
+                                                                                                        : "unavailable")
+                 << "\n";
+            for (auto& p : outputs) {
+                auto state = !p->available ? swdiag::State::Disconnected : !p->renderer ? swdiag::State::Recovering
+                    : global                                                            ? swdiag::State::GlobalPause
+                    : locked                                                            ? swdiag::State::Locked
+                    : !displayOn                                                        ? swdiag::State::DisplayOff
+                    : allPaused || p->manualPause                                       ? swdiag::State::ManualPause
+                    : p->paused                                                         ? swdiag::State::Occluded
+                    : !p->renderer->needs_frame(opts.continuous)                        ? swdiag::State::Static
+                                                                                        : swdiag::State::Rendering;
+                if (metrics.count < swdiag::maxOutputs) {
+                    auto& row = metrics.rows[metrics.count];
+                    row.slot = metrics.count++;
+                    row.state = state;
+                    auto label = fs::path(p->label).u8string();
+                    if (label.size() >= sizeof row.label) label = "Monitor " + std::to_string(row.slot + 1);
+                    std::memcpy(row.label, label.data(), label.size());
+                    row.fps = double(p->diagnosticPresents) / elapsed;
+                    row.configured = p->settings.fps;
+                    row.target = p->budget.enabled() ? p->budget.rate : p->settings.fps;
+                    row.gpuMean = p->diagGpu.mean();
+                    row.gpuMax = p->diagGpu.peak();
+                    row.gpuSamples = p->diagGpu.count;
+                    row.intervalMean = p->diagInterval.mean();
+                    row.intervalMax = p->diagInterval.peak();
+                    row.intervalSamples = p->diagInterval.count;
+                }
+                p->diagGpu.clear();
+                p->diagInterval.clear();
+                text << "\n"
+                     << fs::path(p->label).u8string() << " | " << fs::path(p->key).u8string() << "\n"
+                     << "Active shader: " << p->path.u8string() << "\n";
+                text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->settings.fps) << " | Configured FPS: " << p->settings.fps << "\n";
+                p->diagnosticPresents = 0;
+                if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (p->renderer->graph ? "ineligible (multipass)" : p->renderer->cadence.renderOnce ? "ineligible (static)"
+                                                                                                                                                              : !p->budget.enabled()                                                   ? "inactive (no GPU budget)"
+                                                                                                                                                              : p->resolution.blocked                                                  ? "disabled after failure"
+                                                                                                                                                                                                                                       : "enabled")
+                                                                                                                                                    : "off")
+                                      << "\n"
+                                      << p->renderer->w << " x " << p->renderer->h << (p->settings.hdr ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
+                text << "State: " << (!p->available ? "disconnected" : !p->renderer       ? "recovering/unavailable"
+                                             : global                                     ? "global pause"
+                                             : locked                                     ? "session locked"
+                                             : !displayOn                                 ? "display off"
+                                             : allPaused || p->manualPause                ? "manual pause"
+                                             : p->paused                                  ? "occluded"
+                                             : !p->renderer->needs_frame(opts.continuous) ? "retained static frame"
+                                                                                          : "rendering")
+                     << "\n";
+                if (p->renderer && p->settings.adaptiveResolution) {
+                    text << "Resolution policy: effective scale " << p->resolution.current << " | expensive samples " << p->resolution.expensive << " | cheap samples " << p->resolution.cheap << " | budget " << p->budget.limit << " ms/s | target " << p->settings.fps << " FPS\n";
+                    if (p->renderer->timing)
+                        text << "Timing ring: " << (p->renderer->timing->valid ? "valid" : "invalid") << " | pending " << p->renderer->timing->pending() << " | skipped " << p->renderer->timing->skipped << " | rejected " << p->renderer->timing->rejected << "\n";
+                    else
+                        text << "Timing ring: absent\n";
+                    if (p->budget.sampled)
+                        text << "Estimated full-rate demand: " << p->budget.estimate * p->settings.fps << " ms/s\n";
+                    else
+                        text << "No accepted budget samples\n";
+                }
+                if (p->budget.sampled && p->renderer)
+                    text << "Adaptive GPU estimate: " << p->budget.estimate << " ms/frame | Budget: " << p->budget.limit << " ms/s\n";
+                else
+                    text << "GPU timing: unavailable (no adaptive sample)\n";
+                if (!p->switchStatus.empty()) text << p->switchStatus << "\n";
+                if (p->pendingPath) text << "Requested: " << p->pendingPath->u8string() << "\n";
+            }
+            diagnostics->publish(text.str(), metrics);
+            diagnosticAt = now;
         }
         // A readiness event is consumed only for an output whose deadline has arrived.
         // Never wait on a paused swapchain. No per-frame telemetry or busy loop.
-        if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;rt.wait(handles,wake,owners,wake==nextFrame);
+        if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
+        rt.wait(handles, wake, owners, wake == nextFrame);
     }
-    outputs.clear();return 0;
+    outputs.clear();
+    return 0;
 }
-inline int entry(int argc,wchar_t** argv){
-    if(argc==2){std::wstring a=argv[1];if(a==L"--install-autostart"){startup(true);std::cout<<"ShaderWall sign-in entry installed\n";return 0;}if(a==L"--remove-autostart"){startup(false);std::cout<<"ShaderWall sign-in entry removed\n";return 0;}if(a==L"--autostart-status"){auto s=swtray::registered_command();std::wcout<<(s.empty()?L"Not registered":s)<<L'\n';return 0;}}
-    Options o;for(int i=1;i<argc;++i){std::wstring a=argv[i];auto value=[&](){if(++i>=argc)throw std::runtime_error("Missing argument value");return std::wstring(argv[i]);};if(a==L"--help"){std::cout<<"Multi-output: ShaderWall --multi|--all [--config FILE|--no-config] [--list|--save-settings|--print-settings] [--monitor N|primary] [--shader FILE] [--fps N] [--scale N] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--tray|--no-tray] [--seconds N] [--quiet] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND]\nAutostart: --install-autostart | --remove-autostart | --autostart-status\n";return 0;}else if(a==L"--multi"){}else if(a==L"--all")o.all=true;else if(a==L"--tray")o.tray=true;else if(a==L"--no-tray")o.tray=false;else if(a==L"--quiet")o.quiet=true;else if(a==L"--continuous")o.continuous=true;else if(a==L"--config"){if(o.custom)throw std::runtime_error("Duplicate config");o.config=fs::absolute(value());o.custom=true;}else if(a==L"--no-config")o.noConfig=true;else if(a==L"--save-settings")o.save=true;else if(a==L"--print-settings")o.print=true;else if(a==L"--list")o.list=true;else if(a==L"--seconds")o.seconds=integer(value());else if(a==L"--monitor")o.monitor=value();else if(a==L"--shader"||a==L"--fps"||a==L"--scale"||a==L"--gpu-budget"||a==L"--pause-apps")o.overrides.emplace_back(a,value());else if(a==L"--hdr"||a==L"--sdr"||a==L"--pause"||a==L"--no-pause"||a==L"--recover"||a==L"--no-recovery"||a==L"--pause-fullscreen"||a==L"--no-pause-fullscreen"||a==L"--pause-gpu"||a==L"--no-pause-gpu")o.overrides.emplace_back(a,L"");else throw std::runtime_error("Unsupported multi-output argument; use single-output path for benchmarks, preview and stats");}
-    if((o.noConfig&&(o.custom||o.save))||(o.all&&!o.monitor.empty())||(o.save&&o.print)||o.seconds<0||(o.quiet&&(!o.tray||o.save||o.print||o.list))||((o.save||o.print||o.list)&&o.seconds))throw std::runtime_error("Conflicting multi-output options");if(!o.custom)o.config=default_profile();
+inline int entry(int argc, wchar_t** argv) {
+    if (argc == 2) {
+        std::wstring a = argv[1];
+        if (a == L"--install-autostart") {
+            startup(true);
+            std::cout << "ShaderWall sign-in entry installed\n";
+            return 0;
+        }
+        if (a == L"--remove-autostart") {
+            startup(false);
+            std::cout << "ShaderWall sign-in entry removed\n";
+            return 0;
+        }
+        if (a == L"--autostart-status") {
+            auto s = swtray::registered_command();
+            std::wcout << (s.empty() ? L"Not registered" : s) << L'\n';
+            return 0;
+        }
+    }
+    Options o;
+    for (int i = 1; i < argc; ++i) {
+        std::wstring a = argv[i];
+        auto value = [&]() {if(++i>=argc)throw std::runtime_error("Missing argument value");return std::wstring(argv[i]); };
+        if (a == L"--help") {
+            std::cout << "Multi-output: ShaderWall --multi|--all [--config FILE|--no-config] [--list|--save-settings|--print-settings] [--monitor N|primary] [--shader FILE] [--fps N] [--scale N] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--tray|--no-tray] [--seconds N] [--quiet] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND]\nAutostart: --install-autostart | --remove-autostart | --autostart-status\n";
+            return 0;
+        } else if (a == L"--multi") {
+        } else if (a == L"--all")
+            o.all = true;
+        else if (a == L"--tray")
+            o.tray = true;
+        else if (a == L"--no-tray")
+            o.tray = false;
+        else if (a == L"--quiet")
+            o.quiet = true;
+        else if (a == L"--continuous")
+            o.continuous = true;
+        else if (a == L"--config") {
+            if (o.custom) throw std::runtime_error("Duplicate config");
+            o.config = fs::absolute(value());
+            o.custom = true;
+        } else if (a == L"--no-config")
+            o.noConfig = true;
+        else if (a == L"--save-settings")
+            o.save = true;
+        else if (a == L"--print-settings")
+            o.print = true;
+        else if (a == L"--list")
+            o.list = true;
+        else if (a == L"--seconds")
+            o.seconds = integer(value());
+        else if (a == L"--monitor")
+            o.monitor = value();
+        else if (a == L"--shader" || a == L"--fps" || a == L"--scale" || a == L"--gpu-budget" || a == L"--pause-apps")
+            o.overrides.emplace_back(a, value());
+        else if (a == L"--hdr" || a == L"--sdr" || a == L"--pause" || a == L"--no-pause" || a == L"--recover" || a == L"--no-recovery" || a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen" || a == L"--pause-gpu" || a == L"--no-pause-gpu")
+            o.overrides.emplace_back(a, L"");
+        else
+            throw std::runtime_error("Unsupported multi-output argument; use single-output path for benchmarks, preview and stats");
+    }
+    if ((o.noConfig && (o.custom || o.save)) || (o.all && !o.monitor.empty()) || (o.save && o.print) || o.seconds < 0 || (o.quiet && (!o.tray || o.save || o.print || o.list)) || ((o.save || o.print || o.list) && o.seconds)) throw std::runtime_error("Conflicting multi-output options");
+    if (!o.custom) o.config = default_profile();
     std::unique_ptr<SessionLease> quietLease;
-    if(o.quiet){quietLease=std::make_unique<SessionLease>(true);auto log=default_profile().parent_path()/L"session.log";fs::create_directories(log.parent_path());FILE* f=nullptr;if(_wfreopen_s(&f,log.c_str(),L"w",stdout)!=0||_dup2(_fileno(stdout),_fileno(stderr))!=0)throw std::runtime_error("Cannot open ShaderWall session log");std::cout<<std::unitbuf;std::wcout<<std::unitbuf;FreeConsole();}
-    swmulti::Config config;if(!o.noConfig){if(fs::exists(o.config))config=swmulti::load(o.config);else if(o.custom&&!o.save)throw std::runtime_error("Profile does not exist");else if(!o.custom&&!o.all&&fs::exists(swsettings::default_path())){config=swmulti::migrate(swsettings::load(swsettings::default_path()));}}
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);auto ds=monitors();if(o.list){describe(ds);return 0;}
-    if(o.all){config.all=true;config.outputs.erase(std::remove_if(config.outputs.begin(),config.outputs.end(),[](auto& p){return p.settings.monitor=="primary";}),config.outputs.end());}
-    if(!o.monitor.empty()){int n=o.monitor==L"primary"?select_monitor(ds,L"primary"):integer(o.monitor);if(n<0||static_cast<size_t>(n)>=ds.size()||ds[n].id.empty()||select_monitor(ds,ds[n].id)!=n)throw std::runtime_error("Monitor unavailable or ambiguous");auto selected=config.defaults;for(auto& p:config.outputs)if(select_monitor(ds,widen(p.settings.monitor))==n)selected=p.settings;selected.monitor=fs::path(ds[n].id).u8string();config.outputs={{"selected",selected}};config.all=false;}
-    override_settings(config.defaults,o.overrides);for(auto& p:config.outputs)override_settings(p.settings,o.overrides);swmulti::validate(config);
-    if(o.save||o.print){if(o.save&&config.all){for(size_t i=0;i<ds.size()&&config.outputs.size()<16;++i){auto& m=ds[i];if(m.id.empty()||select_monitor(ds,m.id)!=static_cast<int>(i))continue;bool exists=std::any_of(config.outputs.begin(),config.outputs.end(),[&](auto& p){return select_monitor(ds,widen(p.settings.monitor))==static_cast<int>(i);});if(!exists){auto s=config.defaults;s.monitor=fs::path(m.id).u8string();std::string alias="display-"+std::to_string(i);while(std::any_of(config.outputs.begin(),config.outputs.end(),[&](auto& p){return swmulti::fold(p.name)==alias;}))alias+="-new";config.outputs.push_back({alias,s});}}}auto data=swmulti::serialize(config);if(o.save){swsettings::atomic_save_bytes(o.config,data);std::wcout<<L"Profile saved: "<<o.config.wstring()<<L'\n';}else std::cout<<data;return 0;}
-    return run(std::move(config),o);
+    if (o.quiet) {
+        quietLease = std::make_unique<SessionLease>(true);
+        auto log = default_profile().parent_path() / L"session.log";
+        fs::create_directories(log.parent_path());
+        FILE* f = nullptr;
+        if (_wfreopen_s(&f, log.c_str(), L"w", stdout) != 0 || _dup2(_fileno(stdout), _fileno(stderr)) != 0) throw std::runtime_error("Cannot open ShaderWall session log");
+        std::cout << std::unitbuf;
+        std::wcout << std::unitbuf;
+        FreeConsole();
+    }
+    swmulti::Config config;
+    if (!o.noConfig) {
+        if (fs::exists(o.config))
+            config = swmulti::load(o.config);
+        else if (o.custom && !o.save)
+            throw std::runtime_error("Profile does not exist");
+        else if (!o.custom && !o.all && fs::exists(swsettings::default_path())) {
+            config = swmulti::migrate(swsettings::load(swsettings::default_path()));
+        }
+    }
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    auto ds = monitors();
+    if (o.list) {
+        describe(ds);
+        return 0;
+    }
+    if (o.all) {
+        config.all = true;
+        config.outputs.erase(std::remove_if(config.outputs.begin(), config.outputs.end(), [](auto& p) { return p.settings.monitor == "primary"; }), config.outputs.end());
+    }
+    if (!o.monitor.empty()) {
+        int n = o.monitor == L"primary" ? select_monitor(ds, L"primary") : integer(o.monitor);
+        if (n < 0 || static_cast<size_t>(n) >= ds.size() || ds[n].id.empty() || select_monitor(ds, ds[n].id) != n) throw std::runtime_error("Monitor unavailable or ambiguous");
+        auto selected = config.defaults;
+        for (auto& p : config.outputs)
+            if (select_monitor(ds, widen(p.settings.monitor)) == n) selected = p.settings;
+        selected.monitor = fs::path(ds[n].id).u8string();
+        config.outputs = {{"selected", selected}};
+        config.all = false;
+    }
+    override_settings(config.defaults, o.overrides);
+    for (auto& p : config.outputs) override_settings(p.settings, o.overrides);
+    swmulti::validate(config);
+    if (o.save || o.print) {
+        if (o.save && config.all) {
+            for (size_t i = 0; i < ds.size() && config.outputs.size() < 16; ++i) {
+                auto& m = ds[i];
+                if (m.id.empty() || select_monitor(ds, m.id) != static_cast<int>(i)) continue;
+                bool exists = std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return select_monitor(ds, widen(p.settings.monitor)) == static_cast<int>(i); });
+                if (!exists) {
+                    auto s = config.defaults;
+                    s.monitor = fs::path(m.id).u8string();
+                    std::string alias = "display-" + std::to_string(i);
+                    while (std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return swmulti::fold(p.name) == alias; })) alias += "-new";
+                    config.outputs.push_back({alias, s});
+                }
+            }
+        }
+        auto data = swmulti::serialize(config);
+        if (o.save) {
+            swsettings::atomic_save_bytes(o.config, data);
+            std::wcout << L"Profile saved: " << o.config.wstring() << L'\n';
+        } else
+            std::cout << data;
+        return 0;
+    }
+    return run(std::move(config), o);
 }
 }

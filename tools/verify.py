@@ -91,9 +91,11 @@ def formatting(fix=False):
         return False
     files = tracked_files({'.cpp', '.h'})
     if fix:
-        for rel in files:
-            run([tool, '-i', str(rel)])
-        record('formatting', 'PASS', f'reformatted {len(files)} files')
+        failed = [str(rel) for rel in files if run([tool, '-i', str(rel)]).returncode != 0]
+        if failed:
+            record('formatting', 'FAIL', f'{len(failed)} files could not be formatted, e.g. {failed[0]}')
+            return False
+        record('formatting', 'PASS', f'formatted {len(files)} files')
         return True
     changed = []
     for rel in files:

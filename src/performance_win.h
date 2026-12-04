@@ -19,7 +19,7 @@ inline bool fullscreen_rect(const RECT& window, const RECT& monitor) {
     return window.left <= monitor.left + 2 && window.top <= monitor.top + 2 && window.right >= monitor.right - 2 && window.bottom >= monitor.bottom - 2;
 }
 inline bool fullscreen_now() {
-    QUERY_USER_NOTIFICATION_STATE state{};
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
     if (SUCCEEDED(SHQueryUserNotificationState(&state)) && (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_NOT_PRESENT || state == QUNS_PRESENTATION_MODE)) return true;
     HWND w = GetForegroundWindow();
     if (!w || !IsWindowVisible(w) || IsIconic(w)) return false;

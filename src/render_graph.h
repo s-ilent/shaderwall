@@ -224,8 +224,9 @@ class Graph {
         ComPtr<ID3D11Texture2D> tex;
         check(dev->CreateTexture2D(&d, nullptr, &tex), "Asset texture");
         tex->GetDesc(&d);
+        auto p = std::move(first);
         for (UINT i = 0; i < count; ++i) {
-            auto p = i == 0 ? std::move(first) : decode(f, a.faces[i], (a.flags & 1) != 0);
+            if (i != 0) p = decode(f, a.faces[i], (a.flags & 1) != 0);
             if (p.w != result.w || p.h != result.h) throw std::runtime_error("Cubemap face dimensions differ");
             ctx->UpdateSubresource(tex.Get(), D3D11CalcSubresource(0, i, d.MipLevels), nullptr, p.rgba.data(), p.w * 4, 0);
         }

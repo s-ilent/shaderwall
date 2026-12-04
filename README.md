@@ -1,104 +1,66 @@
-# ShaderWall 0.3 — offline GLSL candidate
+# ShaderWall 0.4 candidate — offline multipass packages
 
-Native C++17 Win32 / D3D11 / DirectComposition wallpaper host. No browser, network client, GUI toolkit, installer, service or registry changes. The 0.2 renderer, pacing, timing query ring, NVML provider, benchmark schedule and statistical calculations are carried forward; see `README-0.2.md` for the original detailed documentation (its old validation status is historical).
+**Status:** source candidate, not yet Windows-validated. Based on the exact 0.3 archive validated by Codex, including the stale snapshot collision fix. The SHA-256 of the imported 0.3 main.cpp is `a72614ad7938fc7c7038e1fc8eca1fcaf1b71a63040cf30bab35d4ce468e2d9c` (also matches the user's final pasted source). See README-0.3.md and README-0.2.md for inherited options and validation history. No Windows runtime/SDK or glslang/SPIRV-Cross/FXC is available in the build environment for this candidate. Do not treat portable tests as real GPU/translation validation.
 
-## Baseline and scope
+## Build and use
 
-0.1 was tested on the user's Windows 11 / RTX 3090 Ti / Dell S3225QC: correct 4K window geometry and raised-desktop z-order, accurate 20 presents/s, hot reload, clean 10-minute exit and suspend/resume. The user observed low GPU usage. Codex subsequently validated 0.2 **without changing source**: D3D11 timing, NVML device match, renderer recreation, resident suspend, CSV/JSON agreement, cancellation and no-telemetry mode. Mean GPU draw times were 0.0245 ms solid and 0.0256 ms aurora at 1920×1080 internal / 20 FPS in the smoke test. Board power was inconclusive due to idle drift (up to approximately ±14 W); no power-saving claim follows. Long idle benchmark/sweep, independent pause triggers, visual correctness and desktop interaction remain unverified.
+In an x64 Native Tools Command Prompt: `build.cmd`. Native HLSL, single-pass GLSL/JSON and DXBC retain their 0.3 behavior. No new third-party runtime dependency. The multipass path uses Windows Imaging Component (WIC) for static asset decoding and D3D11 for all rendering; Python and compilers run only during offline packaging. No browser or network access.
 
-0.3 adds `.glsl`, `.json`, `.dxbc` input, external compiler, content-addressed cache, benchmark bytecode snapshots and separate pause reason logs. HLSL is still supported via the original D3DCompile path. There is no compilation service or tool process between edits. Multipass, texture channels, input/audio, HDR, screensaver, Explorer recovery and Linux wallpaper backend are not in this version.
-
-## Build and ordinary HLSL mode
-
-Extract into a separate folder; keep 0.2 and its executable. In x64 Native Tools Command Prompt for Visual Studio:
+Use the existing compiler prerequisites (Python 3.9+, glslangValidator, spirv-cross, Windows SDK FXC; see README-0.3.md for tool overrides). Example:
 
 ```bat
-build.cmd
-ShaderWall.exe --preview --seconds 15
-ShaderWall.exe --shader shaders\aurora.hlsl --fps 20 --scale 0.5
+python tools\pack_wallpaper.py fixtures\graph.json --assets fixtures\assets.json --scale "Buffer A=0.5" -o graph.swp
+ShaderWall.exe --shader graph.swp --fps 20 --scale 0.5
 ```
 
-No external compiler or Python is required for HLSL or precompiled DXBC. Quit other wallpaper engines before validation. `--list` enumerates monitor indices. `--stats` is optional; the renderer/telemetry instrumentation defaults remain unchanged.
-
-## GLSL compiler tools (only for source loads/edits)
-
-Install Python 3.9+ and the native executable versions of glslangValidator (Khronos glslang), SPIRV-Cross and FXC (Windows SDK, shader model 5.0). The Vulkan SDK normally supplies the first two tools; they are also available from upstream builds. Use FXC rather than DXC: D3D11 uses SM5 DXBC, not SM6 DXIL. No bundled binaries or automatic downloads. Sources: https://github.com/KhronosGroup/glslang, https://github.com/KhronosGroup/SPIRV-Cross, https://learn.microsoft.com/en-us/windows/win32/direct3dtools/dx-graphics-tools-fxc-syntax.
-
-Set PATH to include the tool executables, or set explicit paths to trusted executable files. For example in CMD, substituting actual locations:
+`fixtures` contains a diagnostic image, not an attractive wallpaper. For actual wallpapers, export the JSON from Shadertoy and supply local textures. The original JSON importer remains intentionally single-pass; **run pack_wallpaper.py explicitly for multipass or texture-based JSON.** No external tools are necessary to load or reload a completed `.swp`. The packer writes atomically and retains the old file on compilation failure. Re-run the packer after changing sources/assets; ShaderWall watches the package timestamp and attempts a transactional reload, keeping the previous graph if the replacement fails. Successful package reload resets buffer history, graph-local iTime and iFrame. No automatic source/assets watcher or automatic network fetch is included.
 
 ```bat
-set "SHADERWALL_PYTHON=C:\Python313\python.exe"
-set "SHADERWALL_GLSLANG=C:\VulkanSDK\<version>\Bin\glslangValidator.exe"
-set "SHADERWALL_SPIRV_CROSS=C:\VulkanSDK\<version>\Bin\spirv-cross.exe"
-set "SHADERWALL_FXC=C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\fxc.exe"
+python tools\pack_wallpaper.py my-shader.json --assets my-assets.json -o my-wallpaper.swp
+ShaderWall.exe --shader my-wallpaper.swp --stats
+ShaderWall.exe --shader my-wallpaper.swp --benchmark --repeat 1 --phase-seconds 12 --warmup 3 --output graph-smoke
 ```
 
-`SHADERWALL_PYTHON` must be absolute if set; otherwise the host resolves python.exe from PATH. `tools/compile_shader.py` must be beside the executable under `tools/`. The compiler subprocess runs without a shell in a kill-on-close job; each tool has a 45 s timeout and the host has a 180 s timeout. Compilation is synchronous at load/reload; the previous valid frame remains displayed while compiling. Ctrl+C cancels the process tree; a failed reload preserves the last shader. Windows job assignment restrictions may prevent launching the helper in some host environments; use standalone precompilation in that case. Use trusted local shaders/tools only: arbitrary shader code is not sandboxed for GPU execution, and a pathological shader can cause GPU stalls/TDR.
+Asset map: JSON object from exported `src` (or `filepath`, or input ID as string) to local path, or list of six cube-face paths in **+X,-X,+Y,-Y,+Z,-Z** order, all relative to the map file. Absolute paths also work. Example:
 
-```bat
-ShaderWall.exe --shader shaders\aurora.glsl --fps 20 --scale 0.5
-ShaderWall.exe --shader shaders\aurora.json --preview --seconds 15
+```json
+{"/media/a/example.png":"assets/example.png", "/media/a/cube.png":["px.png","nx.png","py.png","ny.png","pz.png","nz.png"]}
 ```
 
-The compiler performs GLSL 450 Vulkan semantics → SPIR-V 1.0 → HLSL SM5 → FXC ps_5_0. The wrapper flips the vertical pixel coordinate exactly once to provide Shadertoy lower-left `fragCoord` with pixel centers. Outputs are clamped to SDR and opaque, just like 0.2 HLSL. The `.glsl` format is a Shadertoy snippet with `mainImage`, not a complete GLSL fragment program. `#version`, `#extension`, `#include`, and sampler channels are unsupported. JSON accepts a single exported shader (direct object, `Shader` wrapper or one-element list) with one `image` and optional `common` pass; any input or additional render pass is explicitly rejected. No remote import/API key needed.
+Only local files are read; no asset downloads. Standard WIC-decodable images (PNG/JPEG/BMP recommended) are converted to RGBA8; only first image/frame is used, no animation, ICC conversion or EXIF orientation processing. `vflip=true` reverses file rows before upload; sRGB flag uses the D3D11 sRGB texture format, otherwise samples are linear UNORM values. Cubemap files must have identical square dimensions in D3D face orientation; source-specific face rotations are not inferred. No HDR/volume/static compressed texture formats are explicitly supported. Buffer inputs do not accept explicit vflip/sRGB flags. Input sampler `filter`: nearest, linear, mipmap (trilinear); `wrap`: clamp, repeat. Non-mipmap samplers clamp to LOD0. Mips are generated only if requested by a consumer; the device must advertise autogen support for that format. Explicit shader sampling operations still depend on the compiler/backend.
 
-### Precompile for minimal runtime
+## Render graph semantics
 
-```bat
-python tools\compile_shader.py shaders\aurora.glsl -o aurora.dxbc
-ShaderWall.exe --shader aurora.dxbc --fps 20 --scale 0.5
-```
+- Accept one Image, optional Common, any subset of Buffer A–D. Sort execution A, B, C, D, Image, regardless of input JSON order. Resolve links using exported output IDs. Reject missing/duplicate pass/channel/output and unsupported resource types.
+- Earlier buffer: current frame. Self/later buffer: previous frame. Clear initial buffers to transparent black, including mips. Float RGBA32F buffer values are unclamped; Image uses the inherited SDR saturation/opaque alpha rule. Per-pass scale relative to internal Image resolution (0.1–1.0; use repeated `--scale "Buffer A=0.5"`). Image scale remains the engine `--scale`. Only allocate the second texture if history is required; only generate mips when requested. No new intermediate allocation for native single-pass input. A package with just Image still uses graph binding code, but no buffer surfaces.
+- Buffer texture row 0 is logical GLSL y=0. Buffer wrapper passes physical y directly to mainImage; Image wrapper flips y as 0.3 did. This makes texture/texelFetch coordinates consistent between buffer producers/consumers without per-sample shader rewriting. Direct references to gl_FragCoord and derivative orientation may differ from native OpenGL; not claimed as exact Shadertoy conformance. Cube direction/face selection tested by planned fixture, arbitrary face orientation not yet proven.
+- Each pass gets its own iResolution; iChannelResolution actual source dimensions (z=1), unused zeros. iChannelTime corresponds to the sampled buffer surface's graph-local time, static assets/absent channels zero. iTime/iFrame graph-local, updated only when rendering; iDate matches 0.3 (zero-based month); iMouse/iSampleRate remain zero. No keyboard, audio, video, webcam, volume textures, sound passes or cubemap render passes. Unsupported input kinds rejected rather than silently substituted.
+- GPU binding ABI: b0 32-byte frame block, b1 optional 16-byte date, b2 optional 80-byte channel block (4 times, 4 padded resolution vectors), t3..t6/s3..s6 channel slots. D3DReflect checks binding types/dimensions/ranges and CB sizes; it does not prove semantic layout. All graph assets and shaders constructed before committing a replacement; GPU resources unbound after each pass to prevent SRV/RTV aliasing.
+- Resource limits: 256 MiB package, 32 MiB per encoded face, 8 MiB bytecode per pass, up to 20 assets and 5 passes, static image dimensions <=4096, 512 MiB estimated texture storage per graph (including mips/history, excluding swapchain, driver overhead, and a concurrently retained old graph during transactional reload). 4K full-float multipass wallpapers can consume substantial VRAM; use reduced per-pass scales. Limits are safety guardrails, not performance guarantees. The packer expects trusted local shaders/assets and compiler executables; it is not a sandbox for untrusted GPU programs.
 
-Use the same helper for `.json`. The `.dxbc` path invokes no external process, even on reload; regenerate its file offline to update. Compiler output includes reflection, which must not be stripped. D3DReflect rejects resources other than b0/b1 constant buffers and sizes exceeding the documented ABI; CreatePixelShader validates actual bytecode. This is not a general-purpose arbitrary DXBC ABI verifier.
+## Benchmarking
 
-Cache: `%LOCALAPPDATA%\ShaderWall\compiler-v1` on Windows, `$XDG_CACHE_HOME/ShaderWall/compiler-v1` or `~/.cache/ShaderWall/compiler-v1` elsewhere. Keys include the exact wrapped GLSL, compiler script content and SHA-256 of each compiler executable plus its resolved path. Cache writes and output replacement are atomic; failed compilation leaves the previous output untouched. Identical GLSL and JSON bodies share a cache key. Source loads still require Python and installed compilers even on cache hits, to compute the key; use `.dxbc` for dependency-free operation. Shared library/DLL changes are not fingerprinted, so purge the cache after tool updates that only change DLLs. To force rebuild use `--no-cache` in the standalone tool; to invalidate a corrupt structurally plausible DXBC cache entry, remove the cache directory. No cache eviction policy in 0.3.
+Existing pacing, pause heuristics, benchmark phases, telemetry and snapshot collision fix retained. `.swp` package copied verbatim as `<prefix>-shader.swp`, including all executable bytecode and encoded assets, prior to measurements. No compiler inside benchmark phases. Report schema version 0.4 adds `gpu_pass_ms` array (indices A,B,C,D,Image). Raw `frames.csv` adds event `gpu_pass_0`..`gpu_pass_4`; existing `gpu` events remain aggregate. `gpu_draw_ms` for native shaders remains draw-only; for graph it brackets whole graph including mip generation and intervening GPU commands, excludes Present. Individual pass measurements bracket draws only, exclude mip generation. Do not compare aggregate to sum as if identical. Shared disjoint query and bounded 16-slot ring; no synchronous timing readback or forced flush. Null/empty metrics remain so. Only allocate per-pass timestamp queries for declared graph passes when instrumented. Hot reload of a graph starts a new query ring; pending live stats samples can be lost at that transition; benchmark source is frozen. Ordinary runtime no telemetry. Use `tools/check_graph_report.py PREFIX` for raw-to-summary counts. Board watts remain aggregate GPU power; no claim of power savings.
 
-```bat
-python tools\compile_shader.py shaders\aurora.glsl --translate-only -o generated.hlsl
-python tools\compile_shader.py shaders\aurora.glsl --wrap-only -o wrapped.frag
-python tools\compile_shader.py --help
-```
+## Binary SWP1 format
 
-`--translate-only` is diagnostic HLSL with a complete PS entry point, not a ShaderWall HLSL snippet. `--wrap-only` needs no shader tools. The Linux compiler can perform these two steps; FXC and the wallpaper host are Windows-specific.
+Little-endian u32 values, no implicit padding. Magic `SWP1`, asset count, pass count. Asset records: kind 2=2D or 3=cube, flags bit0=row flip, bit1=sRGB, one or six length-prefixed encoded image blobs. Pass records: ID 0..4, scale in thousandths (100..1000), four channel records (kind 0=none/1=buffer/2=2D/3=cube, index, filter 0/1/2, wrap 0/1), length-prefixed DXBC blob. Sorted by pass ID, mandatory Image at scale 1000, no trailing bytes. Package v1 has no source text or JSON metadata embedded; keep your original JSON and asset map separately for editing. Compiler cache keyed by wrapped source, compiler binaries and pipeline implementation as before.
 
-## Uniform ABI
+## Validation on Windows — Codex handoff
 
-| GLSL name | Behaviour |
-|---|---|
-| iResolution | Internal resolution (width,height,1), not output resolution |
-| iTime | Active animation time; frozen while paused |
-| iTimeDelta | Active frame interval, zero at initial frame |
-| iFrame | Integer frame count, starts at zero |
-| iFrameRate | Reciprocal of current iTimeDelta, or zero at first frame |
-| iDate | Local year, zero-based month, day, seconds since midnight including fractions |
-| iMouse | Zero vector, no click or cursor input yet |
-| iChannelTime / iChannelResolution | Zero arrays |
-| iSampleRate | Zero, no audio |
+Do not capture the desktop, launch topmost forms, change focus, lock the session, toggle display power, change Windows settings, or run long benchmarks on the user's occupied desktop. Off-screen WARP tests are authorized by this scope; any interactive checks should be coordinated with the user first. Keep validated 0.3 binary/source and record hashes. Fix concrete defects and return changes + raw evidence. No unrelated features.
 
-b0 has 32 bytes: width/height/aspect/time at offsets 0/4/8/12, delta at 16, **uint32 frame bits** at 20, padding at 24/28. The GLSL wrapper uses two vec4s and bitcasts the frame bits back to uint before converting to int. b1 has optional float4 date at offset 0 (allocated/updated only when shader reflection reports b1). The original HLSL header and vertex shader are unchanged. `shaders/abi-test.glsl` tests all uniforms and coordinate orientation; `gradient.hlsl` and `gradient.glsl` provide equivalent source for GPU cost comparison.
+1. `build.cmd` at /W4 (zero warnings target). `validate_glsl.cmd` to rerun actual 0.3 translation and off-screen ABI test; `validate_graph.cmd` for new package compiler and off-screen graph test. The latter builds a fixture with A self-history, B reading A current and C previous, C frame marker, D sampling A's generated float mip and sRGB image, Image testing 2D repeat/vflip/mipmap and all six cube faces. Four frames, 128 pixels/512 channels, tolerance +/-1 UNORM. It verifies alpha >1 preserved in intermediates, buffer scales, channel dimensions/times and reset initialization. If compiler/driver rejects RGBA32F autogen, report exact capability and error; do not silently change precision. Test repeated creation/reset and malformed package handling. Actual face gradient orientation, all sampler/texture formats and arbitrary Shadertoy shaders are not covered by this fixture.
+2. Run portable tests (`tools/test_compiler.py`, `tools/test_package.py`, package_test.cpp, pacing_test.cpp, metrics_test.cpp, report_test.cpp, report_graph_test.cpp). `check_report.py` and `tools/check_graph_report.py` verify serialization. All new binaries should live in validation or a temporary directory; no installation needed.
+3. Verify packer no-cache and cache reuse, missing local asset rejection, Unicode and spaces, failed pack preserves old .swp. Inspect generated HLSL/reflection if ABI fails, especially t/s register bindings and b2 layout. Try .swp with compiler and Python absent from PATH. For malformed .swp and failed hot reload verify last valid graph remains and no orphan process; successful atomic replacement resets history.
+4. With permission and user-observed wallpaper only, run short bounded ordinary HLSL and single-pass GLSL smoke tests against 0.3 at matched settings; confirm no graph resources or pass timestamp events on plain input. Run bounded graph smoke and `--benchmark --repeat 1 --phase-seconds 12 --warmup 3 --output graph-smoke --no-telemetry`, only when desktop available. Confirm 5 per-pass events per accepted graph sample, aggregate >= individual and sum within timer quantization, solid phase no per-pass events, raw/summary agreement, snapshot byte-identical. Resident phase should stop drawing entirely; no catch-up bursts. Verify cancellation, no orphan. Do not run full sweeps or claim power delta with active desktop. For actual visual correctness rely on user observations.
+5. Return report, exact modified source (if any), test output and generated artifacts. Record any unsupported shader or format accurately.
 
-## Benchmarks and suspension diagnostics
+## Validation performed in this environment
 
-Use the 0.2 workflow (see historical README). Source GLSL/JSON is translated once before benchmarking. The frozen bytecode is used for all active/resident phases and all sweep configurations; editing the original source during benchmarking cannot change the workload. Report version is 0.3. In addition to CSV/JSON, the exact input is saved as `*-shader.<extension>`; GLSL/JSON also writes `*-compiled.dxbc`. All outputs go to CWD by default. Precompiled inputs save the exact binary under `*-shader.dxbc`. The solid baseline continues to use built-in HLSL.
+- Python compiler orchestration 18/18; package importer 15/15; synthetic bytecode only (not executable shader code).
+- Native portable package parser/graph plan, every truncation offset, malformed header/count/kind and current/previous read-index assertions passed with Clang AddressSanitizer/UBSan.
+- Pacing 5/5, metrics/phase 18/18, CSV/JSON old schema fields, new aggregate/per-pass counts passed.
+- Windows-specific compile, compiler/FXC execution, D3D11/WIC/graph readback, timestamp and power behavior pending. No actual hardware or real compiler tests run in this environment.
 
-```bat
-ShaderWall.exe --shader shaders\gradient.hlsl --benchmark --repeat 1 --phase-seconds 12 --warmup 3 --no-telemetry --output hlsl-smoke
-ShaderWall.exe --shader shaders\gradient.glsl --benchmark --repeat 1 --phase-seconds 12 --warmup 3 --no-telemetry --output glsl-smoke
-```
-
-Short smoke tests are for counts/timing, not power conclusions. Compare GPU draw statistics on the same monitor, resolution, rate and temperature; run longer quiet bracketing for power. Pause transitions now log all active reasons (`display-off`, `session-lock`, `foreground-covered`) independently of the existing rendering/paused transitions. The 0.2 live stats initialization transient is still present.
-
-## Tests and handoff for Codex
-
-Local evidence (Linux): 18 Python tests (mock tool outputs, not actual shader compilation), 5 portable pacing assertions, 18 metrics/phase assertions, synthetic report JSON/CSV consistency, `--wrap-only` on ABI fixture and byte-identical wrapper output for Aurora GLSL/JSON. glslang/SPIRV-Cross/FXC were not installed and package downloads were unavailable; actual compiler pipeline, Windows build, WARP and GPU rendering are **not validated here**. No fake compiler artifacts included.
-
-1. Preserve exact validated 0.2 source/executable. Record 0.3 SHA256, tool versions/paths and `/W4` build output. Build 0.3 with `build.cmd`; run HLSL preview and bounded wallpaper regression before using GLSL tools.
-2. Install or locate Python/glslang/SPIRV-Cross/FXC with user's approval as appropriate. Run `validate_glsl.cmd` from x64 Native Tools prompt. It executes portable tests, compiles the ABI fixture with real tools bypassing cache, builds a WARP off-screen D3D11 test, and compares 32 pixels / 128 channels to expected CPU values within ±1 UNORM code. This is readback of an application-owned 8×4 render target, **not desktop capture**. It exercises orientation, iFrame bitcast, b0/b1 offsets, and fixed-zero unsupported input uniforms. Verify aurora GLSL and JSON return identical DXBC, second is a cache hit, and gradient compiles. Inspect generated HLSL bindings and input semantics if anything fails.
-3. Test GLSL, JSON, precompiled DXBC and HLSL with `--preview --seconds 15` and bounded desktop mode. Test `.glsl` and `.json` hot reload with valid/invalid edits, and `.dxbc` reload including invalid blob; previous valid shader retained. Verify no compiler process remains after successful load or failed load/cancellation. Run `.dxbc` with Python/compiler paths unavailable (e.g. clear explicit env vars and use a test PATH; retain system paths); confirm no child process. Check compiler failure on missing tool and unsupported inputs. Test a path containing spaces and Unicode.
-4. Run both smoke commands above; compare source snapshots, DXBC snapshots, present counts and query counts. Ensure no compiler launches inside measured benchmark phases. Check ordinary no-stats mode does not load NVML/CUDA. Longer repeated power benchmarks and sweep only on quiet desktop; preserve raw reports and do not infer a power win from noise.
-5. Use bounded run to test pause transitions and report actual causes where controllable. User must verify icons/taskbar/Win+D and visual output; do not capture desktop. Record lock/display-off separately if user authorizes testing. No claims about visual appearance from off-screen fixture or window geometry.
-6. Fix concrete defects found, preserve architecture, return modified source, build logs, ABI output and raw reports. Do not add multipass, textures, or unrelated features in this validation pass.
-
-## Files
-
-`main.cpp` is the 0.2 host with narrowly scoped source loading, optional date buffer, benchmark snapshots and pause logging changes. `shader_source.h` is the Windows adapter. `tools/compile_shader.py` is the independent offline compiler/cache. `tools/test_compiler.py` exercises parser/wrapper/cache orchestration with synthetic stages. `shader_abi_test.cpp` and `validate_glsl.cmd` are the real Windows validation path. `README-0.2.md` retains the historical benchmark documentation.
+Next: after validation, test real imported wallpapers and consider additional resource types. Screensaver and Linux backend remain separate milestones. No GUI, online library or network service added.

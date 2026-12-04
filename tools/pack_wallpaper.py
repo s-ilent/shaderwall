@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP1.
+No downloads. All source and textures are supplied locally.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import sys
+import tempfile
+import compile_shader as c
+
+NAMES = ['Buffer A', 'Buffer B', 'Buffer C', 'Buffer D', 'Image']
+FILTERS = {'nearest': 0, 'linear': 1, 'mipmap': 2}
+WRAPS = {'clamp': 0, 'repeat': 1}
+MAX_PACKAGE = 256 * 1024 * 1024
+
+def flag(v):
+    if v is True or v == 'true': return 1
+    if v is False or v == 'false' or v is None: return 0
+    raise ValueError('Invalid Boolean sampler flag')
+
+def parse(obj, asset_map, root, scales):
+    if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
+    if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
+    if not isinstance(obj, dict) or not isinstance(obj.get('renderpass'), list): raise ValueError('Expected Shadertoy renderpass array')
+    by_id, outputs, common = {}, {}, None
+    for p in obj['renderpass']:
+        if not isinstance(p, dict) or not isinstance(p.get('code'), str): raise ValueError('Invalid pass')
+        typ = p.get('type')
+        if typ == 'common':
+            if common is not None or p.get('inputs'): raise ValueError('Invalid Common pass')
+            common = p['code']; continue
+        if typ == 'image': idx = 4
+        elif typ == 'buffer' and p.get('name') in NAMES[:4]: idx = NAMES.index(p['name'])
+        else: raise ValueError('Unsupported pass: ' + str(typ))
+        if idx in by_id: raise ValueError('Duplicate pass')
+        by_id[idx] = p
+        if idx != 4:
+            out = p.get('outputs', [])
+            if len(out) != 1 or 'id' not in out[0]: raise ValueError('Each buffer needs one output ID')
+            key = str(out[0]['id'])
+            if key in outputs: raise ValueError('Duplicate output ID')
+            outputs[key] = idx
+    if 4 not in by_id: raise ValueError('Missing Image pass')
+    if not isinstance(asset_map,dict): raise ValueError("Asset map must be a JSON object")
+    if any(k not in [NAMES[i] for i in by_id] for k in scales): raise ValueError("Scale supplied for a missing pass")
+    assets, asset_ids, passes = [], {}, []
+    for idx,p in sorted(by_id.items()):
+        channels = [(0,0,0,0)] * 4
+        for inp in p.get('inputs', []):
+            ch = inp.get('channel'); typ = inp.get('ctype', inp.get('type')); sampler = inp.get('sampler', {})
+            if type(ch) is not int or not 0 <= ch < 4 or channels[ch][0]: raise ValueError('Invalid or duplicate channel')
+            filt = FILTERS.get(sampler.get('filter','linear')); wrap = WRAPS.get(sampler.get('wrap','clamp'))
+            if filt is None or wrap is None: raise ValueError('Unsupported sampler filter/wrap')
+            flip = flag(sampler.get('vflip',False))
+            srgb = flag(sampler.get('srgb',False))
+            if typ == 'buffer':
+                key = str(inp.get('id'))
+                if key not in outputs: raise ValueError('Unresolved buffer ID: '+key)
+                # Buffer rows are stored in GLSL logical order, not conventional image order.
+                if flip or srgb: raise ValueError('Explicit buffer vflip/sRGB is unsupported')
+                channels[ch] = (1,outputs[key],filt,wrap)
+            elif typ in ('texture','cubemap'):
+                kind = 2 if typ == 'texture' else 3
+                key = inp.get('src',inp.get('filepath'))
+                entry = asset_map.get(key)
+                if entry is None: entry = asset_map.get(str(inp.get('id')))
+                if entry is None: raise ValueError('Missing local asset mapping for '+str(key))
+                files = [entry] if isinstance(entry,str) else entry
+                if not isinstance(files,list) or len(files)!=(1 if kind==2 else 6) or not all(isinstance(x,str) for x in files): raise ValueError('Texture needs one path; cube needs six +X,-X,+Y,-Y,+Z,-Z paths')
+                flags = flip | (srgb << 1)
+                ident = (kind,flags,tuple(files))
+                if ident not in asset_ids:
+                    faces=[]
+                    for f in files:
+                        path=root/f
+                        if not 0<path.stat().st_size<=32*1024*1024: raise ValueError('Asset exceeds 32 MiB face limit')
+                        faces.append(path.read_bytes())
+                    asset_ids[ident]=len(assets);assets.append((kind,flags,faces))
+                channels[ch]=(kind,asset_ids[ident],filt,wrap)
+            else: raise ValueError('Unsupported channel type: '+str(typ))
+        scale=scales.get(NAMES[idx],1.0)
+        if type(scale) not in (int,float) or not .1<=scale<=1 or idx==4 and scale!=1: raise ValueError('Invalid pass scale')
+        passes.append((idx,round(scale*1000),channels,wrap_pass(common or '',p['code'],idx,channels)))
+    return assets,passes
+
+def wrap_pass(common,source,idx,channels):
+    for part in (common,source):
+        stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',part,flags=re.S)
+        stripped=re.sub(r'\\\r?\n','',stripped)
+        if re.search(r'^\s*#\s*(include|version|extension)\b',stripped,re.M): raise ValueError('Unsupported shader directive')
+    header=c.HEADER[:c.HEADER.index('const float iChannelTime')]
+    header+='''layout(std140, set=0, binding=2) uniform SWChannels {
+    vec4 channel_time;
+    vec4 channel_resolution[4];
+} sw_channels;
+#define iChannelTime (float[4](sw_channels.channel_time.x,sw_channels.channel_time.y,sw_channels.channel_time.z,sw_channels.channel_time.w))
+#define iChannelResolution (vec3[4](sw_channels.channel_resolution[0].xyz,sw_channels.channel_resolution[1].xyz,sw_channels.channel_resolution[2].xyz,sw_channels.channel_resolution[3].xyz))
+layout(location=0) out vec4 sw_color;
+'''
+    for ch,(kind,*_) in enumerate(channels):
+        if kind: header+=f'layout(set=0, binding={3+ch}) uniform sampler{"Cube" if kind==3 else "2D"} iChannel{ch};\n'
+    # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
+    # and texelFetch() work without rewriting user source. Image is top-down.
+    coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
+    output='vec4(clamp(c.rgb,0.0,1.0),1.0)' if idx==4 else 'c'
+    return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
+
+def encode(assets,passes):
+    if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
+    b=bytearray(b'SWP1')
+    def ints(*v): b.extend(struct.pack('<'+'I'*len(v),*v))
+    def blob(v): ints(len(v));b.extend(v)
+    ints(len(assets),len(passes))
+    for kind,flags,faces in assets:
+        ints(kind,flags)
+        for f in faces: blob(f)
+    for idx,scale,channels,dxbc in passes:
+        if not c.valid_dxbc(dxbc) or len(dxbc)>8*1024*1024: raise ValueError('Invalid compiled pass')
+        ints(idx,scale)
+        for ch in channels: ints(*ch)
+        blob(dxbc)
+    if len(b)>MAX_PACKAGE: raise ValueError('Package exceeds 256 MiB')
+    return b
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--no-cache',action='store_true');a=p.parse_args()
+    try:
+        if a.output.suffix.lower()!='.swp' or a.output.resolve()==a.input.resolve(): raise ValueError('Output must be a distinct .swp file')
+        scales={}
+        for item in a.scale:
+            k,v=item.split('=',1)
+            if k not in NAMES or k in scales: raise ValueError('Unknown/duplicate pass scale')
+            scales[k]=float(v)
+        assets,passes=parse(json.loads(a.input.read_text(encoding='utf-8-sig')),json.loads(a.assets.read_text(encoding='utf-8-sig')) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales)
+        tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
+        compiled=[]
+        with tempfile.TemporaryDirectory(prefix='shaderwall-pack-') as d:
+            for idx,scale,channels,wrapped in passes:
+                out=Path(d)/f'{idx}.dxbc';c.compile_source(wrapped,out,None if a.no_cache else c.default_cache(),tools);compiled.append((idx,scale,channels,out.read_bytes()))
+        c.atomic_write(a.output,encode(assets,compiled));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,c.subprocess.SubprocessError) as e:
+        print('ShaderWall packer:',e,file=sys.stderr);return 1
+if __name__=='__main__':sys.exit(main())

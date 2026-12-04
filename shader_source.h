@@ -4,16 +4,17 @@
 #include <d3d11shader.h>
 namespace shader_source {
 using Path=std::filesystem::path;
-enum class Kind { Hlsl, Glsl, Json, Dxbc };
+enum class Kind { Hlsl, Glsl, Json, Dxbc, Package };
 inline Kind kind(const Path& path) {
     auto ext=path.extension().wstring();for(auto& c:ext)c=static_cast<wchar_t>(std::towlower(c));
     if(ext==L".hlsl")return Kind::Hlsl;
     if(ext==L".glsl")return Kind::Glsl;
     if(ext==L".json")return Kind::Json;
     if(ext==L".dxbc")return Kind::Dxbc;
-    throw std::runtime_error("Shader extension must be .hlsl, .glsl, .json or .dxbc");
+    if(ext==L".swp")return Kind::Package;
+    throw std::runtime_error("Shader extension must be .hlsl, .glsl, .json, .dxbc or .swp");
 }
-inline const wchar_t* extension(Kind k){switch(k){case Kind::Hlsl:return L".hlsl";case Kind::Glsl:return L".glsl";case Kind::Json:return L".json";case Kind::Dxbc:return L".dxbc";}return L"";}
+inline const wchar_t* extension(Kind k){switch(k){case Kind::Hlsl:return L".hlsl";case Kind::Glsl:return L".glsl";case Kind::Json:return L".json";case Kind::Dxbc:return L".dxbc";case Kind::Package:return L".swp";}return L"";}
 inline std::string read(const Path& p){
     std::ifstream in(p,std::ios::binary);if(!in)throw std::runtime_error("Cannot open shader file");
     std::ostringstream out;out<<in.rdbuf();if(in.bad())throw std::runtime_error("Cannot read shader file");return out.str();
@@ -55,7 +56,12 @@ inline std::string translate(const std::string& source,Kind k,HANDLE stop){
     auto bytes=read(output.path);if(bytes.size()<32||bytes.compare(0,4,"DXBC")!=0)throw std::runtime_error("Compiler did not return DXBC");return bytes;
 }
 struct Loaded {Kind type;std::string source,bytecode;};
-inline Loaded prepare(const Path& path,HANDLE stop){auto k=kind(path);Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl)s.bytecode=translate(s.source,k,stop);return s;}
+inline Loaded prepare(const Path& path,HANDLE stop){auto k=kind(path);
+    // A missing or unreadable path must report the same "Cannot open shader file" as every other
+    // kind, so leave the size test to a successful stat and let read() raise the error.
+    std::error_code sizeError;auto size=std::filesystem::file_size(path,sizeError);
+    if(k==Kind::Package&&!sizeError&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");
+    Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop);return s;}
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 inline bool uses_date(const std::string& bytes){

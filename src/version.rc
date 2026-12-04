@@ -39,3 +39,5 @@ BEGIN
   VALUE "Translation", 0x0409, 1200
  END
 END
+
+SW_ICON_ID ICON "src\\shaderwall.ico"

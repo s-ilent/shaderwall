@@ -64,3 +64,10 @@ remain until you remove them separately. Never delete personal shader files mere
 - Use a simple HLSL shader at 10–20 FPS and 0.25–0.5 scale before complex feedback shaders.
 - Preserve console output, version, GPU, Windows build and the smallest reproducing shader for bug reports.
 - Do not use a benchmark with an active desktop as evidence of incremental power consumption.
+
+### Settings application (0.10 RC1)
+
+The full runtime distribution also includes `ShaderWallSettings.exe` and its
+Dear ImGui license notice. Open the settings application or use Settings... in
+the tray. Save a profile explicitly before launching the wallpaper engine.
+See [SETTINGS-EDITOR.md](SETTINGS-EDITOR.md) for live tuning limitations.

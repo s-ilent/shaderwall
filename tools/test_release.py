@@ -38,12 +38,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(r.safe_name('shaders/aurora.hlsl'))
     def test_pack(self):
         for name,sub in r.EXES.items():(self.d/name).write_bytes(fake_pe(sub))
+        for name in r.NOTICES:(self.d/name).write_text("Synthetic notice for packaging test only")
         a=self.d/'a.zip';b=self.d/'b.zip';r.create(ROOT,self.d,a);r.create(ROOT,self.d,b)
         self.assertEqual(a.read_bytes(),b.read_bytes());m=r.verify(a);self.assertEqual(m['status'],'candidate-unverified');self.assertNotIn('tools/compile_shader.py',m['files'])
         with self.assertRaises(ValueError):r.create(ROOT,self.d,a)
         r.create(ROOT,self.d,self.d/'tools.zip',True);self.assertIn('tools/compile_shader.py',r.verify(self.d/'tools.zip')['files'])
     def test_tamper(self):
         for name,sub in r.EXES.items():(self.d/name).write_bytes(fake_pe(sub))
+        for name in r.NOTICES:(self.d/name).write_text("Synthetic notice for packaging test only")
         a=self.d/'a.zip';r.create(ROOT,self.d,a)
         with zipfile.ZipFile(a,'a') as z:z.writestr('unexpected.txt','bad')
         with self.assertRaises(ValueError):r.verify(a)

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import release_pack as rp
+import imgui_dependency as imgui
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -24,6 +25,9 @@ def main():
     out=a.out.resolve()
     if out.exists():p.error('Output must be a new directory')
     if out==ROOT or ROOT in out.parents:p.error('Output must be outside the source tree')
+    dependency=ROOT/'third_party'/'imgui'
+    try:imgui.verify(dependency)
+    except (OSError,ValueError) as e:p.error('Settings editor dependency required: python tools/imgui_dependency.py fetch ('+str(e)+')')
     out.mkdir(parents=True);rows=[];build=out/'source';manifest={}
     # Allowlisted source files; no old .exe/.obj/report/config artifacts or caches.
     for src in sorted(ROOT.rglob('*')):
@@ -31,6 +35,8 @@ def main():
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
         if len(rel.parts)==1 and src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.fixture','.h','.cpp','.rc','.md'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+    for name in (*imgui.FILES,'manifest.json'):
+        src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
@@ -47,7 +53,7 @@ def main():
     py=sys.executable
     try:
         cmd('build','build.cmd')
-        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance'):cmd(name,'validate_'+name+'.cmd')
+        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor'):cmd(name,'validate_'+name+'.cmd')
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
             binary=build/'validation'/(name+'_test.exe')
@@ -73,6 +79,7 @@ def main():
         rp.verify(archive);stage=out/'extracted';stage.mkdir()
         with zipfile.ZipFile(archive) as z:z.extractall(stage)
         step('staged-version',[stage/'ShaderWall.exe','--version'],cwd=out)
+        step('staged-editor-self-test',[stage/'ShaderWallSettings.exe','--self-test'],cwd=out)
         step('staged-list',[stage/'ShaderWall.exe','--no-config','--list'],cwd=out)
         step('staged-multi-list',[stage/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
         step('staged-default-shader',[stage/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)

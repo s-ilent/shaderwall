@@ -15,4 +15,11 @@ if errorlevel 1 exit /b 1
 rc /nologo /d SW_SAVER /fo ShaderWallSaver-version.res src\version.rc || exit /b 1
 rc /nologo /fo ShaderWallSaver-dialog.res src\saver.rc || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 src\saver.cpp ShaderWallSaver-version.res ShaderWallSaver-dialog.res /Fe:ShaderWall.scr /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dxguid.lib user32.lib gdi32.lib windowscodecs.lib ole32.lib shell32.lib uuid.lib comdlg32.lib advapi32.lib
-exit /b %errorlevel%
+if errorlevel 1 exit /b 1
+if exist third_party\imgui\manifest.json (
+  call build_settings.cmd
+  if errorlevel 1 exit /b 1
+) else (
+  echo Core built. To build the settings editor: python tools\imgui_dependency.py fetch, then build_settings.cmd.
+)
+exit /b 0

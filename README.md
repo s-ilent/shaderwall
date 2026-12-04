@@ -1,8 +1,8 @@
-# ShaderWall 0.9.0 RC2 — automatic workload pause and adaptive GPU budget
+# ShaderWall 0.10.0 RC1 — native settings editor
 
-**New:** default vendor-neutral WDDM GPU-workload suspension across all monitors; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
+**New:** separate Dear ImGui settings editor with monitor profiles and live tuning. The 0.9 RC2 vendor-neutral WDDM GPU-workload suspension remains the default; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
 
-Rebased onto uploaded Git commit `1174ded1aa1409576e9e551c3e90af8922e31aea`. Build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`. See [screensaver](docs/SCREENSAVER.md), [static scheduling](docs/STATIC-SHADERS.md), [release gates](docs/RELEASE-GATES.md), [quick start](docs/QUICKSTART.md) and [compatibility](docs/COMPATIBILITY.md). This is a source candidate; Windows validation pending.
+Rebased onto uploaded Git commit `1174ded1aa1409576e9e551c3e90af8922e31aea`. Build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`, plus `ShaderWallSettings.exe` when the pinned ImGui dependency has been fetched. See [screensaver](docs/SCREENSAVER.md), [static scheduling](docs/STATIC-SHADERS.md), [release gates](docs/RELEASE-GATES.md), [quick start](docs/QUICKSTART.md) and [compatibility](docs/COMPATIBILITY.md). This is a source candidate; Windows validation pending.
 
 ## Existing multi-monitor operation
 
@@ -10,7 +10,7 @@ Native C++17 / D3D11 / DirectComposition. Cumulative candidate based on the dist
 
 ## Build and start
 
-Run `build.cmd` in an x64 Visual Studio Native Tools prompt. It builds `ShaderWall.exe`, the small GUI-subsystem `ShaderWallStartup.exe` and `ShaderWall.scr`. Keep these and the `shaders` directory together. Keep compiler tooling for source GLSL imports; DXBC and SWP/SWPH deployment do not need it.
+Run `build.cmd` in an x64 Visual Studio Native Tools prompt. It builds `ShaderWall.exe`, the small GUI-subsystem `ShaderWallStartup.exe` and `ShaderWall.scr`. Fetch the pinned ImGui sources with `python tools\imgui_dependency.py fetch` before `build.cmd` to also build `ShaderWallSettings.exe`. Keep these and the `shaders` directory together. Keep compiler tooling for source GLSL imports; DXBC and SWP/SWPH deployment do not need it.
 
 ```bat
 ShaderWall.exe --all --list
@@ -87,3 +87,13 @@ Windows handoff, in an isolated build directory:
 5. No desktop capture, topmost probes, foreground manipulation, display setting changes, session locks or startup writes without authorization. Correct concrete defects and return source/logs, not unrelated redesigns. Record /W4 output, hashes, per-output rates, and remaining limitations.
 
 Earlier version documentation, including the per-version READMEs, is in `docs/`.
+
+## Native settings editor (0.10 RC1)
+
+`ShaderWallSettings.exe` is a separate Dear ImGui settings application. Fetch the
+pinned build-only dependency explicitly with `python tools\imgui_dependency.py fetch`,
+then `build.cmd`. Open the editor directly or via the multi-monitor tray's
+**Settings...** item. See [Settings editor](docs/SETTINGS-EDITOR.md) for build,
+profile, preview, live tuning and validation details. Shader/scale/HDR/topology
+changes require a normal restart; FPS and compatible performance tuning can
+apply live in an eligible multi-output process. Nothing is written on opening.

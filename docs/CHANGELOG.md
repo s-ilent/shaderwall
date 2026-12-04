@@ -1,3 +1,13 @@
+# 0.10.0 RC1 (candidate)
+
+- Separate native Dear ImGui Win32/D3D11 settings editor, per-monitor overrides,
+  local file picker, bounded standalone preview, workload settings and explicit
+  startup/launch controls. No ImGui in resident renderer.
+- Explicit commit-pinned dependency acquisition and license-aware packaging.
+- Live non-resource profile tuning through a per-session/profile notification;
+  structural changes require normal restart.
+- Added portable editor policy tests and hidden WARP ImGui readback gate.
+
 # 0.9.0 RC2 (candidate)
 
 - Default automatic per-process WDDM GPU-engine workload suspension on a low-priority sampler thread, independent of window geometry.

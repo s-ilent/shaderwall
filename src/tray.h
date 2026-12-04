@@ -21,7 +21,7 @@ public:
         // Only an explicit tray interaction may activate the menu owner.
         HMENU m=CreatePopupMenu();if(!m)return;inMenu=true;AppendMenuW(m,MF_STRING|(allPaused?MF_CHECKED:0),pause_all,L"Pause all wallpapers");
         if(!items.empty()){HMENU sub=CreatePopupMenu();if(sub){for(size_t i=0;i<items.size();++i){auto label=items[i].name;size_t pos=0;while((pos=label.find(L'&',pos))!=std::wstring::npos){label.insert(pos,L"&");pos+=2;}AppendMenuW(sub,MF_STRING|(items[i].paused?MF_CHECKED:0),first_monitor+static_cast<UINT>(i),label.c_str());}if(!AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(sub),L"Pause individual monitor"))DestroyMenu(sub);}}
-        AppendMenuW(m,MF_STRING,reload,L"Reload shaders");AppendMenuW(m,MF_STRING,retry,L"Retry unavailable monitors");AppendMenuW(m,MF_STRING|(canEdit?0:MF_GRAYED),edit,L"Edit profile (restart to apply)");AppendMenuW(m,MF_STRING|(canStartup?0:MF_GRAYED)|(startupEnabled?MF_CHECKED:0),startup,L"Start at sign-in");AppendMenuW(m,MF_SEPARATOR,0,nullptr);AppendMenuW(m,MF_STRING,quit,L"Exit ShaderWall");
+        AppendMenuW(m,MF_STRING,reload,L"Reload shaders");AppendMenuW(m,MF_STRING,retry,L"Retry unavailable monitors");AppendMenuW(m,MF_STRING|(canEdit?0:MF_GRAYED),edit,L"Settings...");AppendMenuW(m,MF_STRING|(canStartup?0:MF_GRAYED)|(startupEnabled?MF_CHECKED:0),startup,L"Start at sign-in");AppendMenuW(m,MF_SEPARATOR,0,nullptr);AppendMenuW(m,MF_STRING,quit,L"Exit ShaderWall");
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(icon.hWnd);UINT result=TrackPopupMenuEx(m,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,pt.x,pt.y,icon.hWnd,nullptr);DestroyMenu(m);PostMessageW(icon.hWnd,WM_NULL,0,0);Shell_NotifyIconW(NIM_SETFOCUS,&icon);inMenu=false;if(result)action=result;
     }
 };

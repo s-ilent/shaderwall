@@ -16,8 +16,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
-EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2}
-DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md'))
+EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
+NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
+DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md'))
 TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -82,6 +83,7 @@ def create(root,build,out,include_tools=False):
     label=version(root); files={}; infos={}
     for name,subsystem in EXES.items():
         b=read_file(build/name);infos[name]=pe_info(b,subsystem);files[name]=b
+    for name in NOTICES: files[name]=read_file(build/name)
     for name in DOCS+(TOOLS if include_tools else ()):
         files[name]=read_file(root/name)
     for path in sorted((root/'shaders').glob('*')):
@@ -111,7 +113,7 @@ def verify(path):
         m=json.loads(z.read('manifest.json'))
         if m['schema']!=1 or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
         if set(names)!=set(m['files'])|{'manifest.json'}:raise ValueError('Unexpected or missing files')
-        required=set(EXES)|set(DOCS)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
+        required=set(EXES)|set(DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
         if not required<=set(names):raise ValueError('Missing required files')
         for n in m['files']:
             if n in required:continue

@@ -1,6 +1,9 @@
 #include <windows.h>
 #include "version.h"
-#if defined(SW_SAVER)
+#if defined(SW_SETTINGS)
+#define SW_DESCRIPTION "ShaderWall settings editor"
+#define SW_FILENAME "ShaderWallSettings.exe"
+#elif defined(SW_SAVER)
 #define SW_DESCRIPTION "ShaderWall screensaver"
 #define SW_FILENAME "ShaderWall.scr"
 #elif defined(SW_LAUNCHER)

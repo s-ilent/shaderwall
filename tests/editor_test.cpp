@@ -1,0 +1,15 @@
+#include "../src/editor_model.h"
+#include <cassert>
+#include <iostream>
+int main(int argc,char** argv){using namespace sweditor;int n=0;auto check=[&](bool b){assert(b);++n;};auto rejects=[&](auto fn){bool bad=false;try{fn();}catch(const std::exception&){bad=true;}check(bad);};
+    Config c;auto id=std::string("\\\\?\\DISPLAY#DELL"),id2=std::string("\\\\?\\DISPLAY#EVE");c.defaults.fps=17;c.defaults.pauseGpu=true;c.defaults.gpuBudget=50;
+    check(add(c,id)==0);check(c.outputs[0].settings.fps==17);check(find(c,"\\\\?\\display#dell")==0);rejects([&]{add(c,id);});rejects([&]{add(c,"primary");});check(c.outputs.size()==1);
+    check(add(c,id2)==1);check(c.outputs[1].name!=c.outputs[0].name);c.outputs[0].settings.hdr=true;c.outputs[0].settings.fps=30;reset_override(c,0);check(!c.outputs[0].settings.hdr&&c.outputs[0].settings.fps==17&&c.outputs[0].settings.monitor==id);
+    auto original=c;auto changed=c;changed.outputs[0].settings.fps=22;changed.defaults.pause=false;changed.defaults.gpuBudget=75;check(live_compatible(original,changed));
+    changed.outputs[0].settings.scale=.25;check(!live_compatible(original,changed));changed=original;changed.outputs[0].settings.hdr=true;check(!live_compatible(original,changed));changed=original;changed.defaults.gpuBudget=0;check(!live_compatible(original,changed));changed=original;changed.defaults.pauseGpu=false;check(!live_compatible(original,changed));changed=original;changed.outputs[0].settings.shader="other.hlsl";check(!live_compatible(original,changed));changed=original;changed.all=false;check(!live_compatible(original,changed));
+    check(swmulti::serialize(swmulti::parse(swmulti::serialize(c)))==swmulti::serialize(c));c.all=false;remove(c,1);rejects([&]{remove(c,0);});check(c.outputs.size()==1);c.all=true;remove(c,0);check(c.outputs.empty());
+    check(supported("test.GLSL"));check(supported("foo.swp"));check(!supported("foo.exe"));check(!supported("foo"));
+    if(argc!=2)throw std::runtime_error("Pass an unused test file path");auto p=fs::u8path(argv[1]);
+    if(fs::exists(p))throw std::runtime_error("Test temp file already exists");check(!snapshot(p));{std::ofstream f(p);f<<swmulti::serialize(c);}auto snap=snapshot(p);check(snap.has_value());assert_unchanged(p,snap);{std::ofstream f(p);f<<"changed";}rejects([&]{assert_unchanged(p,snap);});fs::remove(p);check(!snapshot(p));rejects([&]{assert_unchanged(p,snap);});
+    std::cout<<"PASS editor model: "<<n<<" assertions\n";
+}

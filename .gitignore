@@ -31,3 +31,7 @@ VALIDATION-*.md
 # Resource and screensaver build outputs
 *.res
 *.scr
+
+# Explicitly fetched build-only dependency and generated notice
+third_party/imgui/
+ShaderWallSettings-ImGui-LICENSE.txt

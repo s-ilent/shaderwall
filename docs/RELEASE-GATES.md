@@ -80,3 +80,14 @@ Run `validate_static.cmd` and the existing real compiler/ABI checks. Manually te
 ## Game-aware performance
 
 `validate_performance.cmd` checks portable policy, current-session process enumeration, fullscreen geometry and aggregate-only graph timing on an off-screen hardware target. The release gate runs it after `validate_graph.cmd`. Real gameplay, pause/resume, Alt+Tab, retained frames and effective adaptive cadence are supervised gates; see PERFORMANCE.md.
+
+### 0.10 editor gates
+
+Fetch the pinned Dear ImGui dependency before running the full release gate.
+Automated: portable profile tests and hidden WARP ImGui backend draw/readback,
+including extracted distribution. Supervised: open editor through tray, select
+physical monitors, migrate a v1 profile, save/reload temporary profiles, reject
+external file edits, check live FPS/budget acknowledgement and no graph reset,
+reject structural changes until restart, preview selected SDR/HDR shader, resize
+and move across mixed DPI displays. Autostart registration remains permission-
+gated. Do not use the user's real profile for automated tests.

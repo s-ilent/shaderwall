@@ -9,8 +9,8 @@ inline std::filesystem::path default_path(){
     if(FAILED(hr)||!raw){if(raw)CoTaskMemFree(raw);throw std::runtime_error("Cannot find LocalAppData; use --config or --no-config");}
     std::filesystem::path base;try{base=raw;}catch(...){CoTaskMemFree(raw);throw;}CoTaskMemFree(raw);return base/L"ShaderWall"/L"settings.ini";
 }
-inline void atomic_save(const std::filesystem::path& path,const Settings& s){
-    auto bytes=serialize(s);auto dir=path.parent_path();if(!dir.empty())std::filesystem::create_directories(dir);
+inline void atomic_save_bytes(const std::filesystem::path& path,const std::string& bytes){
+    auto dir=path.parent_path();if(!dir.empty())std::filesystem::create_directories(dir);
     GUID id{};if(FAILED(CoCreateGuid(&id)))throw std::runtime_error("Cannot create settings temporary name");wchar_t name[40]{};if(!StringFromGUID2(id,name,40))throw std::runtime_error("Cannot format settings temporary name");
     auto temp=path;temp+=L".";temp+=name;temp+=L".tmp";
     HANDLE file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot create settings temporary file");
@@ -18,4 +18,5 @@ inline void atomic_save(const std::filesystem::path& path,const Settings& s){
     if(!ok||!closed){DeleteFileW(temp.c_str());throw std::runtime_error("Cannot write/flush settings file; original retained");}
     if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(temp.c_str());throw std::runtime_error("Cannot replace settings file; original retained");}
 }
+inline void atomic_save(const std::filesystem::path& path,const Settings& s){atomic_save_bytes(path,serialize(s));}
 }

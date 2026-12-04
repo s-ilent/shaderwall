@@ -32,10 +32,16 @@
 #include "hdr_output.h"
 #include "settings_win.h"
 #include "recovery_policy.h"
+#include "multi_settings.h"
+#include "tray.h"
+#include <map>
+#include <utility>
+#include <io.h>
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 static HANDLE stopEvent;
 static UINT taskbarCreated=0;
+static swtray::Tray* activeTray=nullptr;
 static bool displayOn=true, locked=false, changed=false;
 static const GUID displayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
 struct HrError:std::runtime_error {HRESULT code;HrError(HRESULT hr,const char* what):std::runtime_error(what),code(hr){}};
@@ -43,7 +49,8 @@ static bool device_lost(HRESULT hr){return hr==DXGI_ERROR_DEVICE_REMOVED||hr==DX
 static void check(HRESULT hr,const char* what){if(FAILED(hr)){char b[100];std::snprintf(b,sizeof b,"%s: HRESULT 0x%08lx",what,(unsigned long)hr);throw HrError(hr,b);}}
 static BOOL WINAPI ctrl(DWORD code){if(code==CTRL_C_EVENT||code==CTRL_BREAK_EVENT||code==CTRL_CLOSE_EVENT){SetEvent(stopEvent);return TRUE;}return FALSE;}
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
-    if(taskbarCreated&&m==taskbarCreated){changed=true;return 0;}
+    if(taskbarCreated&&m==taskbarCreated){changed=true;if(activeTray)activeTray->dirty=true;return 0;}
+    if(m==swtray::callback&&activeTray){activeTray->menu(b);return 0;}
     switch(m){
     case WM_CLOSE: SetEvent(stopEvent);return 0;
     case WM_KEYDOWN: if(a==VK_ESCAPE){SetEvent(stopEvent);return 0;}break;
@@ -129,14 +136,20 @@ static ComPtr<ID3DBlob> compile(const std::string& src,const char* target){
 }
 struct alignas(16) Constants {float w,h,z,t,dt;uint32_t frame;float pad[2];};
 static_assert(sizeof(Constants)==32 && offsetof(Constants,t)==12 && offsetof(Constants,dt)==16 && offsetof(Constants,frame)==20);
+// A multi-output controller creates one hardware device and immediate context per DXGI adapter.
+// Access is serialized on its message-pump thread; feedback and swapchains remain per output.
+struct SharedGpu {
+    ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<ID3D11VertexShader> vs;
+    explicit SharedGpu(IDXGIAdapter1* a){check(D3D11CreateDevice(a,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx),"output adapter device");auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"shared vertex shader");}
+};
 struct Renderer {
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<IDXGISwapChain1> swap;
     ComPtr<IDCompositionDevice> comp;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
     ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11Buffer> cb,dateBuffer;ComPtr<ID3D11RenderTargetView> rt;
-    HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing; std::unique_ptr<swgraph::Graph> graph; bool instrumented=false; bool hdr=false;
+    HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing; std::unique_ptr<swgraph::Graph> graph; bool instrumented=false; bool hdr=false; std::shared_ptr<SharedGpu> shared;
     double vram()const{DXGI_QUERY_VIDEO_MEMORY_INFO i{};return memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&i))?double(i.CurrentUsage)/1048576.:na();}
-    Renderer(HWND hwnd,UINT width,UINT height,UINT outputW,UINT outputH,bool instrument=false,bool hdrMode=false):w(width),h(height),instrumented(instrument),hdr(hdrMode){
-        check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx),"D3D11CreateDevice");
+    Renderer(HWND hwnd,UINT width,UINT height,UINT outputW,UINT outputH,bool instrument=false,bool hdrMode=false,std::shared_ptr<SharedGpu> gpu={}):w(width),h(height),instrumented(instrument),hdr(hdrMode),shared(std::move(gpu)){
+        if(shared){dev=shared->dev;ctx=shared->ctx;}else check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx),"D3D11CreateDevice");
         ComPtr<IDXGIDevice> dx;check(dev.As(&dx),"IDXGIDevice");ComPtr<IDXGIAdapter> adapter;check(dx->GetAdapter(&adapter),"adapter");
         check(adapter->GetDesc(&desc),"adapter description");if(instrument)adapter.As(&memoryAdapter);std::wcout<<L"Adapter: "<<desc.Description<<L'\n';
         ComPtr<IDXGIFactory2> factory;check(adapter->GetParent(IID_PPV_ARGS(&factory)),"DXGI factory");
@@ -146,7 +159,7 @@ struct Renderer {
         ComPtr<IDXGISwapChain2> s2;check(swap.As(&s2),"swapchain2");check(s2->SetMaximumFrameLatency(1),"frame latency");
         check(DCompositionCreateDevice(dx.Get(),IID_PPV_ARGS(&comp)),"DirectComposition");check(comp->CreateTargetForHwnd(hwnd,TRUE,&target),"composition target");check(comp->CreateVisual(&visual),"visual");check(visual->SetContent(swap.Get()),"visual content");
         D2D_MATRIX_3X2_F matrix{};matrix._11=float(outputW)/w;matrix._22=float(outputH)/h;check(visual->SetTransform(matrix),"visual scale");check(visual->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR),"visual interpolation");check(target->SetRoot(visual.Get()),"root visual");check(comp->Commit(),"composition commit");
-        auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"vertex shader");
+        if(shared)vs=shared->vs;else{auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"vertex shader");}
         D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Constants);bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&cb),"constant buffer");
         ComPtr<ID3D11Texture2D> back;check(swap->GetBuffer(0,IID_PPV_ARGS(&back)),"backbuffer");check(dev->CreateRenderTargetView(back.Get(),nullptr,&rt),"RTV");
         if(instrument){timing=std::make_unique<GpuTiming>(dev.Get());if(!timing->valid)std::cerr<<"GPU timestamp queries unavailable\n";}
@@ -173,6 +186,7 @@ struct Renderer {
             swgraph::Frame frameData{data.w,data.h,data.z,data.t,data.dt,data.frame,{0,0}};graph->draw(frameData,vs.Get(),rt.Get(),timing.get(),slot);if(slot)timing->end(ctx.Get(),slot);
         }else{
         ctx->UpdateSubresource(cb.Get(),0,nullptr,&data,0,0);ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);
+        if(shared&&!dateBuffer){ID3D11Buffer* empty=nullptr;ctx->PSSetConstantBuffers(1,1,&empty);}
         if(dateBuffer){SYSTEMTIME t{};GetLocalTime(&t);float date[4]{float(t.wYear),float(t.wMonth-1),float(t.wDay),float(t.wHour*3600+t.wMinute*60+t.wSecond)+float(t.wMilliseconds)*.001f};ctx->UpdateSubresource(dateBuffer.Get(),0,nullptr,date,0,0);ID3D11Buffer* extra=dateBuffer.Get();ctx->PSSetConstantBuffers(1,1,&extra);}
         D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);ID3D11RenderTargetView* view=rt.Get();ctx->OMSetRenderTargets(1,&view,nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto* slot=timing&&phase>=0?timing->start(ctx.Get(),data.frame,phase):nullptr;ctx->Draw(3,0);if(slot)timing->end(ctx.Get(),slot);
@@ -182,11 +196,13 @@ struct Renderer {
         if(submit)*submit=std::chrono::duration<double,std::milli>(before-start).count();if(present)*present=std::chrono::duration<double,std::milli>(Clock::now()-before).count();
     }
 };
+#include "multi_controller.h"
 int wmain(int argc,wchar_t** argv){
     try{
+        if(swmulti_win::requested(argc,argv))return swmulti_win::entry(argc,argv);
         fs::path config;bool noConfig=false,customConfig=false,saveSettings=false,printSettings=false;
         // Scan options that select the config before applying ordinary CLI overrides. Skip value operands.
-        for(int i=1;i<argc;++i){std::wstring a=argv[i];if(a==L"--help"){std::cout<<"ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";return 0;}
+        for(int i=1;i<argc;++i){std::wstring a=argv[i];if(a==L"--help"){std::cout<<"ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";return 0;}
             if(a==L"--config"){if(customConfig||++i>=argc)throw std::runtime_error("Expected one --config FILE");customConfig=true;config=fs::absolute(argv[i]);}
             else if(a==L"--no-config")noConfig=true;else if(a==L"--save-settings")saveSettings=true;else if(a==L"--print-settings")printSettings=true;
             else if(a==L"--shader"||a==L"--fps"||a==L"--scale"||a==L"--monitor"||a==L"--seconds"||a==L"--repeat"||a==L"--phase-seconds"||a==L"--warmup"||a==L"--output"){if(++i>=argc)throw std::runtime_error("Missing argument value");}}
@@ -227,6 +243,7 @@ int wmain(int argc,wchar_t** argv){
             if(explicitShader||!settings.shader.empty()||printSettings)settings.shader=path.u8string();
             if(saveSettings){if(!fs::is_regular_file(path))throw std::runtime_error("Cannot save missing shader file");(void)shader_source::kind(path);swsettings::atomic_save(config,settings);std::wcout<<L"Settings saved: "<<config.wstring()<<L'\n';}else std::cout<<swsettings::serialize(settings);return 0;
         }
+        swmulti_win::SessionLease lease(!preview);
         const bool canRecover=recovery&&!preview&&!benchmark&&!targetName.empty()&&select_monitor(displays,targetName)==index;
         if(recovery&&!preview&&!benchmark&&!canRecover)std::cerr<<"Monitor lacks a unique identity; desktop recovery disabled for this run\n";
         std::unique_ptr<swhdr::MonitorProbe> hdrProbe;

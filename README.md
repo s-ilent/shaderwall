@@ -1,64 +1,81 @@
-# ShaderWall 0.5 candidate — persistent settings and desktop recovery
+# ShaderWall 0.6 candidate — multiple displays, tray, sign-in launcher
 
-Based on the distributed 0.4-HDR source, with the reported Codex 0.4 package-path fix reconstructed in `shader_source.h`. Codex has validated the 0.4 and HDR rendering paths on Windows; this new candidate has not been built or executed on Windows. See `README-0.4-HDR.md`, `README-0.4.md`, `README-0.3.md` and `README-0.2.md` for inherited features. Their historical validation status and commands describe their own versions, not this candidate.
+Native C++17 / D3D11 / DirectComposition. Cumulative candidate based on the distributed 0.5 tree plus Codex's reported one-line settings-test BOM fix. See README-0.5.md and earlier READMEs for previous options, shader/package formats, HDR, and benchmark commands. No new mandatory third-party runtime libraries.
 
-## Build and usage
+## Build and start
 
-Run `build.cmd` from the x64 Native Tools Command Prompt. There are no new third-party runtime dependencies.
+Run `build.cmd` in an x64 Visual Studio Native Tools prompt. It builds `ShaderWall.exe` and the small GUI-subsystem `ShaderWallStartup.exe`. Keep these and the `shaders` directory together. Keep compiler tooling for source GLSL imports; DXBC and SWP/SWPH deployment do not need it.
 
 ```bat
-ShaderWall.exe --list
-ShaderWall.exe --monitor 1 --hdr --fps 20 --scale 0.5 --save-settings
-ShaderWall.exe --print-settings
-ShaderWall.exe
+ShaderWall.exe --all --list
+ShaderWall.exe --all --seconds 15
+ShaderWall.exe --all --save-settings
 ```
 
-Use the index reported by `--list`, not the number in DISPLAY1/DISPLAY2. Verify the actual monitor first; `--hdr-info --monitor N` reports HDR state. Saving settings exits without starting the renderer. HDR must be enabled in Windows when the HDR wallpaper is actually started. `--save-settings` checks that the shader file exists and is a supported input type, not that it compiles or matches HDR mode. It does not require HDR to be currently active.
+The last command saves `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits. Review that file, setting `hdr=true` only on a monitor whose Windows HDR mode is active. Then run `ShaderWall.exe --multi`. With a saved default multi.ini, running the executable without arguments also selects the multi-output controller. Do not use a global `--hdr` override on a mixed SDR/HDR setup. It applies to every selected profile; non-HDR outputs refuse attachment rather than silently falling back.
 
-### Settings file
+### Profile example
 
-Default: `%LOCALAPPDATA%\ShaderWall\settings.ini`. It is read automatically if present and only written by explicit `--save-settings`. No registry, installer, autostart, network, or service changes. `--config FILE` chooses a separate profile; a missing explicit profile is an error except when creating it with `--save-settings`. `--no-config` uses built-in defaults and CLI overrides only. `--print-settings` prints effective settings without starting the renderer or writing a file. Command-line settings take precedence; they are not persisted without `--save-settings`. Benchmark parameters, preview, duration and statistics are transient. To compare precisely with earlier versions, pass `--no-config --no-recovery` as appropriate.
-
-The format is strict versioned UTF-8 key=value, not general TOML/INI. No escaping/quoting or inline comments; lines beginning with `#` and blank lines are allowed. Whitespace in shader paths is literal. Duplicate keys, unknown keys, malformed UTF-8, bad ranges and unknown versions are rejected. The maximum file size is 64 KiB. Saving writes a new unique sibling temporary file, flushes it, then replaces the destination with `MoveFileExW`. Failed replacement must retain the previous file. No automatic rewrite or reset of malformed settings; use `--no-config` to start with defaults.
-
-Example:
+Use the actual persistent device-interface paths printed by `--all --list`, not the illustrative values below. The generated profile includes connected, uniquely identifiable monitors. Replace paths/aliases as desired. Blank shader selects the installed mode-specific aurora example. Relative paths resolve from the profile directory. Values are literal UTF-8 key=value; do not quote paths. Lines beginning with `#` are comments.
 
 ```ini
-version=1
+version=2
+mode=all
+[defaults]
 shader=
-monitor=primary
 fps=20
 scale=0.5
 hdr=false
 pause=true
 recovery=true
+
+[monitor:dell]
+device=\\?\DISPLAY#DELL_EXAMPLE
+hdr=true
+
+[monitor:spectrum]
+device=\\?\DISPLAY#EVE_EXAMPLE
+hdr=false
+fps=10
+scale=0.25
 ```
 
-An empty shader value selects the SDR or HDR built-in relative to the executable. Explicit CLI shader paths resolve relative to the current directory; manually written relative settings paths resolve relative to the settings file. Saving an explicit shader records its absolute path. Saving the built-in default leaves it empty. `--hdr` / `--sdr`, `--pause` / `--no-pause`, and `--recover` / `--no-recovery` are explicit overrides.
+`mode=all` uses defaults for newly detected displays without explicit overrides; `mode=independent` only manages named sections. Duplicate mode is simply the same shader assigned to each selected output (separate simulation state). Span is not implemented. Up to 16 retained profiles, including disconnected displays. Ambiguous identities are refused. The monitor identity can change after port/driver changes. A new device with a different identity is a new output in all mode. Defaults are SDR and do not automatically change Windows HDR settings. Section overrides inherit defaults when reading; the serializer writes effective values for each section. Changing defaults in an already-expanded saved file therefore does not replace explicit per-monitor values.
 
-The monitor value is `primary` (follow current primary) or an OS-provided monitor device interface path, captured by `--monitor N --save-settings`. Numeric indices are not stored. This avoids selecting a different screen after ordinary re-enumeration. The interface path is not a permanent physical serial number: changing GPU ports, drivers or docking configuration may change it. Missing or ambiguous saved monitor at startup is an explicit failure, not an automatic fallback. Use `--list` and select the intended monitor again. A cloned view with ambiguous identity cannot be pinned. Settings support one selected display per process, not a multi-monitor profile manager.
+`--multi` imports existing settings.ini (v1) in memory when no multi.ini exists, preserving its single-monitor selection. Save explicitly with `--multi --save-settings` to write v2 without altering v1. `--all --save-settings` explicitly selects all mode; if no v2 profile exists it starts from defaults instead of importing the old pinned selection. For migration plus all mode, save migrated v2 first and then run `--all --save-settings` (a primary alias is dropped in all mode). A supplied `--multi --config FILE` can also read v1, with relative paths interpreted against that file. `--no-config` is for ephemeral runs. `--monitor N` in multi mode restricts to one uniquely identified output. CLI setting overrides apply to all selected sections for that invocation; save only when requested. Profile edits require restarting ShaderWall; the tray reload command reloads shader content, not settings.
 
-## Recovery behavior
+## Tray
 
-Enabled by default for normal wallpaper and live stats. Disabled for preview and benchmarks (a topology change must invalidate/interrupt a benchmark rather than mix measurement conditions). `--no-recovery` retains the stop-on-change policy. The initial renderer still fails fast on invalid input, unavailable selected monitor or HDR disabled. Initial host discovery can retry if the desktop host is absent.
+Multi mode creates a native notification icon by default (`--no-tray` disables it). The menu offers pause all, per-monitor pause, reload shaders, retry unavailable monitors, edit saved profile, start at sign-in, exit. Pause/resume does not release the last displayed frame. Manual pause state is session-only. The icon is recreated after TaskbarCreated. No foreground activation except explicitly opening the tray menu/editor. No settings window, browser, service or resident launcher. Menu interaction uses the native modal Windows menu and may briefly interrupt scheduling.
 
-Recovery triggers: `TaskbarCreated`, `WM_DISPLAYCHANGE`, missing or changed desktop host/window, incorrect icon-relative z-order, loss of HDR on the selected screen, and recoverable D3D11 device removal/reset/access loss. Host and device checks are limited to 250 ms intervals; HDR checks are at 2 s intervals while awake/unlocked. Use of the registered shell message is documented by Microsoft; Progman/WorkerW embedding itself remains an undocumented, version-dependent technique. Validate the host and its owning process, and verify raised-desktop icon ordering before/after showing our window. Never fall back to an overlay or bring it to the foreground.
+## Sign-in launch (explicit opt-in)
 
-On recovery, hide the old window if still owned, release renderer/telemetry, destroy our window if still owned, and wait on messages/stop event. Do not recreate while locked or asleep. Re-enumerate displays, resolve the saved selector, verify HDR if requested, discover the desktop host, recreate geometry/device/swapchain, reload the last successfully loaded shader/package, and show only if the attachment is still safe. Animation time and feedback state reset; these are GPU resources, not persistent session state. A valid hot reload replaces the retained source/bytecode; failed reload leaves the prior shader active. No fallback to SDR or a different pinned monitor. No catch-up frames. Live stats start a new window of measurements. Benchmark reports stay partial on interruption.
+First save and inspect the default multi.ini. Then:
 
-Retries: eight attempts with waits of 1, 2, 4, 8, 8, 8, 8, 8 seconds (47 seconds total waits, excluding attachment work and time paused for lock/display-off). Retry budget resets after 30 seconds of healthy attachment. Exhaustion exits nonzero; cancellation remains supported. Device-hung or other non-recoverable device reasons detected in the running renderer stop rather than repeatedly restart that GPU workload. No attempt to restart Explorer, change modes, force focus, or toggle HDR. Actual Windows recovery has yet to be tested; no claim that all shell variants are supported.
+```bat
+ShaderWall.exe --install-autostart
+ShaderWall.exe --autostart-status
+ShaderWall.exe --remove-autostart
+```
+
+These manage only the `ShaderWall` value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run. No admin rights needed. Registration requires the launcher and a valid default v2 profile. Tray toggle performs the same explicit operation. The status reports registration, not Windows Startup Apps policy/approval. Moving the installation requires re-registering; remove entry before uninstalling. The launcher starts `ShaderWall.exe --multi --tray --quiet` without a console, using its own directory as CWD, and exits. Quiet mode writes `%LOCALAPPDATA%\ShaderWall\session.log` (replaced on each new quiet session). A per-session named mutex prevents multiple desktop owners; preview is exempt. No entry is installed during compilation or automated tests. To disable an existing entry explicitly, use remove-autostart.
+
+## Implementation and limits
+
+- One device, immediate context and vertex shader per DXGI adapter (matched to attached output), all on a single render thread. Separate composition target, swapchain, pixel shaders, constants, feedback and texture assets per monitor. Pixel shader/asset deduplication and shared rendered-image duplication are deferred.
+- Independent deadlines, readiness events, manual pause, foreground-coverage checks and bounded recovery per output. Wait on only due swapchains and message/timer/stop events. No catch-up loop. A slow shader, blocking Present or synchronous reload can still delay another output on the shared thread. The existing coverage heuristic checks the foreground window only, not all covering windows.
+- An unavailable pinned output remains in the controller; reconnect can reset retry budget. Other attached outputs continue. Device loss can affect all outputs on that adapter; Explorer restart can affect all host windows. Last-good source/package kept for recovery, feedback and animation reset on recreation. Tray retry explicitly resets failed outputs. No fullscreen fallback or automatic HDR downgrade.
+- Separate legacy path for single-output benchmark, stats and preview. `--multi --benchmark` is rejected. For benchmarks select one monitor with legacy arguments, preferably `--no-config` to make the workload explicit; exit the multi controller first. Combined and per-monitor multi-output GPU/power reports are deferred. Multi controller reports aggregate and individual Present calls/s every five seconds in nonquiet mode.
+- HDR output remains explicit FP16 scRGB. Physical output, incremental power, actual Explorer recovery and icon interaction remain unverified by existing reports.
 
 ## Validation
 
-Portable tests: `settings_test.cpp` 53 assertions, Clang C++17 `-Wall -Wextra -Werror`, ASan/UBSan. Python unittest discovery: 63 discovered, 57 pass and 6 Windows-only settings tests skipped (discovery includes inherited compiler cases imported by HDR/package tests). Existing pacing, metrics, package parsing/scheduling, HDR mode and report fixtures pass. Compiler tests use mock tool outputs; Windows rendering validation remains outstanding.
+Portable tests executed here (Clang C++17, -Wall -Wextra -Werror): 42 new profile/startup assertions (also ASan/UBSan), 53 settings/recovery, 5 pacing, 18 metrics, native package and HDR parser/truncation tests using synthetic DXBC fixtures. Python discovery: 57 pass, 6 Windows-only skipped (includes inherited duplicate fixture discovery). No Windows SDK/runtime available; no actual tray, sign-in or multi-monitor rendering validation claimed.
 
-### Codex handoff
+Windows handoff, in an isolated build directory:
 
-1. Preserve the validated 0.4-HDR tree/binary. Compare `shader_source.h` against Codex's actual fix: this candidate reconstructs the reported behavior, not a byte-identical claim. Keep the changes minimal.
-2. Build at `/W4`, run `validate_settings.cmd`. It builds and tests portable settings policy, isolated CLI profile creation/overrides/Unicode/relative paths/blocked atomic replacement, and private hidden-window notifications/order/wait/cancel checks. These tests never restart the shell or create a visible wallpaper. Verify settings files are not modified by ordinary overrides or rejected saves, and the default LocalAppData path is correct. Ensure no changes to the user's actual saved settings (use temporary profiles or `--no-config`).
-3. Run `validate_glsl.cmd`, `validate_graph.cmd`, `validate_hdr.cmd` (HDR tests only when appropriate). Verify missing/directory/oversize package diagnostics. Use application-owned render targets, not desktop capture. Preserve the previous GPU/benchmark behavior.
-4. Verify monitor selection via `--list`, `--print-settings --monitor N` and an isolated config. Dell and EVE must resolve correctly, not by ordinal. Missing pinned ID must refuse to start. Check default primary mode separately.
-5. Only with explicit user permission and supervision: run a bounded wallpaper, have the user perform Explorer restart or display configuration changes, verify correct reattachment, icon-relative ordering, no focus theft, no duplicate windows or orphan process; test HDR loss/restoration and monitor unplug/replug if appropriate. Test a corrupt shader edit followed by recovery: prior valid shader retained; multipass feedback resets. Verify retries and clean Ctrl+C during backoff. Do not simulate by forcibly restarting Explorer or locking/toggling the display on the user's active desktop. The hidden-window tests establish notification plumbing only, not end-to-end shell recovery.
-6. Compare normal single-pass and HDR pacing/timing with `--no-config` against the 0.4-HDR baseline. Record any overhead of host/device polling and retained shader/package memory. Benchmark interruption must not silently resume or merge conditions. No power claims from noisy readings. Physical HDR remains unverified.
-
-References: Microsoft [EnumDisplayDevicesW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaydevicesw), [The Taskbar](https://learn.microsoft.com/en-us/windows/win32/shell/taskbar).
+1. Preserve 0.5 source and executable. Confirm only the reported BOM fix is needed for its test; this candidate uses `u8"\uFEFF"` in both tests. Build at /W4 and run `validate_settings.cmd`, `validate_glsl.cmd`, `validate_graph.cmd`, `validate_hdr.cmd`, `validate_multi.cmd`. The last uses private hidden HWNDs and no presents to check shared device/context/VS, separate SDR/FP16 swapchains, readiness event selection and cancellation, plus read-only enumeration and autostart status. It does not validate simultaneous visible output.
+2. Use temporary v1/v2 profiles with spaces/Unicode and verify print/save/migration, CLI precedence, atomic saves and pinned monitor ambiguity, including all/independent modes. Do not write default profile or HKCU Run value. Verify default profile remains untouched.
+3. With explicit user approval, start a bounded two-monitor run using a temporary v2 profile, Dell HDR at 20 FPS/0.5 scale, Spectrum SDR at 10 FPS/0.25 scale. Confirm two separately positioned wallpaper HWNDs below icons, one shared GPU adapter, two distinct swapchains; verify each present rate and no bursts. Check user-observed visuals/clicks/Win+D, per-monitor pause, reload, exit, icon lifecycle, duplicate process rejection and cancellation. Test independent feedback graphs on both outputs and graph/single-pass interleaving; verify no state leakage. Compare ordinary CPU/working set and board power only under suitable controlled conditions.
+4. With separate explicit permission, test actual Explorer restart, display disconnect/reconnect and HDR loss/restore. Test tray restoration, no fallback to wrong monitor, no focus theft and no orphan windows. Do not assume hidden-window tests prove this. Autostart registration/removal or sign-in testing requires explicit approval, preserve previous registry value and startup state; no actual sign-out without permission.
+5. No desktop capture, topmost probes, foreground manipulation, display setting changes, session locks or startup writes without authorization. Correct concrete defects and return source/logs, not unrelated redesigns. Record /W4 output, hashes, per-output rates, and remaining limitations.

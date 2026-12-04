@@ -1,23 +1,70 @@
-# Wallpaper library (0.14 RC1)
+# Wallpaper library
 
-Open ShaderWallSettings.exe, open Library, and select a target profile directly. The library is shared by profiles at `%LOCALAPPDATA%\ShaderWall\library`. Opening the editor does not create this directory. Importing creates it and writes a new uniquely named entry; imported items do not modify original source files. A library item contains a title, explicit SDR/HDR mode, a runtime payload, and an optional 320 x 180 RGBA8 thumbnail. The responsive thumbnail grid is refreshed on demand and after a successful import. Title and SDR/HDR filters preserve original entry identities; a selected entry remains selected even if filtered out. Cards show cached images, never execute shaders. Select an entry, Preview selected, and Save preview thumbnail once a frame has completed (or the 15-second preview has ended). HDR thumbnails use the existing SDR tone mapper. Only visible cards and the selected thumbnail are requested. The editor-only LRU cache holds at most 48 slots (including negative entries), with at most four new load attempts per UI frame. Worst-case raw texture payload is 10.55 MiB (excludes driver overhead). Texture references used in the current ImGui frame cannot be evicted; saved thumbnail invalidation happens before the next frame. Missing/corrupt files show placeholders, and Refresh library retries them. The cache is cleared when leaving Library or minimizing the editor. There is no resident renderer change. The selected image can be displayed up to 560 logical pixels wide, while actual preview rendering and saved thumbnails remain 320 x 180.
+The editor keeps a local wallpaper collection at `%LOCALAPPDATA%\ShaderWall\library`. Profiles share it. Opening the editor does not create the directory; the first import does. An entry holds a title, an explicit SDR or HDR mode, one runtime payload and an optional 320 x 180 RGBA8 thumbnail.
 
-Use on selected profile stages the item's absolute path in the current profile, without changing any files until Save profile. Output mode must match the target; switching HDR remains structural. There is no automatic deletion or overwriting of imported entries; manage copies manually with the editor closed and ensure profiles do not refer to deleted items. Imported entries are treated as immutable; external edits are not watched for thumbnail invalidation. Library IDs are unrelated to titles, so duplicate titles never overwrite an item. Interrupted staging directories are ignored by enumeration; after a crash they may be removed manually when no import is running.
+## Seeding
 
-## Offline importing
+When the library is empty and the editor starts, it imports the eight bundled HLSL wallpapers from `shaders`:
 
-Select a local source, enter a title, choose whether the authored output is SDR or linear scRGB, and press Import to library. HLSL is copied and checked by the native HLSL compiler; DXBC is copied and checked for the existing single-pass resource ABI. SWP is copied and structurally checked with mode validation. No rendering is performed during import. Final device resource creation and texture decoding still occur during preview/application. GLSL becomes DXBC and Shadertoy JSON becomes SWP using existing tools in a cancellable child-process job with a 180-second limit. Python and all external compilers must already be available; the import-tools distribution includes scripts, not compiler binaries. Runtime-only builds can still import HLSL/DXBC/SWP. Shader inputs are capped at 8 MiB (SWP 256 MiB). Importing does not convert SDR content to HDR. HDR DXBC has no intrinsic mode tag; the selected mode is an author declaration.
+| Title | File |
+|---|---|
+| Aurora | `aurora.hlsl` |
+| Gradient | `gradient.hlsl` |
+| Static Gradient | `static-gradient.hlsl` |
+| Caustics: Folds | `caustic-folds.hlsl` |
+| Caustics: Jacobian | `caustic-jacobian.hlsl` |
+| Caustics: Voronoi | `caustic-voronoi.hlsl` |
+| Caustics: Basin | `caustic-basin.hlsl` |
+| Aurora HDR | `hdr-aurora.hlsl` |
 
-For JSON with textures or cubemaps, supply an existing asset-map JSON using Choose map. It maps Shadertoy asset src/ID to local paths relative to the map (six paths in +X,-X,+Y,-Y,+Z,-Z order for cubemaps). Example:
+Missing thumbnails are rendered one at a time while the dialog is open, so a fresh install shows images instead of an empty grid. Import failures are reported with the first error.
+
+## Gallery
+
+The grid uses one to six columns depending on available width, clips rows and supports keyboard selection. Title and SDR/HDR filters preserve entry identity, and a selected entry stays selected when filtered out. Cards show cached thumbnails only; browsing executes no shaders. Missing or corrupt thumbnails show placeholders and can be retried with Refresh library.
+
+The editor-only cache holds at most 48 slots, including negative entries, and loads at most four new thumbnails per frame. Texture references used in the current frame cannot be evicted, and invalidation is deferred. The cache is cleared when leaving Library or minimising the editor.
+
+## Importing
+
+| Input | Handling |
+|---|---|
+| `.hlsl` | Copied, wrapped and compiled by the native HLSL compiler at import. |
+| `.dxbc` | Copied and checked for the ShaderWall ABI header. |
+| `.swp` | Copied and structurally checked, including SDR/HDR mode. |
+| `.glsl` | Translated to DXBC in a cancellable child process with a 180-second limit. |
+| Shadertoy `.json` | Packed to SWP in the same kind of child job; textures and cubemaps need a local asset map. |
+
+No rendering occurs during import. Shader inputs are capped at 8 MiB, SWP at 256 MiB. Python and the external compilers must already be available on `PATH`; the import-tools package ships scripts, not compiler binaries. Runtime-only builds can still import HLSL, DXBC and SWP.
+
+For JSON with textures or cubemaps, supply an asset-map JSON with **Choose map**. Paths are relative to the map; cubemap faces are listed in `+X,-X,+Y,-Y,+Z,-Z` order.
 
 ```json
 {"/media/a/noise.png": "noise.png", "/media/a/cube.png": ["px.png","nx.png","py.png","ny.png","pz.png","nz.png"]}
 ```
 
-The importer never downloads assets. Unsupported audio/video/etc. or missing asset mappings return compiler diagnostics without publishing an incomplete item. All JSON imports use the package path, including Image-only JSON. The compiled result is self-contained; editable GLSL/JSON source and asset maps are not retained by the library, so keep originals separately. Direct asset-map creation, automatic asset discovery, remote import, rename/delete UI, and bulk import are deferred. Only explicit thumbnail capture performs a small synchronous GPU readback, and the editor remains the sole consumer of the thumbnail cache.
+The importer never downloads assets. An unsupported pass or a missing mapping returns compiler diagnostics without publishing an incomplete entry. The compiled result is self-contained; editable GLSL/JSON source and asset maps are not retained, so keep the originals.
+
+Imported entries are immutable. Library IDs are unrelated to titles, so duplicate titles never overwrite an item. There is no rename, delete or bulk-import UI; manage copies with the editor closed and do not let profiles refer to removed entries. Interrupted staging directories are ignored and may be removed manually when no import is running.
+
+## Applying an entry
+
+Select a card, choose the target display tab, then stage the entry and save the profile. Staging changes no files until **Save profile**. The output mode must match the entry; switching a profile between SDR and HDR remains a structural change. HDR DXBC has no mode tag, so the selected mode is an author declaration. An explicit **Thumbnail** action captures a completed preview frame.
 
 ## Validation
 
-`validate_editor.cmd` runs the portable library and gallery model tests and hidden WARP self-test, including native HLSL import, failed/cancelled import cleanup, thumbnail capture and exact upload/readback. The source-tree validator also invokes `--self-test-import` to import the real GLSL and graph fixtures through the same worker routine and reject a missing asset map; the staged runtime-only gate uses `--self-test` without compiler dependencies. Additional supervised tests: import GLSL and graph JSON via Library using a real toolchain, missing asset failure, cancel an in-flight compiler, Unicode source/title, HDR package mismatch, apply on one monitor and verify live switch, no profile modification on import alone, browse saved thumbnails without shader draws, close editor during import, no orphan compiler process. Check compiler failure log text. Do not touch default profile or real library without permission; use a temporary Windows account or test-only isolated fixture for native tests. Windows compilation and GUI interaction are pending.
+`validate_editor.cmd` runs the portable library and gallery model tests plus a hidden WARP self-test covering native HLSL import, failed and cancelled cleanup, thumbnail capture and exact upload/readback. It also imports the real GLSL and graph fixtures through `ShaderWallSettings.exe --self-test-import` and rejects a missing asset map.
 
-Gallery regression: verify 1–6 columns at narrow/wide sizes, title and mode filtering, stable selection after refresh/import, missing/corrupt thumbnails, rapid scrolling in a large library, and saving a new thumbnail while its card is visible. Confirm no shader draws occur while browsing, texture lifetime through draw submission, cache eviction and memory cap. Hidden WARP tests exercise both image and placeholder draw paths, cached thumbnail pixel readback and deferred invalidation.
+Supervised checks: import GLSL and JSON with a real toolchain, fail a missing asset mapping, cancel an in-flight job, use Unicode titles and paths, reject a mode mismatch, apply to one display, confirm no profile change on import alone, browse without shader draws, and close the editor during an import.
+
+## References
+
+- [src/library_model.h](../src/library_model.h)
+- [src/library_win.h](../src/library_win.h)
+- [src/gallery_model.h](../src/gallery_model.h)
+- [src/gallery_view.h](../src/gallery_view.h)
+- [src/gallery_imgui.h](../src/gallery_imgui.h)
+- [src/settings_editor.cpp](../src/settings_editor.cpp)
+- [tools/pack_wallpaper.py](../tools/pack_wallpaper.py)
+- [validate_editor.cmd](../validate_editor.cmd)
+- [docs/SETTINGS-EDITOR.md](SETTINGS-EDITOR.md)

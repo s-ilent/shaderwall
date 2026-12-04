@@ -1,21 +1,53 @@
-# RC4: visibility and Steam recognition
+# Visibility and recognition
 
-## Automatic recognition
+ShaderWall suspends wallpaper output for two independent reasons: a recognised game or GPU workload is running, or other windows cover the output. Both signals are ORed with the optional fullscreen and process rules.
 
-`pause_gpu=true` (existing default) enables both WDDM workload monitoring and Steam game/demo recognition. `pause_gpu=false` disables both; existing optional fullscreen and executable overrides retain their previous meaning. No profile migration. A match is reported as `Global pause: ... steam-game`. This is a type-gated path-based signal, not Steam Game Mode or a definitive game process classifier. It is ORed with all other global pause signals; one source becoming quiet does not override another. Existing pause/resume latch is preserved.
+## Steam recognition
 
-The detector reads the user's SteamPath and the 32/64-bit local-machine InstallPath registry values, then reads `steamapps/libraryfolders.vdf` (and the older `config/libraryfolders.vdf` location), modern and legacy layouts. It examines `appmanifest_<appid>.acf` entries only, requires matching app ID, installed-state bit 4, and a single safe `installdir` component with an existing directory under `steamapps/common`. Steamworks Common Redistributables (228980) is excluded. The inventory is bounded (128 libraries, 20,000 directory entries, 4,096 roots; individual file size, nesting and token limits), cached in memory and refreshed every two minutes. It is never uploaded or persisted. Only fixed-drive paths are considered. No client launch, Steam account information, Steam API, network requests, launcher writes, game memory inspection, injection, or administrator requirement.
+With `pause_gpu=true`, the engine reads the user's Steam installation and library manifests without launching Steam, contacting Steam or reading account data.
 
-**Type gate:** installed App IDs are classified using local `appcache/appinfo.vdf` (v39–41) or `appcache/appinfo/appinfo_XX.vdf` (v42). Only explicit Game and Demo types qualify; absent, conflicting, prerelease, unrecognised or malformed metadata does not grant Steam suspension. Software, tools, servers, DLC and soundtracks fall back to the unchanged WDDM policy. Shards take precedence over the old monolithic cache, and are selected using the App ID hash. The parser checks shard sizes and CRCs, reads only index/string-table data for v42, and seeks past uninstalled records for legacy caches. Per-read limit 64 MiB, per-record legacy KV limit 4 MiB, bounded record count and nesting. No third-party parser or network lookup. See the format documentation at https://github.com/xPaw/SteamAppInfo. Real client files have not been tested; fixtures are synthetic.
+| Input | Use |
+|---|---|
+| `SteamPath` and 32/64-bit `InstallPath` registry values | Locate the client and libraries. |
+| `steamapps/libraryfolders.vdf` | Enumerate libraries, including the legacy `config/libraryfolders.vdf` location. |
+| `appmanifest_<appid>.acf` | Installed state, app ID and a single safe `installdir` component. |
+| `appcache/appinfo.vdf` or `appcache/appinfo/appinfo_XX.vdf` | Classify the app type locally. |
 
-A low-priority worker enumerates processes in the current session every two seconds, only when the inventory contains roots. With no roots the worker sleeps for 30 seconds between checks; inventory refresh is still approximately two minutes. Shutdown checks cancellation between manifest entries. It opens process handles with PROCESS_QUERY_LIMITED_INFORMATION to obtain full executable paths, then compares normalized paths with Windows ordinal case-insensitive component-boundary matching. Common crash handlers, redistributables and helper names are excluded; Steam itself is not a game. No user-maintained rules. A match persists while a matching process exists, even if minimised or completely idle. A failed process snapshot retains the last result for up to ten seconds; the WDDM monitor remains independent. Worker startup does not block the renderer. No new GPU resources or graphics calls on that thread.
+Only explicit **Game** and **Demo** types grant Steam suspension. Missing, conflicting, prerelease, unrecognised or malformed metadata falls back to the WDDM workload policy. Shards take precedence over the monolithic cache and are selected by app-ID hash. The inventory is bounded, cached in memory, refreshed about every two minutes and never uploaded or persisted. Only fixed drives are considered.
 
-Limitations: a confirmed game directory can still contain editors, servers or unlisted helpers. Launch-executable metadata matching is deferred, since a listed launcher may start an unlisted game executable. Missing or unsupported metadata means lightweight games can be missed; WDDM remains available. Games outside recognized install directories, other launchers, inaccessible processes, drive aliases, directory junctions, detached drives, incomplete installs, newly installed titles before the next inventory refresh and non-Steam shortcuts may be missed. Fixed drive filtering does not guarantee an underlying reparse target is local or that disk I/O cannot block worker shutdown. No automatic Epic/GOG/Xbox discovery or ETW presentation tracking yet. Actual overhead and recognition accuracy are not measured. Windows APIs and Steam's observed manifest layout are independent; Steam VDF is not a contractual stable API.
+A low-priority worker enumerates same-session processes every two seconds while the inventory has roots, and every 30 seconds otherwise. It opens each process with `PROCESS_QUERY_LIMITED_INFORMATION`, resolves the executable path and compares normalised paths at component boundaries, case-insensitively. A match persists while that process exists, even if it is minimised. A failed snapshot keeps the last result for up to ten seconds. During inventory refresh, cancellation is checked between manifest entries.
 
-## Multi-window occlusion
+Limits:
 
-Normal wallpaper rendering now uses the exact union of clipped candidate window rectangles against each monitor work area. Pause at >=99% covered (rather than the old foreground-only 95% rule). Overlapping windows are not double counted; negative coordinates and disjoint windows are supported. All windows must be above the wallpaper's top-level desktop host in a bounded Z-order snapshot; missing host, incomplete snapshot or uncertain bounds cannot establish coverage. Invisible, minimized, cloaked, layered, transparent-style, tool, no-redirection-bitmap, custom-region, shell and same-process windows are excluded. Normal rectangles are inset by two pixels; actual alpha and rounded corners are not known. Coverage is a conservative *heuristic*, not pixel-exact DWM visibility; a normal window can still contain transparent compositor content. Taskbar excluded via work area. Both snapshot and per-monitor union results are cached for 250 ms and shared across outputs. No desktop capture, focus changes or hooks. Benchmarks retain the old foreground-only rule; their timing methodology is unchanged.
+- A confirmed game directory can also contain editors, servers or helpers that match.
+- Missing or unsupported app metadata means lightweight games can be missed; WDDM remains available.
+- Games outside recognised install directories, other launchers, inaccessible processes, drive aliases, junctions, detached drives and newly installed titles before the next refresh can be missed.
+- Fixed-drive filtering does not prove a reparse target is local, and disk I/O can delay worker shutdown.
+- Recognition accuracy and overhead have not been measured.
+
+Steam's VDF layout is not a contractual API.
+
+## Window coverage
+
+Normal wallpaper rendering computes the exact union of clipped candidate window rectangles against each monitor's work area and pauses at 99% coverage. Overlapping windows are not double counted; negative coordinates and disjoint windows are supported. Every contributing window must be above the wallpaper host in a bounded Z-order snapshot. A missing host, incomplete snapshot or uncertain bounds cannot establish coverage.
+
+Excluded from coverage are invisible, minimised, cloaked, layered, transparent-style, tool, no-redirection-bitmap, custom-region, shell and same-process windows. Normal rectangles are inset by two pixels, and the taskbar is excluded through the work area. Snapshot and per-monitor union results are cached for 250 ms and shared across outputs.
+
+This is a conservative heuristic, not pixel-exact DWM visibility: a normal window may contain transparent compositor content, and rounded corners or alpha are unknown. Benchmarks retain the older foreground-only rule.
 
 ## Validation
 
-`validate_performance.cmd` adds `visibility_test` (portable exact-union and parser tests) and `visibility_win_test` (synthetic Z-order ordering, temporary synthetic Steam library and a private bounded child executable). The latter never inspects actual Steam settings or modifies the registry. It demonstrates real path-based process matching, not recognition of an actual game. Manual validation with explicit user permission: run normal dual-monitor wallpaper; cover each monitor with two non-overlapping windows and uncover a strip; compare paused/resumed frames; launch a lightweight installed Steam title and minimize it; confirm `steam-game` even if WDDM goes quiet, and resume only after all pause sources clear; verify Steam idle alone does not pause; check ordinary Steam software does not trigger steam-game; compare actual cache classification with Steam app type metadata and record discovery latency; measure idle CPU, wakeups, process-scan duration, and false positives. Check on a local library on another fixed drive and with non-ASCII paths. Avoid foreground manipulation, screenshots, and launching actual games without permission.
+`validate_performance.cmd` covers the portable visibility policy, same-session enumeration with its own executable, negative-coordinate geometry, real WDDM samples, current-process exclusion and sampler cancellation. The Steam and occlusion paths use synthetic fixtures for malformed and conflicting metadata.
+
+Supervised checks: run a real Steam title and a non-Steam workload, confirm suspension and resume timing, and record false positives and misses. Move, overlap and minimise windows over one output and confirm the 99% rule. Do not manufacture game load or manipulate focus in automated tests.
+
+## References
+
+- [src/steam_policy.h](../src/steam_policy.h)
+- [src/steam_appinfo.h](../src/steam_appinfo.h)
+- [src/steam_win.h](../src/steam_win.h)
+- [src/occlusion_policy.h](../src/occlusion_policy.h)
+- [src/occlusion_win.h](../src/occlusion_win.h)
+- [validate_performance.cmd](../validate_performance.cmd)
+- [docs/PERFORMANCE.md](PERFORMANCE.md)
+- [SteamAppInfo format notes](https://github.com/xPaw/SteamAppInfo)

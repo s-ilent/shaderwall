@@ -15,7 +15,7 @@ class Tray {
 public:
     bool dirty=true,allPaused=false,canEdit=false,canStartup=false,startupEnabled=false;
     unsigned action=0;std::vector<Item> items;
-    explicit Tray(HWND w){icon.cbSize=sizeof icon;icon.hWnd=w;icon.uID=1;icon.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;icon.uCallbackMessage=callback;icon.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(SW_ICON_ID));if(!icon.hIcon)icon.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(icon.szTip,L"ShaderWall");}
+    explicit Tray(HWND w){icon.cbSize=sizeof icon;icon.hWnd=w;icon.uID=1;icon.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;icon.uCallbackMessage=callback;icon.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(SW_ICON_TRAY_ID));if(!icon.hIcon)icon.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(icon.szTip,L"ShaderWall");}
     ~Tray(){if(added)Shell_NotifyIconW(NIM_DELETE,&icon);}
     bool refresh(){if(!dirty)return added;dirty=false;added=Shell_NotifyIconW(NIM_ADD,&icon)!=FALSE||Shell_NotifyIconW(NIM_MODIFY,&icon)!=FALSE;if(added){icon.uVersion=NOTIFYICON_VERSION_4;v4=Shell_NotifyIconW(NIM_SETVERSION,&icon)!=FALSE;}return added;}
     void menu(LPARAM lp){UINT event=v4?LOWORD(lp):static_cast<UINT>(lp);if(inMenu||(v4?(event!=WM_CONTEXTMENU&&event!=NIN_KEYSELECT&&event!=NIN_SELECT):(event!=WM_RBUTTONUP&&event!=WM_LBUTTONUP)))return;

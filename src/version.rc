@@ -41,3 +41,4 @@ BEGIN
 END
 
 SW_ICON_ID ICON "src\\shaderwall.ico"
+SW_ICON_TRAY_ID ICON "src\\shaderwall-tray.ico"

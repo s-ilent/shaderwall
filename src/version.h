@@ -8,3 +8,5 @@
 
 // Icon resource id, shared by the resource script and the tray/editor code.
 #define SW_ICON_ID 101
+// Tray uses the bare mark so it reads at 16 px in the notification area.
+#define SW_ICON_TRAY_ID 102

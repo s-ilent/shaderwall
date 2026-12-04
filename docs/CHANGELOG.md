@@ -1,3 +1,15 @@
+# 0.17.0
+
+- Editor navigation is one tab per display plus General and Library. General holds application, workload, appearance and system diagnostics; display tabs are named from EDID descriptions.
+- Live output reconfiguration accepts shader, render scale and HDR changes per output without replacing the host window or other outputs. Failure before the composition commit leaves the current output untouched.
+- Immutable weak caches reuse compiled DXBC pixel shaders and encoded SWP image and cubemap assets across outputs; per-output constants, feedback and swapchains remain private.
+- Opt-in adaptive resolution adjusts render scale from accepted GPU timing samples, bounded by the configured scale and half of it.
+- The library seeds eight bundled wallpapers when empty and generates missing thumbnails one at a time while the dialog is open.
+- A shared UI component layer (`ui_layout.h`, `ui_imgui.h`) supplies layout metrics and widgets to the editor and the portable ImGui harness.
+- `verify.cmd` adds a reproducible pipeline (`--quick`, `--full`, `--audit`, `--fix-format`) with clang-format and clang-tidy configuration. A missing tool reports UNAVAILABLE and never counts as a pass.
+- Version label `0.17.0`; the packer accepts final versions without an `-rc` suffix.
+- Static-analysis findings in `render_graph.h` and `performance_win.h` fixed. Formatting normalised across the tree.
+
 # 0.16.0 RC1 (candidate)
 
 - Reference-aligned editor: flat workspace, narrow navigation, fewer borders, smaller scrollbars, page headings and right-aligned profile actions.
@@ -115,4 +127,4 @@ Multi-monitor profiles, shared adapter device, independent SDR/HDR outputs, tray
 
 ## Earlier
 0.5 settings/recovery; 0.4-HDR native scRGB; 0.4 graphs/textures; 0.3 GLSL; 0.2 measurement; 0.1 renderer.
-See historical READMEs and validation reports for detailed behavior and qualifications.
+Detailed 0.2–0.6 notes remain in the repository history.

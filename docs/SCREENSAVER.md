@@ -1,19 +1,58 @@
-# ShaderWall screensaver (0.8.0 RC1 (rebased from 0.7))
+# Screensaver
 
-Build with `build.cmd` from an x64 Visual Studio Native Tools command prompt. The third output, `ShaderWall.scr`, is a GUI-subsystem Windows executable with no dependency on ShaderWall.exe, Explorer attachment, tray or startup registration. Keep it in a permanent trusted location. Right-click the `.scr` and choose Install (on Windows 11 this may be under Show more options), then choose your idle timeout and optional **On resume, display logon screen** in Windows Screen Saver Settings. Installation is manual; the build and validators do not register it. To remove it, select None or another saver before deleting the file.
+`ShaderWall.scr` is a standalone Windows screensaver. It is a GUI-subsystem executable with no dependency on `ShaderWall.exe`, the tray, the desktop attachment or startup registration.
 
-Command line (from CMD; in PowerShell invoke the executable using `&`):
+## Install
 
-- `ShaderWall.scr /c` — configuration dialog; `/c:HWND` is also accepted.
-- `ShaderWall.scr /p HWND` — Windows' child preview protocol; use an actual host window, not an arbitrary handle. Always SDR; resize and parent destruction are handled.
-- `ShaderWall.scr /s` — full-screen across all active monitors. **Visible test: only run with explicit user permission.** Mouse/key input exits. Windows controls locking/authentication and the idle timeout; this application does not implement security or change those policies. Launching manually is not a lock test.
+1. Keep the file in a permanent trusted location.
+2. Right-click it and choose **Install**, or select it in Windows Screen Saver Settings.
+3. Choose the idle timeout and any resume-security option in that dialog.
 
-The independent `%LOCALAPPDATA%\ShaderWall\screensaver.ini` is written atomically only when OK is selected. Blank shader fields select an embedded moving, dim shader. No external assets are needed for defaults. Default 20 FPS, 0.5 scale, SDR. HDR is opt-in and only active on outputs reporting HDR; configure a distinct linear scRGB shader if desired. Preview is SDR. Use trusted absolute paths to `.hlsl`, `.dxbc`, `.swp` only; compile GLSL/JSON before using them. HDR SWP must be SWPH; DXBC is interpreted in the selected output space. Invalid custom input falls back to the embedded shader; rendering initialization failure exits rather than covering a monitor incompletely. Invalid profile falls back to defaults; the file is untouched until explicit dialog save.
+Windows on-screen instructions may place Install under **Show more options**. Installing is manual; the build and the validators never register the saver. To remove it, select another screensaver or None before deleting the file.
 
-Fullscreen windows are intentional in `/s` only. The saver exits on input, display topology change, suspension/display-off notification or rendering error. It does not restart Explorer or change power settings, block sleep, lock/unlock the session, capture the desktop or simulate input. The same D3D11 device/context and vertex shader are shared per adapter; swapchains and feedback buffers remain separate. Wallpaper mode may still render behind the saver on some configurations; no explicit wallpaper/saver IPC suspension has been added. Measure this before release. The built-in dim animation is not a burn-in guarantee: prefer display standby when leaving an OLED unattended, and do not use bright static custom shaders for prolonged periods.
+## Command line
+
+| Invocation | Behaviour |
+|---|---|
+| `ShaderWall.scr /c` | Configuration dialog. `/c:HWND` is also accepted. |
+| `ShaderWall.scr /p HWND` | Windows child-preview protocol. Always SDR; resize and parent destruction are handled. |
+| `ShaderWall.scr /s` | Fullscreen across all active monitors. Mouse or keyboard input exits. |
+
+Launching `/s` manually is not a lock test; Windows owns locking, authentication and the idle timeout.
+
+## Settings
+
+Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.ini` and are written atomically only when OK is chosen. Fields:
+
+| Field | Meaning |
+|---|---|
+| `sdr` | Shader used on SDR outputs. Blank selects the embedded moving shader. |
+| `hdr` | Shader used on HDR outputs. |
+| `fps` | 1–60, default 20. |
+| `scale` | 0.1–1, default 0.5. |
+| `advanced` | Enables HDR output where the monitor reports HDR active. |
+
+Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl`, `.dxbc` or `.swp`; compile GLSL and JSON with the offline tools before use. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
+
+HDR output is explicit FP16 scRGB and only activates on outputs that report HDR. Preview is SDR. Invalid settings fall back to defaults in memory; the file is untouched until the dialog is saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
+
+## Coordination and exit
+
+The fullscreen saver holds `Local\ShaderWall.FullscreenSaver.v1` from before renderer creation until teardown. The wallpaper workload path checks that mutex at most every 250 ms and suspends drawing while it is held. The mutex is session-local, is released by Windows if the process dies, and is not held for preview or configuration. There is no handshake that waits for already-submitted wallpaper frames.
+
+The saver exits on input, display topology change, suspension or display-off notification, and rendering errors. It does not restart Explorer, change power settings, block sleep, lock or unlock the session, capture the desktop or simulate input.
 
 ## Validation
 
-`validate_saver.cmd` runs portable policy assertions and builds a test-only `.scr` that ignores the real profile, then exercises `/p` with an application-owned hidden parent window: creation, resize and teardown. It also checks malformed preview invocation exits nonzero. No screen capture, fullscreen launch, config dialog, input injection, registry writes or real profile modification. The normal release gate includes this validator; both runtime distributions include the production `.scr`.
+`validate_saver.cmd` runs the portable policy tests, builds a test-only `.scr` that ignores the real profile, and exercises `/p` with an application-owned hidden parent window: creation, resize and teardown, plus rejection of a malformed preview invocation. It does not launch fullscreen, open the configuration dialog, inject input, write the registry or modify the real profile.
 
-Supervised gates (not performed here): actual Windows Screen Saver Settings preview and settings dialog, full-screen placement on both displays (including negative coordinates), prompt mouse/keyboard dismissal, HDR/SDR selection, real idle launch, system-managed resume/logon, display-off/suspend, and wallpaper GPU activity while saver is running. Test with a dim shader, short duration, and no foreground manipulation by automation. DirectComposition on a Windows secure screensaver desktop and cross-process preview compatibility remain unverified. No claim of Windows hardware validation until these checks are performed.
+Supervised checks: `/c` fields and save, `/p` inside the Windows preview control, `/s` on the real desktop with input exit, secure-desktop resume, display power transitions, and correct suspension of a running wallpaper. Record any wallpaper frame that appears behind the saver.
+
+## References
+
+- [src/saver.cpp](../src/saver.cpp)
+- [src/saver_policy.h](../src/saver_policy.h)
+- [src/saver_coord.h](../src/saver_coord.h)
+- [validate_saver.cmd](../validate_saver.cmd)
+- [docs/PERFORMANCE.md](PERFORMANCE.md)
+- [docs/RELEASE-GATES.md](RELEASE-GATES.md)

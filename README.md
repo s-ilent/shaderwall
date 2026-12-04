@@ -1,4 +1,6 @@
-# ShaderWall 0.10.0 RC1 — native settings editor
+# ShaderWall 0.10.0 RC2 — performance refinement and settings editor
+
+**RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Windows validation pending.
 
 **New:** separate Dear ImGui settings editor with monitor profiles and live tuning. The 0.9 RC2 vendor-neutral WDDM GPU-workload suspension remains the default; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
 

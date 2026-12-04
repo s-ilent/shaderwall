@@ -34,7 +34,7 @@ inline void validate_paths(const Config& c,const fs::path& profile,const fs::pat
 // this revision. The rest require an explicit normal restart, not forced exit.
 inline bool live_fields(const Settings& a,const Settings& b){return a.monitor==b.monitor&&a.shader==b.shader&&a.scale==b.scale&&a.hdr==b.hdr&&a.pauseGpu==b.pauseGpu&&a.pauseFullscreen==b.pauseFullscreen&&a.pauseApps==b.pauseApps&&((a.gpuBudget>0)==(b.gpuBudget>0));}
 inline bool live_compatible(const Config& a,const Config& b){
-    if(a.all!=b.all||a.outputs.size()!=b.outputs.size()||!live_fields(a.defaults,b.defaults))return false;
+    if(a.adapterBudget!=b.adapterBudget||a.all!=b.all||a.outputs.size()!=b.outputs.size()||!live_fields(a.defaults,b.defaults))return false;
     for(size_t i=0;i<a.outputs.size();++i){const auto& x=a.outputs[i];const auto& y=b.outputs[i];if(x.name!=y.name||!live_fields(x.settings,y.settings))return false;}return true;
 }
 }

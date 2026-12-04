@@ -5,9 +5,10 @@
 #include <algorithm>
 namespace swmulti {
 struct Profile {std::string name; swsettings::Settings settings;};
-struct Config {bool all=true;swsettings::Settings defaults;std::vector<Profile> outputs;};
+struct Config {bool all=true;swsettings::Settings defaults;std::vector<Profile> outputs;double adapterBudget=0;};
 inline std::string fold(std::string s){for(auto& c:s)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return s;}
 inline void validate(const Config& c){
+    if(!std::isfinite(c.adapterBudget)||c.adapterBudget<0||(c.adapterBudget>0&&c.adapterBudget<1)||c.adapterBudget>1000)throw std::runtime_error("Adapter budget must be zero or 1..1000 ms/s");
     swsettings::validate(c.defaults);if(c.defaults.monitor!="primary")throw std::runtime_error("Defaults cannot pin a monitor");
     if(c.outputs.size()>16||(!c.all&&c.outputs.empty()))throw std::runtime_error("Profile requires 1..16 monitor sections in independent mode");
     std::set<std::string> names,ids;
@@ -28,14 +29,14 @@ inline Config parse(std::string text){
         auto eq=l.find('=');if(eq==std::string::npos||!current->emplace(l.substr(0,eq),l.substr(eq+1)).second)throw std::runtime_error("Invalid or duplicate profile field");
     }
     if(root.count("version")&&root.at("version")=="1")return migrate(swsettings::parse(text));
-    if(root.size()!=2||!root.count("version")||root.at("version")!="2"||!root.count("mode"))throw std::runtime_error("Expected version=2 and mode=all|independent");
-    Config c;auto mode=root.at("mode");if(mode!="all"&&mode!="independent")throw std::runtime_error("Unknown profile mode");c.all=mode=="all";
+    if((root.size()!=2&&!(root.size()==3&&root.count("adapter_budget")))||!root.count("version")||root.at("version")!="2"||!root.count("mode"))throw std::runtime_error("Expected version=2 and mode=all|independent");
+    Config c;if(root.count("adapter_budget"))c.adapterBudget=swsettings::number(root.at("adapter_budget"));auto mode=root.at("mode");if(mode!="all"&&mode!="independent")throw std::runtime_error("Unknown profile mode");c.all=mode=="all";
     if(defaults.count("device"))throw std::runtime_error("Device belongs in monitor section");c.defaults=fields(defaults,{});
     for(auto& section:sections){if(!section.second.count("device"))throw std::runtime_error("Monitor section requires device");c.outputs.push_back({section.first,fields(section.second,c.defaults)});}
     validate(c);return c;
 }
 inline Config load(const std::filesystem::path& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open profile");std::string text(swsettings::max_bytes+1,'\0');f.read(text.data(),static_cast<std::streamsize>(text.size()));if(f.bad())throw std::runtime_error("Cannot read profile");text.resize(static_cast<size_t>(f.gcount()));return parse(text);}
-inline std::string serialize(const Config& c){validate(c);std::ostringstream out;out.imbue(std::locale::classic());out<<std::boolalpha<<std::setprecision(std::numeric_limits<double>::max_digits10)<<"version=2\nmode="<<(c.all?"all":"independent")<<"\n[defaults]\n";
+inline std::string serialize(const Config& c){validate(c);std::ostringstream out;out.imbue(std::locale::classic());out<<std::boolalpha<<std::setprecision(std::numeric_limits<double>::max_digits10)<<"version=2\nmode="<<(c.all?"all":"independent")<<'\n';if(c.adapterBudget>0)out<<"adapter_budget="<<c.adapterBudget<<'\n';out<<"[defaults]\n";
     auto write=[&](const swsettings::Settings& s){out<<"shader="<<s.shader<<"\nfps="<<s.fps<<"\nscale="<<s.scale<<"\nhdr="<<s.hdr<<"\npause="<<s.pause<<"\nrecovery="<<s.recovery<<"\npause_fullscreen="<<s.pauseFullscreen<<"\npause_gpu="<<s.pauseGpu<<"\npause_apps="<<s.pauseApps<<"\ngpu_budget="<<s.gpuBudget<<'\n';};write(c.defaults);for(auto& p:c.outputs){out<<"\n[monitor:"<<p.name<<"]\ndevice="<<p.settings.monitor<<'\n';write(p.settings);}auto text=out.str();if(text.size()>swsettings::max_bytes)throw std::runtime_error("Profile exceeds 64 KiB");return text;}
 // Physical monitor IDs are case-insensitive. Missing/ambiguous IDs are not eligible.
 inline int lookup(const std::vector<std::string>& ids,const std::string& id){int result=-1;if(id.empty())return -1;for(size_t i=0;i<ids.size();++i)if(fold(ids[i])==fold(id)){if(result!=-1)return -1;result=static_cast<int>(i);}return result;}

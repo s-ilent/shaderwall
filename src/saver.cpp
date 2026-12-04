@@ -31,6 +31,7 @@
 #include "hdr_output.h"
 #include "settings_win.h"
 #include "saver_policy.h"
+#include "saver_coord.h"
 #include "saver_ids.h"
 using Microsoft::WRL::ComPtr;
 namespace fs=std::filesystem;
@@ -100,6 +101,7 @@ int run(HINSTANCE instance,const swsaver::Invocation& inv,const swsaver::Config&
     full=inv.mode==swsaver::Mode::Full;armed=false;
     HWND parent=reinterpret_cast<HWND>(inv.parent);if(!full&&(!parent||!IsWindow(parent)))return 1;
     if(full&&!GetCursorPos(&anchor))return 1;
+    swsaver_coord::Lease saverLease(full);
     if(full){LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};inputKnown=GetLastInputInfo(&input)!=FALSE;initialInput=input.dwTime;}
     shader_source::Handle event(CreateEventW(nullptr,TRUE,FALSE,nullptr));if(!event.h)throw std::runtime_error("Cannot create saver stop event");stopEvent=event.h;
     struct Reset {~Reset(){armed=false;stopEvent=nullptr;}} reset;

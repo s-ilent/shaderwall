@@ -17,7 +17,7 @@ int main(){
     }
     assert(DestroyWindow(a)&&DestroyWindow(b));
     // Wait for just the ready output; another output's event is not consumed.
-    Runtime runtime;assert(runtime.stop.h);stopEvent=runtime.stop.h;Output x,y;Handle h1(CreateEventW(nullptr,FALSE,FALSE,nullptr)),h2(CreateEventW(nullptr,FALSE,TRUE,nullptr));assert(h1.h&&h2.h);std::vector<HANDLE> handles{stopEvent,h1.h,h2.h};std::vector<Output*> owners{&x,&y};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners);assert(!x.reserved&&y.reserved);assert(WaitForSingleObject(h2.h,0)==WAIT_TIMEOUT);assert(SetEvent(h1.h));handles={stopEvent,h1.h};owners={&x};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners);assert(x.reserved);
-    assert(SetEvent(runtime.stop.h));handles={stopEvent};owners.clear();runtime.wait(handles,Clock::now()+std::chrono::seconds(1),owners);assert(WaitForSingleObject(runtime.stop.h,0)==WAIT_OBJECT_0);
+    Runtime runtime;assert(runtime.stop.h);stopEvent=runtime.stop.h;Output x,y;Handle h1(CreateEventW(nullptr,FALSE,FALSE,nullptr)),h2(CreateEventW(nullptr,FALSE,TRUE,nullptr));assert(h1.h&&h2.h);std::vector<HANDLE> handles{stopEvent,h1.h,h2.h};std::vector<Output*> owners{&x,&y};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners,true);assert(!x.reserved&&y.reserved);assert(WaitForSingleObject(h2.h,0)==WAIT_TIMEOUT);assert(SetEvent(h1.h));handles={stopEvent,h1.h};owners={&x};runtime.wait(handles,Clock::now()+std::chrono::milliseconds(100),owners,false);assert(x.reserved);
+    assert(SetEvent(runtime.stop.h));handles={stopEvent};owners.clear();runtime.wait(handles,Clock::now()+std::chrono::seconds(1),owners,false);assert(WaitForSingleObject(runtime.stop.h,0)==WAIT_OBJECT_0);
     std::cout<<"PASS: shared adapter/context/VS, separate SDR/HDR surfaces, readiness selection and cancellation (no presents)\n";
 }

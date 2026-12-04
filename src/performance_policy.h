@@ -41,6 +41,26 @@ struct Budget {
         else cheap=0;
         return rate!=old;
     }
+    // Reallocation preserves timing history and never raises a sampled rate
+    // immediately; the existing cheap-sample recovery rule handles increases.
+    bool retarget(double msPerSecond) noexcept {
+        if(limit==msPerSecond)return false;
+        limit=msPerSecond;cheap=0;double old=rate;
+        if(sampled&&enabled())rate=std::min(rate,std::clamp(limit/std::max(estimate,.000001),.25,ceiling));
+        else rate=ceiling;
+        return rate!=old;
+    }
     bool floor_limited()const noexcept{return sampled&&estimate*.25>limit;}
 };
+// Equal-share water filling, respecting optional local limits (zero = no local cap).
+// Call once per GPU adapter using only active animated outputs.
+inline std::vector<double> share_budget(double cap,const std::vector<double>& local){
+    if(cap<=0)return local;
+    std::vector<double> result(local.size(),0);std::vector<std::size_t> order;
+    for(std::size_t i=0;i<local.size();++i)order.push_back(i);
+    std::sort(order.begin(),order.end(),[&](auto a,auto b){return (local[a]>0?local[a]:cap)<(local[b]>0?local[b]:cap);});
+    double remaining=cap;
+    for(std::size_t j=0;j<order.size();++j){auto i=order[j];double equal=remaining/double(order.size()-j);result[i]=local[i]>0?std::min(equal,local[i]):equal;remaining=std::max(0.,remaining-result[i]);}
+    return result;
+}
 }

@@ -21,5 +21,20 @@ int main(){using namespace swperf;unsigned n=0;auto test=[&](bool b){assert(b);+
     WorkloadLatch wl;test(!wl.update(false,false,t));test(wl.update(true,true,t));test(wl.update(true,false,t+seconds(7)));test(!wl.update(true,false,t+seconds(8)));test(wl.update(true,true,t+seconds(9)));test(wl.update(false,false,t+seconds(18)));test(!wl.update(false,false,t+seconds(19)));test(wl.update(true,true,t+seconds(20)));test(!wl.update(true,false,t+seconds(28)));
     auto disabled=swsettings::parse("version=1\npause_gpu=false\n");test(!disabled.pauseGpu);test(!swsettings::parse(swsettings::serialize(disabled)).pauseGpu);test(!swmulti::migrate(disabled).outputs[0].settings.pauseGpu);
     auto gc=swmulti::parse("version=2\nmode=independent\n[defaults]\npause_gpu=false\n[monitor:a]\ndevice=primary\npause_gpu=true\n");test(!gc.defaults.pauseGpu&&gc.outputs[0].settings.pauseGpu);test(swmulti::serialize(swmulti::parse(swmulti::serialize(gc)))==swmulti::serialize(gc));
+    test(share_budget(50,{}).empty());test(share_budget(50,{0})==std::vector<double>{50});
+    test(share_budget(50,{0,0})==std::vector<double>({25,25}));
+    test(share_budget(50,{10,0})==std::vector<double>({10,40}));
+    test(share_budget(50,{10,12})==std::vector<double>({10,12}));
+    test(share_budget(50,{0,10,0})==std::vector<double>({20,10,20}));
+    test(share_budget(50,{100,100})==std::vector<double>({25,25}));
+    test(share_budget(0,{10,0})==std::vector<double>({10,0}));
+    // Sweep local caps and output counts; no oversubscription and no local cap violations.
+    for(unsigned count=1;count<=16;++count){std::vector<double> local(count);for(unsigned i=0;i<count;++i)local[i]=(i%3)?double(i+1)*3:0;
+        auto shares=share_budget(73,local);double total=0;for(unsigned i=0;i<count;++i){test(shares[i]>0&&(!local[i]||shares[i]<=local[i]));total+=shares[i];}test(total<=73.000000001);}
+    b.reset(20,50);test(b.observe(1,10)&&b.rate==5);test(b.retarget(25)&&b.rate==2.5&&b.estimate==10&&b.lastSample==1);test(!b.retarget(50)&&b.rate==2.5);test(!b.retarget(50)&&b.rate==2.5);test(!b.observe(1,50));
+    for(uint64_t i=2;i<100;++i)b.observe(i,10);test(b.rate>2.5&&b.rate<=5);
+    b.reset(20,50);test(!b.retarget(25)&&b.rate==20);test(b.observe(0,1000)&&b.floor_limited());
+    auto shared=swmulti::parse("version=2\nmode=all\nadapter_budget=50\n");test(shared.adapterBudget==50);test(swmulti::parse(swmulti::serialize(shared)).adapterBudget==50);test(swmulti::parse("version=2\nmode=all\n").adapterBudget==0);
+    for(auto v:{"nan","-1","1001","0.01"}){bool bad=false;try{(void)swmulti::parse(std::string("version=2\nmode=all\nadapter_budget=")+v);}catch(...){bad=true;}test(bad);}
     std::cout<<"PASS: "<<n<<" performance policy assertions\n";
 }

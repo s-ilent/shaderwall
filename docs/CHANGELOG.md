@@ -1,3 +1,10 @@
+# 0.10.0 RC2 (candidate)
+
+- Fullscreen screensaver holds a session-local ownership mutex; wallpaper submission pauses independently of GPU thresholds, fullscreen heuristics or process rules. Preview/configuration do not hold it. Benchmark and wallpaper preview paths intentionally ignore it.
+- Optional `adapter_budget` in v2 profile root, allocated across active animated outputs on each adapter, respecting per-output caps. Editor exposes it; changing the adapter cap requires restart. Missing/zero retains previous policy.
+- Multi-output housekeeping waits no longer request a high-resolution timer unless the earliest wake is an actual animation deadline.
+- Inherits the two `pdh.lib` validator link corrections. Windows execution and real-world workloads are still pending.
+
 # 0.10.0 RC1 (candidate)
 
 - Separate native Dear ImGui Win32/D3D11 settings editor, per-monitor overrides,

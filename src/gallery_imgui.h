@@ -23,7 +23,7 @@ inline bool card(const swlibrary::Entry& e,size_t index,bool selected,float widt
         dl->AddText(ImVec2(lo.x,hi.y+pad),tint(palette.text),e.title.c_str());
         const auto meta=std::string(e.hdr?"HDR":"SDR")+"  |  "+swlibrary::extension(e.payload);
         dl->AddText(ImVec2(lo.x,hi.y+pad+font+2),tint(palette.muted),meta.c_str());dl->PopClipRect();
-        dl->AddRect(a,b,tint(selected?palette.accent:palette.border),round,0,selected?2.f:1.f);
+        if(selected)dl->AddRect(a,b,tint(palette.accent),round,0,2.f);
         if(ImGui::IsItemHovered()||ImGui::IsItemFocused()){ImGui::BeginTooltip();ImGui::TextUnformatted(e.title.c_str());ImGui::TextDisabled("%s",meta.c_str());ImGui::EndTooltip();}
     }
     ImGui::PopID();return pressed;

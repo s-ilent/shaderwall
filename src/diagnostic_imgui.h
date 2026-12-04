@@ -14,7 +14,7 @@ template<class F,class G> inline int plot(const char* title,const char* unit,con
     ImGui::PushID(title);
     if(ImGui::BeginChild("##metric",ImVec2(0,0),ImGuiChildFlags_AutoResizeY|ImGuiChildFlags_AlwaysUseWindowPadding,ImGuiWindowFlags_NoScrollbar)){
         ImGui::TextDisabled("%s",title);const double latest=first(data.back().row),other=second(data.back().row);
-        ImGui::PushFont(nullptr,23);if(latest>=0)ImGui::Text(std::strcmp(unit,"ms/frame")==0?"%.3f":"%.2f",latest);else ImGui::TextUnformatted("--");ImGui::PopFont();if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::Text("GPU samples: %u | draw intervals: %u",data.back().row.gpuSamples,data.back().row.intervalSamples);ImGui::EndTooltip();}ImGui::SameLine();ImGui::TextDisabled("%s",unit);
+        ImGui::PushFont(swtheme::semiboldFont,30);if(latest>=0)ImGui::Text(std::strcmp(unit,"ms/frame")==0?"%.3f":"%.2f",latest);else ImGui::TextUnformatted("--");ImGui::PopFont();if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::Text("GPU samples: %u | draw intervals: %u",data.back().row.gpuSamples,data.back().row.intervalSamples);ImGui::EndTooltip();}ImGui::SameLine();ImGui::TextDisabled("%s",unit);
         if(other>=0){char caption[96];std::snprintf(caption,sizeof caption,"%s %.3f",secondaryLabel,other);if(ImGui::GetContentRegionAvail().x>ImGui::CalcTextSize(caption).x+ImGui::GetStyle().ItemSpacing.x){ImGui::SameLine();right_caption(caption);}else ImGui::TextDisabled("%s",caption);}
         double high=floor;for(const auto& s:data)high=std::max(high,std::max(first(s.row),second(s.row)));high*=1.1;
         const auto pos=ImGui::GetCursorScreenPos();const float width=std::max(1.f,ImGui::GetContentRegionAvail().x),height=swlayout::chart_height(ImGui::GetFontSize());

@@ -3,6 +3,8 @@
 #include "theme_model.h"
 #include "imgui.h"
 namespace swtheme {
+// Set by the editor once the system Semibold face is loaded.
+inline ImFont* semiboldFont=nullptr;
 inline ImVec4 color(RGB c){return ImVec4(float(component(c,16))/255.f,float(component(c,8))/255.f,float(component(c,0))/255.f,1);}
 inline void apply(const Preferences& prefs,bool light,float dpi){auto p=palette(prefs,light);auto& st=ImGui::GetStyle();st=ImGuiStyle();if(luminance(p.background)>.5)ImGui::StyleColorsLight();else ImGui::StyleColorsDark();
     st.WindowRounding=0;st.WindowBorderSize=0;st.ChildRounding=8;st.ChildBorderSize=0;st.FrameRounding=7;st.FrameBorderSize=0;st.PopupRounding=8;st.PopupBorderSize=1;st.GrabRounding=6;st.ScrollbarRounding=8;

@@ -1,3 +1,10 @@
+# 0.10.0 RC3 (candidate)
+
+- Default automatic workload pause also recognises same-session executables under installed Steam application roots.
+- Conservative union-of-windows occlusion for normal rendering, cached across monitors; legacy benchmark coverage unchanged.
+- New portable and Windows fixture validators.
+- No settings migration or game-specific EXE list required.
+
 # 0.10.0 RC2 (candidate)
 
 - Fullscreen screensaver holds a session-local ownership mutex; wallpaper submission pauses independently of GPU thresholds, fullscreen heuristics or process rules. Preview/configuration do not hold it. Benchmark and wallpaper preview paths intentionally ignore it.

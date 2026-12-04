@@ -120,6 +120,7 @@ static bool covered(const Monitor& monitor){
     double total=double(monitor.work.right-monitor.work.left)*(monitor.work.bottom-monitor.work.top);
     return total>0&&double(i.right-i.left)*(i.bottom-i.top)>=total*.95;
 }
+#include "occlusion_win.h"
 #include "performance_win.h"
 #include "renderer.h"
 #include "multi_controller.h"
@@ -272,8 +273,8 @@ int wmain(int argc,wchar_t** argv){
                 if(benchmark&&!measuring&&now>=measureStart){measuring=true;measureStart=now;sampleAt=now+std::chrono::seconds(1);cpuAt=now;cpuLast=process_cpu_seconds();havePrevious=false;loopLast=now;}
                 unsigned global=gamePause.reasons(now);
                 if(!benchmark&&!global&&now>=poll){poll=now+std::chrono::milliseconds(250);auto t=fs::last_write_time(path,ec);if(!ec&&t!=stamp){stamp=t;auto reloadStart=Clock::now();bool wasStatic=!r->needs_frame(continuous);try{if(canRecover){auto candidate=std::make_unique<shader_source::Loaded>(shader_source::prepare(path,stopEvent,hdr));r->load_prepared(*candidate);lastGood=std::move(candidate);}else r->load(path);budget.reset(fps,adaptive?settings.gpuBudget:0,frame);period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/fps));std::cout<<"Shader reloaded\n";}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}auto reloadEnd=Clock::now();if(wasStatic){last=due=reloadEnd;havePrevious=false;now=reloadEnd;}else if(shader_source::kind(path)!=shader_source::Kind::Hlsl){last+=reloadEnd-reloadStart;due=reloadEnd;havePrevious=false;now=reloadEnd;}if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;}}
-                unsigned reasons=(!displayOn?1u:0u)|(locked?2u:0u)|((!preview&&pause&&covered(monitor))?4u:0u)|(global?8u:0u);bool blocked=reasons!=0;
-                if(reasons!=lastReasons){std::cout<<"Pause reasons:"<<(reasons&1?" display-off":"")<<(reasons&2?" session-lock":"")<<(reasons&4?" foreground-covered":"")<<(reasons&8?" global-application":"")<<(reasons==0?" none":"")<<'\n';lastReasons=reasons;}
+                unsigned reasons=(!displayOn?1u:0u)|(locked?2u:0u)|((!preview&&pause&&(benchmark?covered(monitor):swocclusion::covered(hwnd,monitor.work)))?4u:0u)|(global?8u:0u);bool blocked=reasons!=0;
+                if(reasons!=lastReasons){std::cout<<"Pause reasons:"<<(reasons&1?" display-off":"")<<(reasons&2?" session-lock":"")<<(reasons&4?(benchmark?" foreground-covered":" monitor-covered"):"")<<(reasons&8?" global-application":"")<<(reasons==0?" none":"")<<'\n';lastReasons=reasons;}
                 bool residentPhase=benchmark&&phases[phaseIndex].kind=="resident";paused=!r||blocked||(residentPhase&&(frame>0||measuring));
                 const bool staticIdle=r&&!r->needs_frame(benchmark||continuous);
                 if(instrument&&measuring&&phase>=0&&blocked)results.phases.at(phase).pausedSeconds+=std::chrono::duration<double>(now-loopLast).count();loopLast=now;

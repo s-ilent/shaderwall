@@ -111,3 +111,5 @@ With explicit permission only, use existing Dell/Spectrum profile copies and ver
    total GPU use, power savings or a hard utilization cap from zero Present counts.
 
 No adaptive resolution, VRAM eviction or GPU-wide budget allocator in this candidate.
+
+RC3 extends `pause_gpu=true` with automatic installed Steam application recognition and replaces normal foreground-only occlusion with cached multi-window union coverage. See [visibility and recognition](VISIBILITY-RECOGNITION.md) for the new policy and limitations.

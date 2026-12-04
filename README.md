@@ -1,4 +1,6 @@
-# ShaderWall 0.10.0 RC2 — performance refinement and settings editor
+# ShaderWall 0.10.0 RC3 — Steam recognition and multi-window occlusion
+
+**RC3:** Automatic read-only Steam installed-application recognition and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
 
 **RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Windows validation pending.
 

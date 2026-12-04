@@ -79,7 +79,7 @@ inline int run(swmulti::Config config,const Options& opts){
         // Static surfaces, paused/unavailable displays and other adapters do not consume shares.
         if(config.adapterBudget>0&&!global&&!allPaused&&!locked&&displayOn){
             std::map<GpuKey,std::vector<Output*>> groups;
-            for(auto& p:outputs)if(p->available&&p->renderer&&!p->manualPause){p->coveredNow=p->settings.pause&&covered(p->monitor);if(!p->coveredNow&&(!p->renderer->cadence.renderOnce||opts.continuous)){
+            for(auto& p:outputs)if(p->available&&p->renderer&&!p->manualPause){p->coveredNow=p->settings.pause&&swocclusion::covered(p->hwnd,p->monitor.work);if(!p->coveredNow&&(!p->renderer->cadence.renderOnce||opts.continuous)){
                 const auto& id=p->renderer->desc.AdapterLuid;groups[{id.HighPart,id.LowPart}].push_back(p.get());}}
             for(auto& group:groups){std::vector<double> local;for(auto* p:group.second)local.push_back(p->settings.gpuBudget);
                 auto shares=swperf::share_budget(config.adapterBudget,local);
@@ -92,7 +92,7 @@ inline int run(swmulti::Config config,const Options& opts){
             if(p->renderer&&p->hdr&&displayOn&&!locked&&now>=p->hdrCheck){p->hdrCheck=now+std::chrono::seconds(2);try{p->hdr->verify();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';p->defer(now);if(!p->settings.recovery)p->terminal=true;}}
             if(!p->renderer){if(!p->terminal&&!p->retry.exhausted()&&displayOn&&!locked&&!allPaused&&!p->manualPause&&!global){if(now>=p->attempt){p->retry.attempted();try{p->attach(rt.instance,pool);}catch(const std::exception& e){std::wcerr<<p->label<<L": ";std::cerr<<e.what()<<'\n';p->defer(Clock::now());if(!p->settings.recovery)p->terminal=true;}update_tray();}if(!p->renderer)wake=std::min(wake,p->attempt);}continue;}
             if(!global&&(p->forceReload||now>=p->poll)){p->poll=now+std::chrono::milliseconds(250);auto stamp=fs::last_write_time(p->path,p->ec);if(p->forceReload||(!p->ec&&stamp!=p->stamp)){p->forceReload=false;p->stamp=stamp;try{p->reload();std::wcout<<L"Reloaded "<<p->label<<L'\n';}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}p->last=p->due=Clock::now();}wake=std::min(wake,p->poll);}
-            now=Clock::now();bool pause=global||allPaused||p->manualPause||locked||!displayOn||(p->settings.pause&&(config.adapterBudget>0?p->coveredNow:covered(p->monitor)));if(pause!=p->paused){p->paused=pause;p->last=p->due=now;}if(pause||!p->renderer->needs_frame(opts.continuous))continue;
+            now=Clock::now();bool pause=global||allPaused||p->manualPause||locked||!displayOn||(p->settings.pause&&(config.adapterBudget>0?p->coveredNow:swocclusion::covered(p->hwnd,p->monitor.work)));if(pause!=p->paused){p->paused=pause;p->last=p->due=now;}if(pause||!p->renderer->needs_frame(opts.continuous))continue;
             if(p->budget.enabled()&&p->renderer->timing){p->renderer->timing->poll(p->renderer->ctx.Get(),[&](int,uint64_t id,double ms){if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';}});}
             if(now<p->due){frame_wake(p->due);continue;}
             if(!p->reserved){DWORD ready=WaitForSingleObject(p->renderer->ready,0);if(ready==WAIT_FAILED){p->defer(now);if(!p->settings.recovery)p->terminal=true;continue;}p->reserved=ready==WAIT_OBJECT_0;}

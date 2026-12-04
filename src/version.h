@@ -4,4 +4,4 @@
 #define SW_VERSION_PATCH 0
 #define SW_VERSION_BUILD 0
 #define SW_VERSION_STRING "0.10.0"
-#define SW_VERSION_LABEL "0.10.0-rc2"
+#define SW_VERSION_LABEL "0.10.0-rc3"

@@ -18,7 +18,11 @@ MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
-DOCS = ('README.md',) + tuple('docs/'+n for n in ('QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'DIAGNOSTICS.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md', 'VISIBILITY-RECOGNITION.md', 'LIVE-OUTPUT.md', 'UI-COMPONENTS.md', 'CODE-QUALITY.md'))
+LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
+DOCS = ('README.md', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
+        'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md')
+# ABI fixtures stay in the source validation tree, not the distribution.
+TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))
 TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -87,7 +91,7 @@ def create(root,build,out,include_tools=False):
     for name in DOCS+(TOOLS if include_tools else ()):
         files[name]=read_file(root/name)
     for path in sorted((root/'shaders').glob('*')):
-        if path.suffix.lower() in (('.hlsl','.glsl','.json') if include_tools else ('.hlsl',)):files['shaders/'+path.name]=read_file(path)
+        if path.name not in TEST_SHADERS and path.suffix.lower() in (('.hlsl','.glsl','.json') if include_tools else ('.hlsl',)):files['shaders/'+path.name]=read_file(path)
     for name in ('shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'):
         if name not in files:raise ValueError('Missing default shader: '+name)
     meta={'schema':1,'version':label,'status':'candidate-unverified','variant':'with-import-tools' if include_tools else 'runtime','pe':infos,'files':{n:{'bytes':len(b),'sha256':digest(b)} for n,b in sorted(files.items())}}
@@ -113,12 +117,16 @@ def verify(path):
         m=json.loads(z.read('manifest.json'))
         if m['schema']!=1 or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
         if set(names)!=set(m['files'])|{'manifest.json'}:raise ValueError('Unexpected or missing files')
-        required=set(EXES)|set(DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
+        # Both schema-1 inventories stay verifiable; a partial mix does not.
+        actual_docs = {n for n in names if n == 'README.md' or n.startswith('docs/')}
+        legacy = actual_docs == set(LEGACY_DOCS)
+        if not legacy and actual_docs != set(DOCS):raise ValueError('Unexpected or missing documentation')
+        required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
         if not required<=set(names):raise ValueError('Missing required files')
         for n in m['files']:
             if n in required:continue
             q=PurePosixPath(n)
-            if len(q.parts)!=2 or q.parts[0]!='shaders' or q.suffix.lower() not in (('.hlsl','.glsl','.json') if m['variant']=='with-import-tools' else ('.hlsl',)):raise ValueError('Unexpected distribution file: '+n)
+            if len(q.parts)!=2 or q.parts[0]!='shaders' or (not legacy and q.name in TEST_SHADERS) or q.suffix.lower() not in (('.hlsl','.glsl','.json') if m['variant']=='with-import-tools' else ('.hlsl',)):raise ValueError('Unexpected distribution file: '+n)
         for n,info in m['files'].items():
             b=z.read(n)
             if len(b)!=info['bytes'] or digest(b)!=info['sha256']:raise ValueError('Hash or size mismatch: '+n)

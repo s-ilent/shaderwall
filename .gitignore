@@ -38,3 +38,6 @@ ShaderWallSettings-ImGui-LICENSE.txt
 
 # Generated local compiler database
 build/compile_commands.json
+
+# MSVC /analyze output
+*.nativecodeanalysis.xml

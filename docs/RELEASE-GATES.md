@@ -1,6 +1,6 @@
 # Release gates
 
-ShaderWall is a source release. There is no installer, updater, code signing or telemetry upload. No licence has been selected, so public redistribution terms are undefined.
+ShaderWall is a source release. There is no installer, updater, code signing or telemetry upload. It is licensed under GPL-3.0-only; see `LICENSE`.
 
 ## Automated gate
 
@@ -74,7 +74,8 @@ Never perform these automatically. Do not force topmost windows, steal foregroun
 
 ## Distribution readiness
 
-- Decide the licence, signing, release channel and third-party notice requirements before any public release.
+- Decide signing, release channel and third-party notice requirements before any public release.
+- Publish corresponding source with every binary release, as GPL-3.0 requires. A GitHub release created from the tagged commit supplies source archives beside the ZIPs.
 - Run the extracted ZIP from an unrelated directory on a clean Windows profile without compiler tools on `PATH`.
 - Verify binaries, version resources, the startup launcher and portable removal steps.
 - Run the corpus on local shaders with rights to use them; do not redistribute third-party shaders without a licence.

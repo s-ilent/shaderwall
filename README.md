@@ -7,7 +7,7 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 - Source release. No installer, updater, code signing or telemetry upload.
 - `verify --full` builds the binaries, runs nine offscreen validators, the Python suites and the packaging checks. Offscreen only; it proves nothing visual.
 - Supervised checks outstanding: tray, sign-in launch, mixed HDR/SDR, Explorer restart, sleep, lock. See `docs/RELEASE-GATES.md`.
-- No licence selected. Redistribution undefined.
+- Licensed under GPL-3.0-only. See [LICENSE](LICENSE).
 
 ## Capabilities
 
@@ -114,7 +114,11 @@ Every stage reports PASS, FAIL, SKIP or UNAVAILABLE, and a missing tool never co
 
 ## Licence
 
-No licence file is present in this repository. No licence has been selected by the owner, so public redistribution terms are undefined (`docs/RELEASE-GATES.md`). Do not redistribute this source or its binaries until the owner selects a licence.
+ShaderWall is licensed under the GNU General Public License, version 3 only (GPL-3.0-only). The full text is in [LICENSE](LICENSE).
+
+Copyright (C) 2026 s-ilent.
+
+The settings editor uses Dear ImGui, which is licensed under the MIT Licence. Its notice is in `ShaderWallSettings-ImGui-LICENSE.txt` and is included in distribution packages.
 
 ## References
 
@@ -143,3 +147,4 @@ No licence file is present in this repository. No licence has been selected by t
 | [src/settings.h](src/settings.h) | Settings fields, defaults and limits. |
 | [src/multi_settings.h](src/multi_settings.h) | Profile format and monitor-section limits. |
 | [src/display_controls.h](src/display_controls.h) | Per-display controls exposed by the editor. |
+| [LICENSE](LICENSE) | GNU General Public License version 3. |

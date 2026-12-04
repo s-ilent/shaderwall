@@ -41,3 +41,6 @@ build/compile_commands.json
 
 # MSVC /analyze output
 *.nativecodeanalysis.xml
+
+# Accidentally committed tree snapshot
+ShaderWall.zip

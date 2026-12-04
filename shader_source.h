@@ -16,6 +16,7 @@ inline Kind kind(const Path& path) {
 }
 inline const wchar_t* extension(Kind k){switch(k){case Kind::Hlsl:return L".hlsl";case Kind::Glsl:return L".glsl";case Kind::Json:return L".json";case Kind::Dxbc:return L".dxbc";case Kind::Package:return L".swp";}return L"";}
 inline std::string read(const Path& p){
+    std::error_code ec;if(!std::filesystem::is_regular_file(p,ec))throw std::runtime_error("Cannot open shader file");
     std::ifstream in(p,std::ios::binary);if(!in)throw std::runtime_error("Cannot open shader file");
     std::ostringstream out;out<<in.rdbuf();if(in.bad())throw std::runtime_error("Cannot read shader file");return out.str();
 }
@@ -56,11 +57,7 @@ inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool h
     auto bytes=read(output.path);if(bytes.size()<32||bytes.compare(0,4,"DXBC")!=0)throw std::runtime_error("Compiler did not return DXBC");return bytes;
 }
 struct Loaded {Kind type;std::string source,bytecode;};
-inline Loaded prepare(const Path& path,HANDLE stop,bool hdr=false){auto k=kind(path);
-    // A missing or unreadable path must report the same "Cannot open shader file" as every other
-    // kind, so leave the size test to a successful stat and let read() raise the error.
-    std::error_code sizeError;auto size=std::filesystem::file_size(path,sizeError);
-    if(k==Kind::Package&&!sizeError&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop,hdr);return s;}
+inline Loaded prepare(const Path& path,HANDLE stop,bool hdr=false){auto k=kind(path);if(k==Kind::Package){std::error_code ec;auto size=std::filesystem::file_size(path,ec);if(!ec&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");}Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop,hdr);return s;}
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 inline bool uses_date(const std::string& bytes){

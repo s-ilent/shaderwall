@@ -1,65 +1,64 @@
-# ShaderWall 0.4-HDR candidate
+# ShaderWall 0.5 candidate — persistent settings and desktop recovery
 
-An isolated HDR extension of the exact distributed 0.4 source candidate (archive SHA-256 `6f833ca159a2aac61116df9b473febe8cf547d7153c700572f2f426e5a37473c`). The original 0.4 archive remains untouched. **0.4 validation and this Windows HDR validation are pending.** Apply any concrete 0.4 validation fixes before merging these changes. See `README-0.4.md` for inherited features and use.
+Based on the distributed 0.4-HDR source, with the reported Codex 0.4 package-path fix reconstructed in `shader_source.h`. Codex has validated the 0.4 and HDR rendering paths on Windows; this new candidate has not been built or executed on Windows. See `README-0.4-HDR.md`, `README-0.4.md`, `README-0.3.md` and `README-0.2.md` for inherited features. Their historical validation status and commands describe their own versions, not this candidate.
 
-## Quick start
+## Build and usage
 
-Build with `build.cmd` in an x64 Native Tools Command Prompt for Visual Studio. Windows HDR must already be active on the selected display. ShaderWall never changes OS HDR, display modes or registry settings.
+Run `build.cmd` from the x64 Native Tools Command Prompt. There are no new third-party runtime dependencies.
 
 ```bat
 ShaderWall.exe --list
-ShaderWall.exe --hdr-info --monitor 0
-ShaderWall.exe --hdr --fps 20 --scale 0.5
+ShaderWall.exe --monitor 1 --hdr --fps 20 --scale 0.5 --save-settings
+ShaderWall.exe --print-settings
+ShaderWall.exe
 ```
 
-The default HDR shader is `shaders/hdr-aurora.hlsl`, a dark moving aurora with narrow highlights. `--hdr-info` prints DXGI output properties and exits without creating a wallpaper window or a rendering device. Reported min/max/full-frame luminances are driver/OS data, not calibrated measurements of actual output.
+Use the index reported by `--list`, not the number in DISPLAY1/DISPLAY2. Verify the actual monitor first; `--hdr-info --monitor N` reports HDR state. Saving settings exits without starting the renderer. HDR must be enabled in Windows when the HDR wallpaper is actually started. `--save-settings` checks that the shader file exists and is a supported input type, not that it compiles or matches HDR mode. It does not require HDR to be currently active.
 
-For a deliberately short, user-supervised test of five small neutral patches (40, 80, 200, 400, 1000 nominal nits):
+### Settings file
 
-```bat
-ShaderWall.exe --hdr --shader shaders\hdr-test.hlsl --seconds 15 --fps 10
+Default: `%LOCALAPPDATA%\ShaderWall\settings.ini`. It is read automatically if present and only written by explicit `--save-settings`. No registry, installer, autostart, network, or service changes. `--config FILE` chooses a separate profile; a missing explicit profile is an error except when creating it with `--save-settings`. `--no-config` uses built-in defaults and CLI overrides only. `--print-settings` prints effective settings without starting the renderer or writing a file. Command-line settings take precedence; they are not persisted without `--save-settings`. Benchmark parameters, preview, duration and statistics are transient. To compare precisely with earlier versions, pass `--no-config --no-recovery` as appropriate.
+
+The format is strict versioned UTF-8 key=value, not general TOML/INI. No escaping/quoting or inline comments; lines beginning with `#` and blank lines are allowed. Whitespace in shader paths is literal. Duplicate keys, unknown keys, malformed UTF-8, bad ranges and unknown versions are rejected. The maximum file size is 64 KiB. Saving writes a new unique sibling temporary file, flushes it, then replaces the destination with `MoveFileExW`. Failed replacement must retain the previous file. No automatic rewrite or reset of malformed settings; use `--no-config` to start with defaults.
+
+Example:
+
+```ini
+version=1
+shader=
+monitor=primary
+fps=20
+scale=0.5
+hdr=false
+pause=true
+recovery=true
 ```
 
-Do not leave the diagnostic pattern on an OLED. This is a visual test, not an HDR calibration procedure. Use a suitable meter for physical output validation. Avoid large bright static regions. Ordinary custom shaders are not brightness-limited by the host.
+An empty shader value selects the SDR or HDR built-in relative to the executable. Explicit CLI shader paths resolve relative to the current directory; manually written relative settings paths resolve relative to the settings file. Saving an explicit shader records its absolute path. Saving the built-in default leaves it empty. `--hdr` / `--sdr`, `--pause` / `--no-pause`, and `--recover` / `--no-recovery` are explicit overrides.
 
-## Colour contract
+The monitor value is `primary` (follow current primary) or an OS-provided monitor device interface path, captured by `--monitor N --save-settings`. Numeric indices are not stored. This avoids selecting a different screen after ordinary re-enumeration. The interface path is not a permanent physical serial number: changing GPU ports, drivers or docking configuration may change it. Missing or ambiguous saved monitor at startup is an explicit failure, not an automatic fallback. Use `--list` and select the intended monitor again. A cloned view with ambiguous identity cannot be pinned. Settings support one selected display per process, not a multi-monitor profile manager.
 
-`--hdr` is explicit native HDR authoring mode, **not** an SDR enhancement switch. Shader `mainImage` emits linear scRGB (linear Rec.709/sRGB primaries and D65, extended range). Neutral RGB `(1,1,1)` corresponds to 80 nominal nits when Windows HDR is active. For a neutral value, divide the desired nits by 80: 100 nits -> 1.25, 200 -> 2.5, 400 -> 5, 1000 -> 12.5. For arbitrary RGB, luminance is 80 times the linear Rec.709 luminance dot product; these are not per-channel absolute nits. Values above 1 and negative components can encode HDR/wide gamut, subject to display gamut mapping. Return finite values within FP16 range. The wrapper forces output alpha to one for an opaque wallpaper but does not saturate HDR RGB. There is no automatic gamut mapping, tone mapping, SDR white scaling, peak brightness clamp, PQ encoding or HDR10 metadata. DWM performs output conversion; physical luminance depends on the display, Windows calibration, ABL, and tone mapping.
+## Recovery behavior
 
-```hlsl
-void mainImage(out float4 c, float2 p) {
-    // 200-nit neutral highlight in the upper-left corner of a dim background.
-    float2 uv = p / iResolution.xy;
-    c = float4((uv.x < .05 && uv.y > .95) ? float3(2.5,2.5,2.5) : float3(.01,.01,.01), 1);
-}
-```
+Enabled by default for normal wallpaper and live stats. Disabled for preview and benchmarks (a topology change must invalidate/interrupt a benchmark rather than mix measurement conditions). `--no-recovery` retains the stop-on-change policy. The initial renderer still fails fast on invalid input, unavailable selected monitor or HDR disabled. Initial host discovery can retry if the desktop host is absent.
 
-Do not feed existing SDR Shadertoy output directly to HDR mode unless you intentionally reinterpret it as linear. Existing SDR wallpapers should omit `--hdr` even when Windows HDR is on, so Windows can manage their SDR appearance. To intentionally lift SDR content in a new HDR shader, decode sRGB to linear before scaling by desired SDR white / 80. Do not apply sRGB or PQ OETF to linear scRGB output.
+Recovery triggers: `TaskbarCreated`, `WM_DISPLAYCHANGE`, missing or changed desktop host/window, incorrect icon-relative z-order, loss of HDR on the selected screen, and recoverable D3D11 device removal/reset/access loss. Host and device checks are limited to 250 ms intervals; HDR checks are at 2 s intervals while awake/unlocked. Use of the registered shell message is documented by Microsoft; Progman/WorkerW embedding itself remains an undocumented, version-dependent technique. Validate the host and its owning process, and verify raised-desktop icon ordering before/after showing our window. Never fall back to an overlay or bring it to the foreground.
 
-## File formats
+On recovery, hide the old window if still owned, release renderer/telemetry, destroy our window if still owned, and wait on messages/stop event. Do not recreate while locked or asleep. Re-enumerate displays, resolve the saved selector, verify HDR if requested, discover the desktop host, recreate geometry/device/swapchain, reload the last successfully loaded shader/package, and show only if the attachment is still safe. Animation time and feedback state reset; these are GPU resources, not persistent session state. A valid hot reload replaces the retained source/bytecode; failed reload leaves the prior shader active. No fallback to SDR or a different pinned monitor. No catch-up frames. Live stats start a new window of measurements. Benchmark reports stay partial on interruption.
 
-- Native HLSL: `--hdr --shader path.hlsl` selects an unclamped final wrapper. Omitting `--hdr` retains the original SDR wrapper byte-for-byte.
-- GLSL or single-pass Shadertoy JSON: `--hdr --shader path.glsl` or `.json` passes the HDR option to the existing compiler. Compiler cache keys include the wrapper, so SDR and HDR cannot share incompatible compiled output. Updating the compiler implementation will invalidate older cache keys once.
-- Offline DXBC: `python tools\compile_shader.py path.glsl --hdr -o path.dxbc`, then `ShaderWall.exe --hdr --shader path.dxbc`. Bare DXBC is not self-describing; the user must select the matching output mode. Legacy compiled bytecode cannot be unclamped by switching the swapchain. The loader cannot reliably infer the encoding from reflection.
-- Graph: `python tools\pack_wallpaper.py authored-hdr.json --hdr --assets assets.json -o hdr.swp`, then `ShaderWall.exe --hdr --shader hdr.swp`. If there are no external textures, omit `--assets`. The HDR package magic is `SWPH`; legacy `SWP1` remains SDR. Mode mismatches are rejected (also on hot reload). Buffer A-D code and RGBA32F surfaces are unchanged; only the final Image output wrapper differs. Packages still need no compiler tools at runtime. Imported image assets remain RGBA8 or RGBA8 sRGB; native EXR/RGBE/HDR asset decoding is outside this change.
+Retries: eight attempts with waits of 1, 2, 4, 8, 8, 8, 8, 8 seconds (47 seconds total waits, excluding attachment work and time paused for lock/display-off). Retry budget resets after 30 seconds of healthy attachment. Exhaustion exits nonzero; cancellation remains supported. Device-hung or other non-recoverable device reasons detected in the running renderer stop rather than repeatedly restart that GPU workload. No attempt to restart Explorer, change modes, force focus, or toggle HDR. Actual Windows recovery has yet to be tested; no claim that all shell variants are supported.
 
-## Presentation and overhead
+## Validation
 
-HDR uses the existing DirectComposition flip-sequential swapchain with two buffers and frame latency one, but requests `DXGI_FORMAT_R16G16B16A16_FLOAT` and explicitly sets `DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709` after checking `DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT`. No new postprocess pass, no per-frame conversion on the CPU, no shader compilation while presenting, no mandatory third-party dependencies. The single-pass SDR path does not allocate any additional textures or query HDR state. FP16 doubles the swapchain bytes/pixel; DWM's actual HDR composition cost must be measured.
+Portable tests: `settings_test.cpp` 53 assertions, Clang C++17 `-Wall -Wextra -Werror`, ASan/UBSan. Python unittest discovery: 63 discovered, 57 pass and 6 Windows-only settings tests skipped (discovery includes inherited compiler cases imported by HDR/package tests). Existing pacing, metrics, package parsing/scheduling, HDR mode and report fixtures pass. Compiler tests use mock tool outputs; Windows rendering validation remains outstanding.
 
-Selected display detection uses `IDXGIOutput6::GetDesc1`, matched by GDI display name across DXGI adapters. HDR starts only when the output advertises PQ/BT.2020 active colour space. The HDR-only probe checks the state at 2 s intervals while awake/unlocked, refreshing the factory if stale; a detected loss of HDR stops the wallpaper with diagnostics. The existing display/topology-change exit policy remains. Restart ShaderWall after changing HDR or display topology. The probe is not a guarantee that every driver reports mode changes immediately. Preview placement now follows the selected monitor.
+### Codex handoff
 
-Benchmark JSON reports `output_color_space` and `swapchain_format`. The HDR solid baseline is the original dark solid decoded to linear at 80-nit reference white; do not directly compare SDR and HDR solid appearance unless actual SDR white is known. NVML board measurements exclude display electrical power and DWM cannot be isolated by draw timestamps. Compare identical Windows HDR settings, scale, FPS and shaders; record composition/board cost, not just GPU draw time.
+1. Preserve the validated 0.4-HDR tree/binary. Compare `shader_source.h` against Codex's actual fix: this candidate reconstructs the reported behavior, not a byte-identical claim. Keep the changes minimal.
+2. Build at `/W4`, run `validate_settings.cmd`. It builds and tests portable settings policy, isolated CLI profile creation/overrides/Unicode/relative paths/blocked atomic replacement, and private hidden-window notifications/order/wait/cancel checks. These tests never restart the shell or create a visible wallpaper. Verify settings files are not modified by ordinary overrides or rejected saves, and the default LocalAppData path is correct. Ensure no changes to the user's actual saved settings (use temporary profiles or `--no-config`).
+3. Run `validate_glsl.cmd`, `validate_graph.cmd`, `validate_hdr.cmd` (HDR tests only when appropriate). Verify missing/directory/oversize package diagnostics. Use application-owned render targets, not desktop capture. Preserve the previous GPU/benchmark behavior.
+4. Verify monitor selection via `--list`, `--print-settings --monitor N` and an isolated config. Dell and EVE must resolve correctly, not by ordinal. Missing pinned ID must refuse to start. Check default primary mode separately.
+5. Only with explicit user permission and supervision: run a bounded wallpaper, have the user perform Explorer restart or display configuration changes, verify correct reattachment, icon-relative ordering, no focus theft, no duplicate windows or orphan process; test HDR loss/restoration and monitor unplug/replug if appropriate. Test a corrupt shader edit followed by recovery: prior valid shader retained; multipass feedback resets. Verify retries and clean Ctrl+C during backoff. Do not simulate by forcibly restarting Explorer or locking/toggling the display on the user's active desktop. The hidden-window tests establish notification plumbing only, not end-to-end shell recovery.
+6. Compare normal single-pass and HDR pacing/timing with `--no-config` against the 0.4-HDR baseline. Record any overhead of host/device polling and retained shader/package memory. Benchmark interruption must not silently resume or merge conditions. No power claims from noisy readings. Physical HDR remains unverified.
 
-## Validation and Codex handoff
-
-Portable results (Linux): compiler orchestration 18/18; package importer 15/15; new HDR tests 6/6; existing pacing 5/5 and metrics 18/18; package truncation, feedback scheduling and HDR package/mode tests pass with ASan/UBSan; both SDR/HDR report metadata and CSV/JSON/per-pass consistency pass. Portable compiler stages use mock output. The FP16 expected bit patterns were checked independently using Python struct half encoding. No Windows SDK, real GLSL compiler chain, D3D11 or DWM execution available here.
-
-1. Finish 0.4 validation first, preserve its source and binary. This branch has not inherited any as-yet-unreported 0.4 fixes. Merge such fixes narrowly; no other architectural changes.
-2. Build at `/W4`. Run `validate_glsl.cmd` and `validate_graph.cmd` unchanged to guard SDR behavior.
-3. With Windows HDR already enabled by the user, run `validate_hdr.cmd`. It compiles real HDR GLSL and a small feedback graph, then runs a WARP offscreen readback: native SDR clamp control, native HDR, translated HDR, two HDR feedback frames (160 exact FP16 channel comparisons). Checks negative values, 2.5, 12.5, coordinates, and forced opaque alpha. It separately tests hardware FP16 composition swapchain creation, colour-space acceptance and latency handle without creating an HWND. **Neither test establishes physical HDR output.** If actual colour-space support or swapchain setup fails, report the HRESULT rather than silently falling back to SDR.
-4. Run `ShaderWall.exe --hdr-info --monitor N` and record selected display and active colour space. Test package mode mismatch, corrupt reload and offline DXBC/SWPH without tool dependencies using non-disruptive/offscreen checks where possible.
-5. Only with explicit user permission: a bounded HDR wallpaper run, confirming the visible output and desktop interactions. Test HDR off/on manually with the user controlling the switch. Do not change settings, launch topmost windows, manipulate foreground, lock the session or capture the desktop. A meter or independent user observation is needed to establish actual HDR highlight output. Do not claim that a successful FP16 readback proves DWM's final output is correct.
-6. With permission and a quiet desktop, benchmark native SDR and HDR (both with Windows HDR enabled), and HDR HLSL/GLSL at matched resolution and FPS. Record all measurements and note noisy board-power results as inconclusive. Confirm no regression in pacing and no extra render pass.
-
-References: Microsoft [Use DirectX with Advanced Color](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range), [DXGI color spaces](https://learn.microsoft.com/en-us/windows/win32/api/dxgicommon/ne-dxgicommon-dxgi_color_space_type), [CheckColorSpaceSupport](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiswapchain3-checkcolorspacesupport).
+References: Microsoft [EnumDisplayDevicesW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaydevicesw), [The Taskbar](https://learn.microsoft.com/en-us/windows/win32/shell/taskbar).

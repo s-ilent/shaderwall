@@ -1,0 +1,87 @@
+"""Windows CLI integration tests; no renderer, desktop capture, or foreground changes."""
+import ctypes
+from ctypes import wintypes
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+EXE = Path(__file__).resolve().parents[1] / 'ShaderWall.exe'
+
+@unittest.skipUnless(os.name == 'nt', 'Windows-only integration')
+class SettingsCLI(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='shaderwall-settings-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.config = self.root / 'profile.ini'
+        self.shader = self.root / 'space \u661f = #.hlsl'
+        self.shader.write_text('void mainImage(out float4 c,float2 p){c=float4(0,0,0,1);}', encoding='utf-8')
+    def run_cli(self, *args, success=True):
+        p = subprocess.run([str(EXE), *map(str,args)], cwd=self.root,
+                           capture_output=True, timeout=15)
+        if success:
+            self.assertEqual(p.returncode,0,repr(p.stdout+p.stderr))
+        else:
+            self.assertNotEqual(p.returncode,0,repr(p.stdout+p.stderr))
+        return p
+    def print_config(self,*args):
+        result = self.run_cli('--config',self.config,'--print-settings',*args)
+        return dict(line.split('=',1) for line in result.stdout.decode('utf-8').splitlines())
+    def test_save_and_overrides(self):
+        self.run_cli('--config',self.config,'--shader',self.shader,'--fps','17.5','--scale','.375',
+                     '--hdr','--no-pause','--no-recovery','--save-settings')
+        original=self.config.read_bytes()
+        d=self.print_config()
+        self.assertEqual(d['shader'],str(self.shader));self.assertEqual(float(d['fps']),17.5)
+        self.assertEqual(float(d['scale']),.375);self.assertEqual(d['hdr'],'true')
+        self.assertEqual(d['pause'],'false');self.assertEqual(d['recovery'],'false')
+        d=self.print_config('--fps',30,'--sdr','--pause','--recover')
+        self.assertEqual(float(d['fps']),30);self.assertEqual(d['hdr'],'false')
+        self.assertEqual(d['pause'],'true');self.assertEqual(d['recovery'],'true')
+        self.assertEqual(self.config.read_bytes(),original)
+        self.run_cli('--config',self.config,'--fps',25,'--save-settings')
+        self.assertEqual(float(self.print_config()['fps']),25)
+        self.assertFalse(list(self.root.glob('*.tmp')))
+    def test_relative_shader(self):
+        folder=self.root/'settings';folder.mkdir();self.config=folder/'profile.ini'
+        self.config.write_text('version=1\nshader=../'+self.shader.name+'\n',encoding='utf-8')
+        self.assertEqual(Path(self.print_config()['shader']),self.shader)
+    def test_invalid_and_missing(self):
+        self.run_cli('--config',self.config,'--print-settings',success=False)
+        self.config.write_bytes(b'version=1\nfps=nan\n');original=self.config.read_bytes()
+        self.run_cli('--config',self.config,'--save-settings',success=False)
+        self.assertEqual(self.config.read_bytes(),original)
+        self.run_cli('--no-config','--print-settings')
+        self.run_cli('--no-config','--config',self.config,'--print-settings',success=False)
+    def test_failed_replace_retains_file(self):
+        self.run_cli('--config',self.config,'--shader',self.shader,'--save-settings')
+        original=self.config.read_bytes()
+        k=ctypes.WinDLL('kernel32',use_last_error=True)
+        k.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+        k.CreateFileW.restype=wintypes.HANDLE
+        k.CloseHandle.argtypes=[wintypes.HANDLE];k.CloseHandle.restype=wintypes.BOOL
+        # Read/write sharing, intentionally omit FILE_SHARE_DELETE to block atomic replacement.
+        h=k.CreateFileW(str(self.config),0x80000000,3,None,3,0x80,None)
+        self.assertNotEqual(h,ctypes.c_void_p(-1).value)
+        try:
+            self.run_cli('--config',self.config,'--fps',21,'--save-settings',success=False)
+        finally:
+            k.CloseHandle(h)
+        self.assertEqual(self.config.read_bytes(),original)
+        self.assertFalse(list(self.root.glob('*.tmp')))
+    def test_saved_default_remains_dynamic(self):
+        self.run_cli('--config',self.config,'--save-settings')
+        self.assertIn(b'shader=\n',self.config.read_bytes())
+        self.assertEqual(Path(self.print_config('--hdr')['shader']).name,'hdr-aurora.hlsl')
+        self.assertEqual(Path(self.print_config('--sdr')['shader']).name,'aurora.hlsl')
+    def test_benchmark_does_not_save(self):
+        self.run_cli('--config',self.config,'--shader',self.shader,'--save-settings')
+        original=self.config.read_bytes()
+        self.run_cli('--config',self.config,'--benchmark','--save-settings',success=False)
+        self.assertEqual(self.config.read_bytes(),original)
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)

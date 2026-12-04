@@ -99,7 +99,7 @@ struct Editor {
     HWND hwnd;Appearance& appearance;int section=0,lastTab=-1;fs::path config,dir;bool custom=false,loaded=false;std::optional<std::string> original;swmulti::Config base,draft;
     std::vector<Monitor> displays;std::vector<std::string> descriptions;std::vector<int> hdrStates;
     int selected=-1,available=-1;std::string status;bool error=false;Process start,saver;std::unique_ptr<swpreview::Preview> preview;ID3D11Device* device=nullptr;ID3D11DeviceContext* context=nullptr;fs::path previewPath;bool previewHdr=false;std::optional<std::string> diagnosticText;Clock::time_point diagnosticPoll{};swdiag::History diagnosticHistory;unsigned diagnosticSlot=0;int diagnosticVertices=0;bool diagnosticCollect=true,diagnosticLeaseActive=false;bool closeRequested=false;
-    swlibrary::ImportJob importJob;std::vector<swlibrary::Entry> library;bool diagnosticConnected=false;ID3D11ShaderResourceView* headerMark=nullptr;std::string activeDisplay;bool libraryLoaded=false,libraryPreview=false,importHdr=false,refreshLibraryPending=false,refreshRequested=false;int librarySelected=-1;std::string libraryFilter,importTitle,importSource,importAssets;swgallery::ThumbnailCache galleryCache;int galleryMode=0;
+    swlibrary::ImportJob importJob;std::vector<swlibrary::Entry> library;bool diagnosticConnected=false;ID3D11ShaderResourceView* headerMark=nullptr;bool seedLibrary=false;std::vector<fs::path> thumbnailQueue;Clock::time_point thumbnailNext{};int thumbnailTotal=0,thumbnailDone=0;std::string activeDisplay;bool libraryLoaded=false,libraryPreview=false,importHdr=false,refreshLibraryPending=false,refreshRequested=false;int librarySelected=-1;std::string libraryFilter,importTitle,importSource,importAssets;swgallery::ThumbnailCache galleryCache;int galleryMode=0;
     explicit Editor(HWND w,fs::path p,bool c,ID3D11Device* d,ID3D11DeviceContext* ctx,Appearance& a,bool fixture=false):hwnd(w),appearance(a),config(std::move(p)),dir(app_dir()),custom(c),device(d),context(ctx){if(!fixture)refresh();else libraryLoaded=true;reload();}
     template<class F> void action(F&& fn){try{fn();error=false;}catch(const std::exception& e){status=e.what();error=true;}}
     bool dirty()const {if(!loaded)return false;try{return swmulti::serialize(base)!=swmulti::serialize(draft);}catch(...){return true;}}
@@ -146,7 +146,58 @@ inline std::string edid_monitor_name(const std::wstring& device){
     void preview_panel(bool fromLibrary=false){if(!preview)return;try{if(libraryPreview!=fromLibrary){preview.reset();return;}if(!fromLibrary){auto p=swsettings::resolve_shader(settings(),config,dir);if(p!=previewPath||settings().hdr!=previewHdr){preview.reset();return;}}preview->tick(Clock::now());}catch(const std::exception& e){status=e.what();error=true;preview.reset();return;}if(preview->frame){float width=std::min((fromLibrary?560.f:320.f)*ImGui::GetStyle().FontScaleDpi*ImGui::GetStyle().FontScaleMain,ImGui::GetContentRegionAvail().x);if(width>1)ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())),ImVec2(width,width*180.f/320.f));}ImGui::TextDisabled(previewHdr?"HDR preview tone-mapped to SDR; not a luminance reference.":"SDR preview, reduced resolution.");if(preview->ended)ImGui::TextDisabled("Preview finished; last frame retained.");}
     fs::path library_root()const{return swsettings::default_path().parent_path()/L"library";}
     void select_library(int i){if(i!=librarySelected){preview.reset();librarySelected=i;}}
-    void refresh_library(const fs::path& select={}){auto target=select;if(target.empty()&&librarySelected>=0&&static_cast<size_t>(librarySelected)<library.size())target=library.at(static_cast<size_t>(librarySelected)).folder;auto next=swlibrary::scan(library_root());library=std::move(next);libraryLoaded=true;galleryCache.clear();librarySelected=-1;preview.reset();for(size_t j=0;j<library.size();++j)if(library[j].folder==target)librarySelected=static_cast<int>(j);}
+    void seed_library(){
+        struct Seed{const wchar_t* file;const char* title;bool hdr;};
+        static const Seed seeds[]={
+            {L"aurora.hlsl","Aurora",false},
+            {L"gradient.hlsl","Gradient",false},
+            {L"static-gradient.hlsl","Static Gradient",false},
+            {L"caustic-folds.hlsl","Caustics: Folds",false},
+            {L"caustic-jacobian.hlsl","Caustics: Jacobian",false},
+            {L"caustic-voronoi.hlsl","Caustics: Voronoi",false},
+            {L"caustic-basin.hlsl","Caustics: Basin",false},
+            {L"hdr-aurora.hlsl","Aurora HDR",true}};
+        const fs::path dir=app_dir()/L"shaders";
+        int added=0;
+        for(const auto& s:seeds){
+            const fs::path source=dir/s.file;
+            std::error_code ec;
+            if(!fs::is_regular_file(source,ec))continue;
+            try{swlibrary::import_wallpaper(library_root(),app_dir(),source,{},s.title,s.hdr,stopEvent);++added;}
+            catch(const std::exception&){}
+        }
+        if(added)status="Added "+std::to_string(added)+" bundled wallpapers to the library.";
+    }
+    void queue_thumbnails(){
+        thumbnailQueue.clear();
+        for(const auto& e:library){
+            std::error_code ec;
+            if(fs::exists(e.folder/L"thumbnail.rgba",ec))continue;
+            thumbnailQueue.push_back(e.folder);
+        }
+        thumbnailTotal=static_cast<int>(thumbnailQueue.size());thumbnailDone=0;
+        thumbnailNext=Clock::now();
+    }
+    // One thumbnail per slice keeps the dialog responsive; rendering happens on
+    // the UI thread because the D3D11 immediate context is not shareable.
+    void pump_thumbnails(){
+        if(thumbnailQueue.empty()||!device)return;
+        const auto now=Clock::now();
+        if(now<thumbnailNext)return;
+        thumbnailNext=now+std::chrono::milliseconds(120);
+        const auto folder=thumbnailQueue.back();thumbnailQueue.pop_back();
+        try{
+            const auto item=swlibrary::entry(folder);
+            auto loaded=shader_source::prepare(item.payload,stopEvent);
+            swpreview::Preview shot(device,context,loaded,item.hdr);
+            shot.tick(Clock::now());
+            const auto pixels=swlibrary::capture(device,context,shot.image.Get());
+            if(pixels.size()==swlibrary::thumbBytes)swsettings::atomic_save_bytes(folder/L"thumbnail.rgba",pixels);
+        }catch(const std::exception&){}
+        ++thumbnailDone;
+        if(thumbnailTotal)status="Generating thumbnails ("+std::to_string(thumbnailDone)+"/"+std::to_string(thumbnailTotal)+").";
+    }
+    void refresh_library(const fs::path& select={}){auto target=select;if(target.empty()&&librarySelected>=0&&static_cast<size_t>(librarySelected)<library.size())target=library.at(static_cast<size_t>(librarySelected)).folder;auto next=swlibrary::scan(library_root());library=std::move(next);libraryLoaded=true;queue_thumbnails();galleryCache.clear();librarySelected=-1;preview.reset();for(size_t j=0;j<library.size();++j)if(library[j].folder==target)librarySelected=static_cast<int>(j);}
     std::optional<fs::path> pick_import(bool assets){ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Import file dialog");COMDLG_FILTERSPEC filter[]={{assets?L"Local asset map":L"Wallpaper source",assets?L"*.json":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"}};require(dlg->SetFileTypes(1,filter),"Import filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Import options");auto hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return std::nullopt;require(hr,"Import selection");ComPtr<IShellItem> item;require(dlg->GetResult(&item),"Selected file");PWSTR raw=nullptr;require(item->GetDisplayName(SIGDN_FILESYSPATH,&raw),"Import path");std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> guard(raw,CoTaskMemFree);return fs::path(raw);}
     void poll_import(){if(!importJob.active())return;try{auto completed=importJob.poll();if(completed){refresh_library(completed->folder);status="Imported. Select the wallpaper on a display, then save.";error=false;}}catch(const std::exception& e){status=e.what();error=true;}}
     int find_wallpaper(const swsettings::Settings& s)const{
@@ -258,6 +309,7 @@ inline std::string edid_monitor_name(const std::wstring& device){
         swui::row({swui::button("Enable start at sign-in",[&]{autostart(true);},!custom&&original.has_value()&&!dirty()),swui::button("Disable start at sign-in",[&]{autostart(false);},!custom),swui::button("Refresh displays",[&]{refreshRequested=true;})});
         if(ImGui::CollapsingHeader("Profile details")){ImGui::TextWrapped("%s",config.u8string().c_str());bool all=draft.all;swui::form("mode",{swui::toggle("Manage all displays",all)});if(all!=draft.all)action([&]{auto next=draft;next.all=all;swmulti::validate(next);draft=std::move(next);});for(size_t i=0;i<draft.outputs.size();++i)if(display_index(draft.outputs[i].settings)<0){ImGui::PushID(static_cast<int>(i));ImGui::TextWrapped("%s (disconnected)",draft.outputs[i].name.c_str());if(ImGui::Button("Remove profile")){action([&]{sweditor::remove(draft,i);});ImGui::PopID();break;}ImGui::PopID();}}
     }
+    void library_tab(){selected=-1;library_panel(draft.defaults);preview_panel();}
     void general_page(){selected=-1;general();performance();
         if(ImGui::CollapsingHeader("Default settings for new displays"))monitor_settings(draft.defaults,-1);
         if(ImGui::CollapsingHeader("Appearance",ImGuiTreeNodeFlags_DefaultOpen))appearance_panel();
@@ -274,15 +326,17 @@ inline std::string edid_monitor_name(const std::wstring& device){
         swui::row({swui::button("Save appearance",[&]{action([&]{swsettings::atomic_save_bytes(appearance.path,swtheme::serialize(p));status="Appearance saved.";});},true,&c),swui::button("Reset",[&]{p=swtheme::Preferences{};}),swui::button("Import...",[&]{action([&]{auto f=pick_theme(false);if(f){p=swtheme::load(*f);status="Appearance imported. Save appearance to persist.";}});}),swui::button("Export...",[&]{action([&]{auto f=pick_theme(true);if(f){std::error_code ec;if(fs::equivalent(*f,config,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(config).lexically_normal())throw std::runtime_error("Choose a different file from your wallpaper profile");swsettings::atomic_save_bytes(*f,swtheme::serialize(p));status="Appearance exported.";}});})});
     }
     void draw(){
+        if(seedLibrary){seedLibrary=false;library=swlibrary::scan(library_root());if(library.empty()){seed_library();library=swlibrary::scan(library_root());}libraryLoaded=true;queue_thumbnails();}
+        pump_thumbnails();
         galleryCache.begin_frame();if(refreshRequested){refreshRequested=false;auto old=activeDisplay;refresh();section=0;for(size_t i=0;i<displays.size();++i)if(utf8(displays[i].id.empty()?displays[i].name:displays[i].id)==old)section=static_cast<int>(i+1);lastTab=-1;}if(refreshLibraryPending){refreshLibraryPending=false;action([&]{refresh_library();});}poll_import();
         auto* viewport=ImGui::GetMainViewport();ImGui::SetNextWindowPos(viewport->WorkPos);ImGui::SetNextWindowSize(viewport->WorkSize);ImGui::Begin("ShaderWall settings",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
         auto palette=appearance.colors();auto scale=swui::scale();
-        std::vector<swui::Tab> tabs;tabs.reserve(displays.size()+1);tabs.push_back({"general","General"});for(size_t i=0;i<displays.size();++i){auto id=utf8(displays[i].id.empty()?displays[i].name:displays[i].id);tabs.push_back({id,i<descriptions.size()&&!descriptions[i].empty()?descriptions[i]:utf8(displays[i].name)});}
+        std::vector<swui::Tab> tabs;tabs.reserve(displays.size()+2);tabs.push_back({"general","General"});for(size_t i=0;i<displays.size();++i){auto id=utf8(displays[i].id.empty()?displays[i].name:displays[i].id);tabs.push_back({id,i<descriptions.size()&&!descriptions[i].empty()?descriptions[i]:utf8(displays[i].name)});}tabs.push_back({"library","Library"});
         if(section<0||static_cast<size_t>(section)>=tabs.size())section=0;
         bool modified=dirty();const std::string summary=error?"Action failed":loaded&&modified?(sweditor::live_compatible(base,draft)?"Unsaved changes - live update available":"Unsaved changes - restart required"):status;const auto statusColor=error?palette.error:modified?palette.warning:palette.muted;
         swui::workspace(tabs,section,lastTab,reinterpret_cast<ImTextureID>(headerMark),SW_VERSION_LABEL,[&](int tab){
             auto id=tabs.at(static_cast<size_t>(tab)).id;if(activeDisplay!=id){preview.reset();activeDisplay=id;}
-            if(tab==0){galleryCache.clear();general_page();}else display_page(tab-1);
+            if(tab==0){galleryCache.clear();general_page();}else if(tab==static_cast<int>(displays.size())+1)library_tab();else display_page(tab-1);
         },{swui::status_slot(summary,statusColor),swui::button("Details",[&]{ImGui::OpenPopup("Status details");}),swui::button("Reload",[&]{if(dirty())ImGui::OpenPopup("Discard changes?");else reload();}),swui::button("Apply",[&]{save();},loaded&&(modified||!original.has_value()),&palette)});
         if(ImGui::BeginPopupModal("Discard changes?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){ImGui::TextUnformatted("Discard unsaved edits and reload the profile?");swui::row({swui::button("Discard",[&]{reload();ImGui::CloseCurrentPopup();}),swui::button("Cancel",[]{ImGui::CloseCurrentPopup();})});ImGui::EndPopup();}
         ImGui::SetNextWindowSize(ImVec2(480*scale,260*scale),ImGuiCond_Appearing);if(ImGui::BeginPopupModal("Status details",nullptr,ImGuiWindowFlags_NoSavedSettings)){if(ImGui::BeginChild("##message",ImVec2(0,-ImGui::GetFrameHeightWithSpacing()),ImGuiChildFlags_None)){ImGui::TextWrapped("%s",summary.c_str());if(summary!=status)ImGui::TextWrapped("%s",status.c_str());}ImGui::EndChild();if(ImGui::Button("Close"))ImGui::CloseCurrentPopup();ImGui::EndPopup();}ImGui::End();
@@ -329,7 +383,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
             {if(!exportDir.empty()){std::ofstream seeded(probe,std::ios::binary);seeded<<"version=2\nmode=independent\n[defaults]\nshader=\nfps=20\nscale=0.5\nhdr=false\npause=true\nrecovery=true\n""\n[monitor:Dell S3225QC]\ndevice=\\\\?\\DISPLAY#DELD1B9#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}\nfps=20\nhdr=true\n""\n[monitor:Spectrum One]\ndevice=\\\\?\\DISPLAY#EVE0001#5&11551abe&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}\nfps=15\n";}Editor fixture(hwnd,probe,true,state.dev.Get(),state.ctx.Get(),state.appearance,true);state.editor=&fixture;fixture.displays={{{0,0,3840,2160},{0,0,3840,2120},L"Fixture display",L"\\\\?\\DISPLAY#FixtureA",true},{{3840,0,7680,2160},{3840,0,7680,2120},L"Fixture secondary",L"\\\\?\\DISPLAY#FixtureB",false}};fixture.descriptions={"Fixture display","Fixture secondary"};fixture.hdrStates={1,0};fixture.diagnosticPoll=Clock::time_point::max();fixture.diagnosticCollect=false;fixture.diagnosticText="Synthetic diagnostics fixture";swdiag::Frame f;f.pid=1;f.session=1;f.count=1;const char label[]="Fixture display";std::memcpy(f.rows[0].label,label,sizeof label);f.rows[0].fps=20;f.rows[0].target=20;f.rows[0].gpuMean=.024;f.rows[0].gpuMax=.03;f.rows[0].gpuSamples=10;f.rows[0].intervalMean=50;f.rows[0].intervalMax=51;f.rows[0].intervalSamples=10;f.rows[0].state=swdiag::State::Rendering;f.tick=GetTickCount64();if(!fixture.diagnosticHistory.ingest(f))throw std::runtime_error("Layout fixture invalid");
                 for(int page:{0,1,static_cast<int>(fixture.displays.size())}){fixture.section=page;for(int i=0;i<3;++i)state.frame(true,true);if(ImGui::GetDrawData()->TotalVtxCount<=0||(page==4&&fixture.diagnosticVertices<=0))throw std::runtime_error("Editor layout generated no chart/page geometry");}if(!exportDir.empty()){swlibrary::fs::create_directories(exportDir);state.appearance.prefs.scale=std::clamp<double>(exportScale,.85,1.5);state.appearance.applied.clear();fixture.displays=monitors();fixture.descriptions.clear();for(const auto& m:fixture.displays){auto n=fixture.edid_monitor_name(m.name);fixture.descriptions.push_back(n.empty()?utf8(m.name):n);}fixture.library=swlibrary::scan(exportDir/L"library-fixture");fixture.libraryLoaded=true;fixture.librarySelected=fixture.library.empty()?-1:0;std::fprintf(stderr,"LIB entries=%u\n",(unsigned)fixture.library.size());std::fflush(stderr);fixture.diagnosticHistory.clear();const uint64_t nowTick=GetTickCount64();const uint64_t start=nowTick-119000;for(int s=0;s<120;++s){swdiag::Frame h;h.pid=1;h.session=1;h.count=1;h.tick=start+uint64_t(s)*1000u;const char hn[]="Dell S3225QC";std::memcpy(h.rows[0].label,hn,sizeof hn);const bool suspended=(s>=54&&s<69);h.rows[0].fps=suspended?0.f:19.6f+0.4f*((s%7)/6.f);h.rows[0].target=20;h.rows[0].gpuMean=suspended?-1.0:0.021f+0.004f*((s%5)/4.f);h.rows[0].gpuMax=suspended?-1.0:0.03f;h.rows[0].gpuSamples=suspended?0u:10u;h.rows[0].intervalMean=suspended?-1.0:50.5f+0.6f*((s%3)/2.f);h.rows[0].intervalMax=suspended?-1.0:52.f;h.rows[0].intervalSamples=suspended?0u:10u;h.rows[0].configured=20;h.rows[0].state=suspended?swdiag::State::GlobalPause:swdiag::State::Rendering;if(!fixture.diagnosticHistory.ingest(h))throw std::runtime_error("Export history fixture invalid");}std::vector<int> exportPages{0};for(size_t i=0;i<fixture.displays.size();++i)exportPages.push_back(static_cast<int>(i+1));for(int page:tallExport&&fixture.displays.size()?std::vector<int>{1}:exportPages){fixture.section=page;for(int i=0;i<3;++i)state.frame(true,true);ComPtr<ID3D11Texture2D> shot;require(state.swap->GetBuffer(0,IID_PPV_ARGS(&shot)),"Export backbuffer");D3D11_TEXTURE2D_DESC sd{};shot->GetDesc(&sd);sd.Usage=D3D11_USAGE_STAGING;sd.BindFlags=0;sd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;sd.MiscFlags=0;ComPtr<ID3D11Texture2D> stage;require(state.dev->CreateTexture2D(&sd,nullptr,&stage),"Export staging");state.ctx->OMSetRenderTargets(0,nullptr,nullptr);state.ctx->CopyResource(stage.Get(),shot.Get());D3D11_MAPPED_SUBRESOURCE map{};require(state.ctx->Map(stage.Get(),0,D3D11_MAP_READ,0,&map),"Export map");const char* name=page==0?(tallExport?"page-general-tall.png":"page-general.png"):page==1?"page-display-1.png":"page-display-2.png";write_png(exportDir/name,sd.Width,sd.Height,static_cast<const unsigned char*>(map.pData),map.RowPitch);state.ctx->Unmap(stage.Get(),0);}}state.editor=nullptr;}
         }
-        else {Editor model(hwnd,config,custom,state.dev.Get(),state.ctx.Get(),state.appearance);try{state.appearance.setup(hwnd,config,custom);}catch(const std::exception& e){model.status=std::string("Appearance preferences ignored: ")+e.what();model.error=true;}state.editor=&model;ShowWindow(hwnd,SW_SHOWNORMAL);UpdateWindow(hwnd);while(!state.close){MSG msg;bool activity=false;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){state.close=true;break;}activity=true;TranslateMessage(&msg);DispatchMessageW(&msg);}if(state.close)break;if(!IsIconic(hwnd))state.frame(false);else {model.preview.reset();model.galleryCache.clear();}DWORD delay=IsIconic(hwnd)?500:(activity?16:100);if(MsgWaitForMultipleObjectsEx(0,nullptr,delay,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)throw std::runtime_error("Settings message wait failed");}state.editor=nullptr;}
+        else {Editor model(hwnd,config,custom,state.dev.Get(),state.ctx.Get(),state.appearance);model.seedLibrary=true;try{state.appearance.setup(hwnd,config,custom);}catch(const std::exception& e){model.status=std::string("Appearance preferences ignored: ")+e.what();model.error=true;}state.editor=&model;ShowWindow(hwnd,SW_SHOWNORMAL);UpdateWindow(hwnd);while(!state.close){MSG msg;bool activity=false;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){state.close=true;break;}activity=true;TranslateMessage(&msg);DispatchMessageW(&msg);}if(state.close)break;if(!IsIconic(hwnd))state.frame(false);else {model.preview.reset();model.galleryCache.clear();}DWORD delay=IsIconic(hwnd)?500:(activity?16:100);if(MsgWaitForMultipleObjectsEx(0,nullptr,delay,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)throw std::runtime_error("Settings message wait failed");}state.editor=nullptr;}
         gui=nullptr;DestroyWindow(hwnd);hwnd=nullptr;
     }catch(const std::exception& e){gui=nullptr;if(hwnd)DestroyWindow(hwnd);if(!test)MessageBoxW(nullptr,wide(e.what()).c_str(),L"ShaderWall Settings",MB_OK|MB_ICONERROR);else {OutputDebugStringA(e.what());std::fprintf(stderr,"SELFTEST: %s\n",e.what());std::fflush(stderr);}code=1;}
     CoUninitialize();return code;

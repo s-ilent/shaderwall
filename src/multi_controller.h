@@ -27,6 +27,23 @@ struct Output {
         if(!enabled&&!renderer->adaptive&&!renderer->instrumented)renderer->timing.reset();
         if(enabled&&!diagAttempted&&!renderer->timing){diagAttempted=true;try{renderer->timing=std::make_unique<GpuTiming>(renderer->dev.Get());}catch(const std::exception&){/* Optional diagnostics must not interrupt rendering. */}}
     }
+    // A live budget toggle must also change ownership of the timestamp ring.
+    // Reuse an active diagnostics ring; never allocate or release per frame.
+    void sync_budget_timing(){
+        if(!renderer||renderer->adaptive==budget.enabled())return;
+        renderer->adaptive=budget.enabled();
+        if(renderer->adaptive){
+            if(!renderer->timing||!renderer->timing->valid){
+                try{renderer->timing=std::make_unique<GpuTiming>(renderer->dev.Get());}
+                catch(const std::exception& e){renderer->timing.reset();std::cerr<<"GPU budget timing allocation failed: "<<e.what()<<'\n';}
+            }
+            if(!renderer->timing||!renderer->timing->valid)std::wcerr<<label<<L": GPU budget enabled but timestamps unavailable\n";
+            else std::wcout<<label<<L": GPU budget timing enabled\n";
+        }else{
+            if(!diagActive&&!renderer->instrumented)renderer->timing.reset();
+            std::wcout<<label<<L": GPU budget timing disabled\n";
+        }
+    }
     Monitor monitor{};Host host{};HWND hwnd=nullptr;std::unique_ptr<Renderer> renderer;std::unique_ptr<shader_source::Loaded> lastGood;std::unique_ptr<swhdr::MonitorProbe> hdr;
     double adapterBudget=0;
     double initial_budget()const noexcept{return adapterBudget>0?(settings.gpuBudget>0?std::min(adapterBudget,settings.gpuBudget):adapterBudget):settings.gpuBudget;}
@@ -117,7 +134,7 @@ inline int run(swmulti::Config config,const Options& opts){
                     std::vector<fs::path> paths;paths.reserve(targets.size());for(auto* target:targets)paths.push_back(fs::absolute(swsettings::resolve_shader(*target,opts.config,shader_source::executable_dir())).lexically_normal());
                     for(size_t i=0;i<outputs.size();++i){auto& p=outputs[i];auto* target=targets[i];
                         const bool modeChanged=p->settings.scale!=target->scale||p->settings.hdr!=target->hdr;
-                        const bool restoreScale=!target->adaptiveResolution&&p->renderer&&p->resolution.current!=target->scale;
+                        const bool restoreScale=(!target->adaptiveResolution||(target->gpuBudget<=0&&next.adapterBudget<=0))&&p->renderer&&p->resolution.current!=target->scale;
                         if(paths[i]!=p->path||modeChanged||restoreScale){if(!p->renderer&&!p->lastGood){p->path=paths[i];p->settings.shader=target->shader;p->settings.scale=target->scale;p->settings.hdr=target->hdr;p->pendingPath.reset();p->pendingMode.reset();p->retry={};p->terminal=false;p->attempt=now;p->switchStatus="Waiting for attachment";}else{p->pendingPath=paths[i];p->pendingMode=std::make_pair(target->scale,target->hdr);p->requestedShader=target->shader;p->switchStatus="Waiting to apply output settings";if(!p->renderer){p->terminal=false;p->retry={};p->attempt=now;}}}else{p->pendingPath.reset();p->pendingMode.reset();p->switchStatus="Profile current";p->settings.shader=target->shader;}
                         if(p->settings.adaptiveResolution!=target->adaptiveResolution){p->resolution.blocked=false;p->resolution.expensive=p->resolution.cheap=0;}
                         p->settings.adaptiveResolution=target->adaptiveResolution;
@@ -149,7 +166,7 @@ inline int run(swmulti::Config config,const Options& opts){
             if(!p->renderer){if(!p->terminal&&!p->retry.exhausted()&&displayOn&&!locked&&!allPaused&&!p->manualPause&&!global){if(now>=p->attempt){p->retry.attempted();try{p->attach_requested(rt.instance,pool);}catch(const std::exception& e){std::wcerr<<p->label<<L": ";std::cerr<<e.what()<<'\n';p->defer(Clock::now());if(!p->settings.recovery)p->terminal=true;}update_tray();}if(!p->renderer)wake=std::min(wake,p->attempt);}continue;}
             if(p->pendingPath&&!global&&!locked&&displayOn&&!allPaused&&!p->manualPause){try{p->switch_shader();std::wcout<<L"Switched wallpaper "<<p->label<<L'\n';}catch(const Renderer::CompositionLost& e){p->switchStatus=e.what();p->defer(Clock::now());continue;}catch(const std::exception& e){p->switchStatus=std::string("Switch failed; previous shader retained: ")+e.what()+" | Requested shader setting: "+p->requestedShader;std::cerr<<p->switchStatus<<'\n';p->last=p->due=Clock::now();}}
             if(!global&&(p->forceReload||now>=p->poll)){p->poll=now+std::chrono::milliseconds(250);auto stamp=fs::last_write_time(p->path,p->ec);if(p->forceReload||(!p->ec&&stamp!=p->stamp)){p->forceReload=false;p->stamp=stamp;try{p->reload();std::wcout<<L"Reloaded "<<p->label<<L'\n';}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}p->last=p->due=Clock::now();}wake=std::min(wake,p->poll);}
-            now=Clock::now();bool pause=global||allPaused||p->manualPause||locked||!displayOn||(p->settings.pause&&(config.adapterBudget>0?p->coveredNow:swocclusion::covered(p->hwnd,p->monitor.work)));if(pause!=p->paused){p->paused=pause;p->last=p->due=now;}if(pause||!p->renderer->needs_frame(opts.continuous)){p->diagLast={};continue;}if(collect&&(!p->renderer->cadence.renderOnce||opts.continuous))p->diagnostic_lease(true);
+            p->sync_budget_timing();now=Clock::now();bool pause=global||allPaused||p->manualPause||locked||!displayOn||(p->settings.pause&&(config.adapterBudget>0?p->coveredNow:swocclusion::covered(p->hwnd,p->monitor.work)));if(pause!=p->paused){p->paused=pause;p->last=p->due=now;}if(pause||!p->renderer->needs_frame(opts.continuous)){p->diagLast={};continue;}if(collect&&(!p->renderer->cadence.renderOnce||opts.continuous))p->diagnostic_lease(true);
             std::optional<double> resize;
             if((p->budget.enabled()||collect)&&p->renderer->timing){p->renderer->timing->poll(p->renderer->ctx.Get(),[&](int,uint64_t id,double ms){if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->settings.fps,now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';}});}
             if(resize){try{p->adaptive_resize(*resize);std::wcout<<p->label<<L": adaptive scale "<<*resize<<L'\n';}catch(const Renderer::CompositionLost& e){p->switchStatus=e.what();p->defer(Clock::now());continue;}catch(const std::exception& e){p->resolution.failed();p->switchStatus=std::string("Adaptive resolution disabled after failure: ")+e.what();}now=Clock::now();}
@@ -171,6 +188,9 @@ inline int run(swmulti::Config config,const Options& opts){
                 text<<"Presents/s: "<<double(p->diagnosticPresents)/elapsed<<" | Target FPS: "<<(p->budget.enabled()?p->budget.rate:p->settings.fps)<<" | Configured FPS: "<<p->settings.fps<<"\n";p->diagnosticPresents=0;
                 if(p->renderer)text<<"Configured scale: "<<p->settings.scale<<" | Adaptive resolution: "<<(p->settings.adaptiveResolution?(p->renderer->graph?"ineligible (multipass)":p->renderer->cadence.renderOnce?"ineligible (static)":!p->budget.enabled()?"inactive (no GPU budget)":p->resolution.blocked?"disabled after failure":"enabled") : "off")<<"\n"<<p->renderer->w<<" x "<<p->renderer->h<<(p->settings.hdr?" HDR":" SDR")<<" | "<<(p->renderer->cadence.renderOnce&&!opts.continuous?"static":"animated")<<"\n";
                 text<<"State: "<<(!p->available?"disconnected":!p->renderer?"recovering/unavailable":global?"global pause":locked?"session locked":!displayOn?"display off":allPaused||p->manualPause?"manual pause":p->paused?"occluded":!p->renderer->needs_frame(opts.continuous)?"retained static frame":"rendering")<<"\n";
+                if(p->renderer&&p->settings.adaptiveResolution){text<<"Resolution policy: effective scale "<<p->resolution.current<<" | expensive samples "<<p->resolution.expensive<<" | cheap samples "<<p->resolution.cheap<<" | budget "<<p->budget.limit<<" ms/s | target "<<p->settings.fps<<" FPS\n";
+                    if(p->renderer->timing)text<<"Timing ring: "<<(p->renderer->timing->valid?"valid":"invalid")<<" | pending "<<p->renderer->timing->pending()<<" | skipped "<<p->renderer->timing->skipped<<" | rejected "<<p->renderer->timing->rejected<<"\n";else text<<"Timing ring: absent\n";
+                    if(p->budget.sampled)text<<"Estimated full-rate demand: "<<p->budget.estimate*p->settings.fps<<" ms/s\n";else text<<"No accepted budget samples\n";}
                 if(p->budget.sampled&&p->renderer)text<<"Adaptive GPU estimate: "<<p->budget.estimate<<" ms/frame | Budget: "<<p->budget.limit<<" ms/s\n";else text<<"GPU timing: unavailable (no adaptive sample)\n";
                 if(!p->switchStatus.empty())text<<p->switchStatus<<"\n";if(p->pendingPath)text<<"Requested: "<<p->pendingPath->u8string()<<"\n";
             }diagnostics->publish(text.str(),metrics);diagnosticAt=now;

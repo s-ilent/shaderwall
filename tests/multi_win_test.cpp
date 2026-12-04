@@ -34,7 +34,10 @@ int main(){
     // Diagnostic lease only allocates aggregate queries; never presents or changes cadence.
     {Output output;output.renderer=std::make_unique<Renderer>(gpu->dev.Get(),gpu->ctx.Get(),32,16,false);auto& r=*output.renderer;r.load_text("void mainImage(out float4 c,float2 p){c=float4(iTime,.2,.3,1);}");assert(!r.timing);output.diagnostic_lease(true);assert(r.timing&&r.timing->valid);for(bool pass:r.timing->passes)assert(!pass);
      r.render(Constants{32,16,1,1,0,0,{0,0}},0);r.ctx->Flush();for(unsigned i=0;i<200&&output.diagGpu.count==0;++i){r.timing->poll(r.ctx.Get(),[&](int,uint64_t,double ms){output.diagGpu.add(ms);});if(!output.diagGpu.count)Sleep(10);}assert(output.diagGpu.count==1&&output.diagGpu.mean()>=0);output.diagnostic_lease(false);assert(!r.timing&&!output.diagActive&&output.diagGpu.count==0);
-     r.adaptive=true;r.timing=std::make_unique<GpuTiming>(r.dev.Get());auto* existing=r.timing.get();output.diagnostic_lease(true);output.diagnostic_lease(false);assert(r.timing.get()==existing);}
+     output.budget.reset(30,4);output.sync_budget_timing();assert(r.adaptive&&r.timing&&r.timing->valid);auto* existing=r.timing.get();output.sync_budget_timing();assert(r.timing.get()==existing);
+     output.diagnostic_lease(true);output.diagnostic_lease(false);assert(r.timing.get()==existing);
+     output.diagnostic_lease(true);output.budget.reset(30,0);output.sync_budget_timing();assert(!r.adaptive&&r.timing.get()==existing);output.diagnostic_lease(false);assert(!r.timing);
+     output.budget.reset(30,4);output.sync_budget_timing();assert(r.adaptive&&r.timing&&r.timing->valid);output.budget.reset(30,0);output.sync_budget_timing();assert(!r.adaptive&&!r.timing);}
     assert(SetEvent(runtime.stop.h));handles={stopEvent};owners.clear();runtime.wait(handles,Clock::now()+std::chrono::seconds(1),owners,false);assert(WaitForSingleObject(runtime.stop.h,0)==WAIT_OBJECT_0);
     std::cout<<"PASS: shared adapter/context/VS, separate SDR/HDR surfaces, readiness selection and cancellation (no presents)\n";
 }

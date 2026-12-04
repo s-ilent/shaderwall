@@ -12,6 +12,8 @@ cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\gallery_test.cpp /Fe
 validation\gallery_test.exe || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\diagnostic_test.cpp /Fe:validation\diagnostic_test.exe || exit /b 1
 validation\diagnostic_test.exe || exit /b 1
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\editor_layout_test.cpp /Fe:validation\editor_layout_test.exe || exit /b 1
+validation\editor_layout_test.exe || exit /b 1
 if not exist ShaderWallSettings.exe (
  echo Build ShaderWallSettings.exe with build_settings.cmd first.
  exit /b 1

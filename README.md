@@ -1,4 +1,6 @@
-# ShaderWall 0.15.0 RC1 — Live diagnostic graphs
+# ShaderWall 0.16.0 RC1 — Reference-aligned editor
+
+**0.16 RC1:** Flatter workspace, compact profile actions, responsive navigation, dedicated metric cards and unobtrusive status details. Existing diagnostics protocol and resident engine unchanged. See [UI refinement](docs/UI-REFINEMENT.md). Windows visual validation pending.
 
 **0.15 RC1:** Per-monitor two-minute diagnostic graphs, state history and expiring on-demand aggregate GPU timing. See [Diagnostics](docs/DIAGNOSTICS.md). Windows validation pending.
 

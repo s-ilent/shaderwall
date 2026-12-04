@@ -1,3 +1,10 @@
+# 0.16.0 RC1 (candidate)
+
+- Reference-aligned editor: flat workspace, narrow navigation, fewer borders, smaller scrollbars, page headings and right-aligned profile actions.
+- Compact status summary with full details modal; no persistent empty status pane.
+- Full-width display profile chooser and labeled controls, dedicated diagnostic metric cards, secondary series, suspended interval tint and chart hover values.
+- Actual hidden editor layout fixture for Wallpapers and Diagnostics, plus portable geometry checks. Windows validation pending.
+
 # 0.15.0 RC1 (candidate)
 
 - Structured per-monitor diagnostic snapshots and bounded editor-side histories.

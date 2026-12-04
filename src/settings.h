@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <tuple>
 #include "performance_policy.h"
 namespace swsettings {
 inline constexpr size_t max_bytes=64*1024;
@@ -36,6 +37,21 @@ inline void validate(const Settings& s){
 }
 inline double number(const std::string& v){std::istringstream in(v);in.imbue(std::locale::classic());double n=0;in>>std::noskipws>>n;if(!in||in.peek()!=std::char_traits<char>::eof()||!std::isfinite(n))throw std::runtime_error("Invalid settings number: "+v);return n;}
 inline bool boolean(const std::string& v){if(v=="true")return true;if(v=="false")return false;throw std::runtime_error("Settings boolean must be true or false");}
+// Shared by the v1 settings and v2 profile readers. Monitor/device is handled
+// by each format separately so their accepted keys remain unchanged.
+inline void set_field(Settings& s,const std::string& k,const std::string& v){
+    if(k=="shader")s.shader=v;else if(k=="fps")s.fps=number(v);else if(k=="scale")s.scale=number(v);else if(k=="hdr")s.hdr=boolean(v);else if(k=="adaptive_resolution")s.adaptiveResolution=boolean(v);else if(k=="pause")s.pause=boolean(v);else if(k=="recovery")s.recovery=boolean(v);else if(k=="pause_fullscreen")s.pauseFullscreen=boolean(v);else if(k=="pause_gpu")s.pauseGpu=boolean(v);else if(k=="pause_apps")s.pauseApps=v;else if(k=="gpu_budget")s.gpuBudget=number(v);else throw std::runtime_error("Unknown settings key: "+k);
+}
+inline void write_fields(std::ostream& out,const Settings& s,bool monitor=false){
+    out<<"shader="<<s.shader<<'\n';if(monitor)out<<"monitor="<<s.monitor<<'\n';
+    out<<"fps="<<s.fps<<"\nscale="<<s.scale<<"\nhdr="<<s.hdr<<"\nadaptive_resolution="<<s.adaptiveResolution<<"\npause="<<s.pause<<"\nrecovery="<<s.recovery<<"\npause_fullscreen="<<s.pauseFullscreen<<"\npause_gpu="<<s.pauseGpu<<"\npause_apps="<<s.pauseApps<<"\ngpu_budget="<<s.gpuBudget<<'\n';
+}
+// Semantic equality, not serialization or validation. Invalid edits must still
+// be considered dirty; validation remains at the save/commit boundary.
+inline bool same(const Settings& a,const Settings& b){
+    auto fields=[](const Settings& s){return std::tie(s.shader,s.monitor,s.fps,s.scale,s.hdr,s.pause,s.recovery,s.adaptiveResolution,s.pauseFullscreen,s.pauseGpu,s.pauseApps,s.gpuBudget);};
+    return fields(a)==fields(b);
+}
 inline Settings parse(std::string text){
     if(text.size()>max_bytes)throw std::runtime_error("Settings exceeds 64 KiB");
     if(text.compare(0,3,"\xef\xbb\xbf")==0)text.erase(0,3);
@@ -44,11 +60,11 @@ inline Settings parse(std::string text){
         auto eq=line.find('=');if(eq==std::string::npos)throw std::runtime_error("Expected key=value in settings line "+std::to_string(n));auto k=line.substr(0,eq),v=line.substr(eq+1);
         if(!seen.insert(k).second)throw std::runtime_error("Duplicate settings key: "+k);
         if(k=="version"){if(v!="1")throw std::runtime_error("Unsupported settings version");}
-        else if(k=="shader")s.shader=v;else if(k=="monitor")s.monitor=v;else if(k=="fps")s.fps=number(v);else if(k=="scale")s.scale=number(v);else if(k=="hdr")s.hdr=boolean(v);else if(k=="adaptive_resolution")s.adaptiveResolution=boolean(v);else if(k=="pause")s.pause=boolean(v);else if(k=="recovery")s.recovery=boolean(v);else if(k=="pause_fullscreen")s.pauseFullscreen=boolean(v);else if(k=="pause_gpu")s.pauseGpu=boolean(v);else if(k=="pause_apps")s.pauseApps=v;else if(k=="gpu_budget")s.gpuBudget=number(v);else throw std::runtime_error("Unknown settings key: "+k);
+        else if(k=="monitor")s.monitor=v;else set_field(s,k,v);
     }
     if(!seen.count("version"))throw std::runtime_error("Settings version=1 is required");validate(s);return s;
 }
-inline std::string serialize(const Settings& s){validate(s);std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<std::boolalpha<<"version=1\nshader="<<s.shader<<"\nmonitor="<<s.monitor<<"\nfps="<<s.fps<<"\nscale="<<s.scale<<"\nhdr="<<s.hdr<<"\nadaptive_resolution="<<s.adaptiveResolution<<"\npause="<<s.pause<<"\nrecovery="<<s.recovery<<"\npause_fullscreen="<<s.pauseFullscreen<<"\npause_gpu="<<s.pauseGpu<<"\npause_apps="<<s.pauseApps<<"\ngpu_budget="<<s.gpuBudget<<'\n';auto bytes=out.str();if(bytes.size()>max_bytes)throw std::runtime_error("Settings exceeds 64 KiB");return bytes;}
+inline std::string serialize(const Settings& s){validate(s);std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<std::boolalpha<<"version=1\n";write_fields(out,s,true);auto bytes=out.str();if(bytes.size()>max_bytes)throw std::runtime_error("Settings exceeds 64 KiB");return bytes;}
 inline Settings load(const std::filesystem::path& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open settings file");std::string bytes(max_bytes+1,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));if(f.bad())throw std::runtime_error("Cannot read settings file");bytes.resize(static_cast<size_t>(f.gcount()));return parse(bytes);}
 inline std::filesystem::path resolve_shader(const Settings& s,const std::filesystem::path& config,const std::filesystem::path& exe){
     if(s.shader.empty())return exe/"shaders"/(s.hdr?"hdr-aurora.hlsl":"aurora.hlsl");

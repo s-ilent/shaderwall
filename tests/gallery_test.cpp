@@ -15,6 +15,11 @@ int main(){unsigned checks=0;auto expect=[&](bool b){if(!b)throw std::runtime_er
     cache.begin_frame();for(size_t i=0;i<g::cacheCapacity;++i)expect(cache.get(key(i),load)!=nullptr);expect(cache.get(key(100),load)==nullptr);expect(cache.attempted()==0); // all pinned
     cache.begin_frame();auto* pinned=cache.get(key(0),load);expect(pinned&&*pinned==0);for(size_t i=100;i<104;++i)expect(cache.get(key(i),load)!=nullptr);expect(cache.size()==g::cacheCapacity);expect(*pinned==0);expect(cache.get(key(0),load)==pinned);expect(cache.get(key(1),load)==nullptr); // evicted, budget spent
     cache.begin_frame();int failures=0;auto fail=[&](const auto&){++failures;return -1;};expect(*cache.get("missing",fail)==-1);cache.begin_frame();expect(*cache.get("missing",fail)==-1&&failures==1);cache.invalidate("missing");expect(*cache.get("missing",fail)==-1&&failures==1);cache.begin_frame();expect(*cache.get("missing",fail)==-1&&failures==2);cache.clear();expect(cache.size()==0);cache.begin_frame();expect(cache.attempted()==0);
+    // Background generation can publish a thumbnail after a negative cache
+    // entry was already drawn. Invalidate before the next frame, not during it.
+    {g::Cache<int> generated;generated.begin_frame();int pixels=-1;auto loader=[&](const auto&){return pixels;};
+     expect(*generated.get("generated",loader)==-1);pixels=7;generated.invalidate("generated");
+     expect(*generated.get("generated",loader)==-1);generated.begin_frame();expect(*generated.get("generated",loader)==7);}
     // WRL ComPtr overloads operator& with a proxy whose conversion releases the
     // interface. Cache::get must not take the address that way.
     struct Poisoned{int* held;Poisoned(int* h=nullptr):held(h){}

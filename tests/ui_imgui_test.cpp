@@ -1,0 +1,60 @@
+// Real Dear ImGui, no desktop/window/backend dependencies. Exercise the same
+// workspace, gallery, command bar, fields and display controls as the editor.
+#include "display_controls.h"
+#include "gallery_view.h"
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+namespace {
+struct Texture {int width=0,height=0;std::vector<unsigned char> rgba;};
+struct Raster {
+    std::map<ImTextureID,Texture> textures;ImTextureID next=1000;
+    void upload(ImDrawData* data){if(!data->Textures)return;for(auto* t:*data->Textures){if(t->Status==ImTextureStatus_WantDestroy){textures.erase(t->GetTexID());t->SetTexID(ImTextureID_Invalid);t->SetStatus(ImTextureStatus_Destroyed);continue;}if(t->Status!=ImTextureStatus_WantCreate&&t->Status!=ImTextureStatus_WantUpdates)continue;
+        if(t->Status==ImTextureStatus_WantCreate)t->SetTexID(next++);
+        auto& tex=textures[t->GetTexID()];tex.width=t->Width;tex.height=t->Height;tex.rgba.resize(size_t(tex.width)*tex.height*4);
+        for(size_t i=0;i<size_t(tex.width)*tex.height;++i){if(t->BytesPerPixel==4)std::memcpy(tex.rgba.data()+i*4,t->Pixels+i*4,4);else{auto* p=tex.rgba.data()+i*4;p[0]=p[1]=p[2]=255;p[3]=t->Pixels[i];}}
+        t->SetStatus(ImTextureStatus_OK);
+    }}
+    static float edge(ImVec2 a,ImVec2 b,float x,float y){return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);}
+    static float channel(ImU32 c,int i){return float((c>>(8*i))&255u)/255.f;}
+    static std::array<float,4> sample(const Texture& t,float u,float v){float x=std::clamp(u*t.width-.5f,0.f,float(t.width-1)),y=std::clamp(v*t.height-.5f,0.f,float(t.height-1));int x0=int(x),y0=int(y),x1=std::min(x0+1,t.width-1),y1=std::min(y0+1,t.height-1);float a=x-x0,b=y-y0;std::array<float,4> result{};for(int i=0;i<4;++i){auto p=[&](int X,int Y){return float(t.rgba[(size_t(Y)*t.width+X)*4+i])/255.f;};result[i]=(p(x0,y0)*(1-a)+p(x1,y0)*a)*(1-b)+(p(x0,y1)*(1-a)+p(x1,y1)*a)*b;}return result;}
+    void export_ppm(const char* filename,ImDrawData* data){upload(data);int width=int(data->DisplaySize.x),height=int(data->DisplaySize.y);std::vector<unsigned char> rgb(size_t(width)*height*3,24);
+        for(auto* list:data->CmdLists)for(const auto& cmd:list->CmdBuffer){if(cmd.UserCallback)continue;const auto& tex=textures.at(cmd.GetTexID());int l=std::max(0,int(std::floor(cmd.ClipRect.x))),r=std::min(width,int(std::ceil(cmd.ClipRect.z))),t=std::max(0,int(std::floor(cmd.ClipRect.y))),b=std::min(height,int(std::ceil(cmd.ClipRect.w)));
+            for(unsigned j=0;j+2<cmd.ElemCount;j+=3){const auto& v0=list->VtxBuffer[cmd.VtxOffset+list->IdxBuffer[cmd.IdxOffset+j]];const auto& v1=list->VtxBuffer[cmd.VtxOffset+list->IdxBuffer[cmd.IdxOffset+j+1]];const auto& v2=list->VtxBuffer[cmd.VtxOffset+list->IdxBuffer[cmd.IdxOffset+j+2]];float area=edge(v0.pos,v1.pos,v2.pos.x,v2.pos.y);if(std::abs(area)<.0001f)continue;
+                int x0=std::max(l,int(std::floor(std::min({v0.pos.x,v1.pos.x,v2.pos.x})))),x1=std::min(r,int(std::ceil(std::max({v0.pos.x,v1.pos.x,v2.pos.x}))));int y0=std::max(t,int(std::floor(std::min({v0.pos.y,v1.pos.y,v2.pos.y})))),y1=std::min(b,int(std::ceil(std::max({v0.pos.y,v1.pos.y,v2.pos.y}))));
+                for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){float a=edge(v1.pos,v2.pos,x+.5f,y+.5f)/area,bb=edge(v2.pos,v0.pos,x+.5f,y+.5f)/area,c=1-a-bb;if(a<0||bb<0||c<0)continue;auto color=sample(tex,a*v0.uv.x+bb*v1.uv.x+c*v2.uv.x,a*v0.uv.y+bb*v1.uv.y+c*v2.uv.y);for(int i=0;i<4;++i)color[i]*=a*channel(v0.col,i)+bb*channel(v1.col,i)+c*channel(v2.col,i);auto* dst=rgb.data()+(size_t(y)*width+x)*3;for(int i=0;i<3;++i)dst[i]=static_cast<unsigned char>(std::clamp(std::lround(color[i]*color[3]*255+dst[i]*(1-color[3])),0l,255l));}
+            }
+        }
+        std::ofstream out(filename,std::ios::binary);out<<"P6\n"<<width<<' '<<height<<"\n255\n";out.write(reinterpret_cast<const char*>(rgb.data()),static_cast<std::streamsize>(rgb.size()));if(!out)throw std::runtime_error("Cannot export UI fixture");
+    }
+    void thumbnails(){const std::array<std::array<float,3>,6> colors{{{.18f,.67f,.59f},{.57f,.34f,.79f},{.19f,.42f,.88f},{.85f,.41f,.13f},{.84f,.24f,.55f},{.42f,.54f,.69f}}};for(int i=0;i<6;++i){Texture t;t.width=320;t.height=180;t.rgba.resize(320*180*4);for(int y=0;y<180;++y)for(int x=0;x<320;++x){float u=x/320.f,v=y/180.f;float wave=std::sin(u*8+std::sin(v*8+i)*2+i);float d=std::abs(v-.52f+.22f*wave);float intensity=.12f+.8f*std::exp(-d*d*(i==5?9.f:40.f));intensity*=.65f+.35f*std::sin(u*3+v*5+i)*std::sin(u*3+v*5+i);auto* p=t.rgba.data()+(y*320+x)*4;for(int c=0;c<3;++c)p[c]=static_cast<unsigned char>(std::clamp(colors[i][c]*intensity*255+8,0.f,255.f));p[3]=255;}textures.emplace(ImTextureID(i+1),std::move(t));}}
+};
+struct Fixture {
+    Raster raster;swtheme::Preferences prefs;swsettings::Settings settings;int selected=1,last=-1,choice=0,mode=0;std::string filter;std::vector<swlibrary::Entry> entries;int apply=0,refresh=0,import=0;bool testControl=true;ImVec2 applyPos{},checkPos{};std::array<ImVec2,6> cards{};
+    Fixture(){raster.thumbnails();const char* names[]{"Aurora Drift","Caustic Folds","Tokyo Rain","Basalt Flow","Neon Prism","Quiet Gradient"};for(int i=0;i<6;++i)entries.push_back({std::to_string(i),i%2?"wallpaper.swp":"wallpaper.hlsl",names[i],i%2==0});settings.hdr=true;settings.gpuBudget=50;}
+    void frame(float w,float h,float dpi){auto& io=ImGui::GetIO();io.DisplaySize=ImVec2(w,h);io.DeltaTime=1.f/60;swtheme::apply(prefs,false,dpi);ImGui::NewFrame();ImGui::SetNextWindowPos(ImVec2(0,0));ImGui::SetNextWindowSize(io.DisplaySize);ImGui::Begin("fixture",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar);auto palette=swtheme::palette(prefs,false);
+        auto action=swui::button("Apply",[&]{++apply;},true,&palette);auto original=action.draw;action.draw=[&](float width){original(width);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();applyPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f);};
+        swui::workspace({{"general","General"},{"dell","Dell S3225QC"},{"spectrum","Spectrum ES07D03"}},selected,last,ImTextureID_Invalid,"UI component test",[&](int tab){if(tab==0){swui::section("Application");swui::row({swui::button("Launch ShaderWall",[]{}),swui::button("Screensaver...",[]{}),swui::button("Session log",[]{})});swui::form("general",{swui::toggle("Suspend during games / GPU workloads",settings.pauseGpu),swui::toggle("Fullscreen override",settings.pauseFullscreen),swui::text("Process overrides",settings.pauseApps,"Optional")});return;}
+            ImGui::TextDisabled("3840 x 2160  |  Rendering");swui::split("wallpaper-browser",[&]{swgallery::toolbar(filter,mode,[&]{++refresh;},[&]{++import;});auto indices=swgallery::filtered(entries,filter,static_cast<swgallery::Mode>(mode));choice=swgallery::grid_view(entries,indices,choice,palette,[&](const auto& e){auto i=static_cast<size_t>(std::stoi(e.folder.u8string()));auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();cards.at(i)=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f);return swgallery::Image{static_cast<ImTextureID>(i+1),true};});},[&]{swui::section("Wallpaper settings");ImGui::TextUnformatted(entries[static_cast<size_t>(choice)].title.c_str());swui::row({swui::button("Preview",[]{}),swui::button("Stop",[]{},false),swui::button("Thumbnail",[]{},false)});swui::row({swui::button("Browse file...",[]{}),swui::button("Built-in",[]{})});swui::section("Display");swui::display_controls(settings);if(testControl)swui::form("event-test",{{"Test toggle",[&](float){ImGui::Checkbox("##value",&settings.pauseGpu);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();checkPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f);}}});ImGui::CollapsingHeader("Diagnostics");});
+        },{swui::status_slot("Unsaved changes - live update available",palette.warning),swui::button("Details",[]{}),swui::button("Reload",[]{}),action});ImGui::End();ImGui::Render();raster.upload(ImGui::GetDrawData());}
+};
+}
+int main(int argc,char** argv){IMGUI_CHECKVERSION();ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.LogFilename=nullptr;io.BackendFlags|=ImGuiBackendFlags_RendererHasTextures;io.ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard;
+    // Optional installed fonts are not redistributed. The default font path is
+    // intentionally portable and used by Windows validation as well.
+    if(const char* font=std::getenv("SWUI_FONT"))io.FontDefault=io.Fonts->AddFontFromFileTTF(font,14);
+    if(const char* font=std::getenv("SWUI_SEMIBOLD"))swtheme::semiboldFont=io.Fonts->AddFontFromFileTTF(font,14);
+    Fixture f;unsigned checks=0;auto check=[&](bool ok){if(!ok)throw std::runtime_error("UI assertion "+std::to_string(checks+1));++checks;};
+    for(float scale:{.85f,1.f,1.25f,1.5f,2.f})for(float w:{480.f,640.f,940.f,1280.f}){for(int i=0;i<3;++i)f.frame(w,780,scale);check(ImGui::GetDrawData()->TotalVtxCount>0);check(f.selected==1);check(f.applyPos.x>=0&&f.applyPos.x<w&&f.applyPos.y>0&&f.applyPos.y<780);}
+    for(int i=0;i<3;++i)f.frame(940,780,1);check(f.apply==0);auto& events=ImGui::GetIO();events.AddMousePosEvent(f.applyPos.x,f.applyPos.y);events.AddMouseButtonEvent(0,true);f.frame(940,780,1);events.AddMouseButtonEvent(0,false);f.frame(940,780,1);check(f.apply==1);
+    auto prev=f.settings.pauseGpu;events.AddMousePosEvent(f.checkPos.x,f.checkPos.y);events.AddMouseButtonEvent(0,true);f.frame(940,780,1);events.AddMouseButtonEvent(0,false);f.frame(940,780,1);check(f.settings.pauseGpu!=prev);
+    events.AddMousePosEvent(f.cards[2].x,f.cards[2].y);events.AddMouseButtonEvent(0,true);f.frame(940,780,1);events.AddMouseButtonEvent(0,false);f.frame(940,780,1);check(f.choice==2);f.choice=0;
+    f.selected=0;for(int i=0;i<4;++i)f.frame(940,780,1);check(f.selected==0&&f.last==0);f.selected=1;for(int i=0;i<4;++i)f.frame(940,780,1);check(f.selected==1&&f.last==1);events.AddMousePosEvent(-1000,-1000);f.frame(940,780,1);
+    f.testControl=false;f.frame(940,780,1);
+    if(argc>1)f.raster.export_ppm(argv[1],ImGui::GetDrawData());if(argc>2){for(int i=0;i<3;++i)f.frame(640,680,1.25f);f.raster.export_ppm(argv[2],ImGui::GetDrawData());}
+    swtheme::semiboldFont=nullptr;ImGui::DestroyContext();std::cout<<"PASS real ImGui workspace: "<<checks<<" assertions\n";
+}

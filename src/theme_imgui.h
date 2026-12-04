@@ -1,14 +1,15 @@
 #pragma once
 // Only included by settings_editor.cpp, with ImGui context current.
 #include "theme_model.h"
+#include "ui_layout.h"
 #include "imgui.h"
 namespace swtheme {
 // Set by the editor once the system Semibold face is loaded.
 inline ImFont* semiboldFont=nullptr;
 inline ImVec4 color(RGB c){return ImVec4(float(component(c,16))/255.f,float(component(c,8))/255.f,float(component(c,0))/255.f,1);}
 inline void apply(const Preferences& prefs,bool light,float dpi){auto p=palette(prefs,light);auto& st=ImGui::GetStyle();st=ImGuiStyle();if(luminance(p.background)>.5)ImGui::StyleColorsLight();else ImGui::StyleColorsDark();
-    st.WindowRounding=0;st.WindowBorderSize=0;st.ChildRounding=8;st.ChildBorderSize=0;st.FrameRounding=7;st.FrameBorderSize=0;st.PopupRounding=8;st.PopupBorderSize=1;st.GrabRounding=6;st.ScrollbarRounding=8;
-    st.WindowPadding=ImVec2(16,14);st.FramePadding=prefs.compact?ImVec2(8,4):ImVec2(10,6);st.ItemSpacing=prefs.compact?ImVec2(8,6):ImVec2(10,9);st.ItemInnerSpacing=ImVec2(7,5);st.ScrollbarSize=8;st.GrabMinSize=12;st.SeparatorTextBorderSize=0;st.SeparatorTextPadding=ImVec2(0,6);
+    const auto m=swui::metrics(prefs.compact);st.WindowRounding=0;st.WindowBorderSize=0;st.ChildRounding=m.radius;st.ChildBorderSize=0;st.FrameRounding=m.radius;st.FrameBorderSize=0;st.PopupRounding=m.radius;st.PopupBorderSize=1;st.GrabRounding=m.radius;st.TabRounding=m.radius;st.TabBarBorderSize=1;st.TabBarOverlineSize=2;st.ScrollbarRounding=m.radius;
+    st.WindowPadding=ImVec2(m.margin,m.margin);st.FramePadding=ImVec2(m.padX,m.padY);st.ItemSpacing=ImVec2(m.gap,m.rowGap);st.ItemInnerSpacing=ImVec2(m.gap,m.rowGap);st.CellPadding=ImVec2(0,m.rowGap*.5f);st.ScrollbarSize=9;st.GrabMinSize=8;st.SeparatorTextBorderSize=0;st.SeparatorTextPadding=ImVec2(0,m.rowGap);
     auto& c=st.Colors;auto hover=readable_tint(p.control,p.accent,p.text,.13),active=readable_tint(p.control,p.accent,p.text,.25);auto selected=readable_tint(p.surface,p.accent,p.text,.18);
     c[ImGuiCol_Text]=color(p.text);c[ImGuiCol_TextDisabled]=color(blend(p.muted,p.text,.28));c[ImGuiCol_WindowBg]=color(p.background);c[ImGuiCol_ChildBg]=color(p.background);c[ImGuiCol_PopupBg]=color(p.surface);c[ImGuiCol_Border]=color(p.border);c[ImGuiCol_BorderShadow]=ImVec4(0,0,0,0);
     c[ImGuiCol_FrameBg]=c[ImGuiCol_Button]=color(p.control);c[ImGuiCol_FrameBgHovered]=c[ImGuiCol_ButtonHovered]=color(hover);c[ImGuiCol_FrameBgActive]=c[ImGuiCol_ButtonActive]=color(active);
@@ -16,8 +17,9 @@ inline void apply(const Preferences& prefs,bool light,float dpi){auto p=palette(
     c[ImGuiCol_Header]=color(selected);c[ImGuiCol_HeaderHovered]=color(hover);c[ImGuiCol_HeaderActive]=color(active);c[ImGuiCol_CheckMark]=c[ImGuiCol_SliderGrab]=c[ImGuiCol_SliderGrabActive]=color(p.accent);
     c[ImGuiCol_Separator]=color(p.border);c[ImGuiCol_SeparatorHovered]=c[ImGuiCol_SeparatorActive]=color(p.accent);c[ImGuiCol_ScrollbarBg]=ImVec4(0,0,0,0);c[ImGuiCol_ScrollbarGrab]=color(p.border);c[ImGuiCol_ScrollbarGrabHovered]=color(hover);c[ImGuiCol_ScrollbarGrabActive]=color(active);c[ImGuiCol_ResizeGrip]=color(p.border);c[ImGuiCol_ResizeGripHovered]=c[ImGuiCol_ResizeGripActive]=color(p.accent);
     c[ImGuiCol_TextSelectedBg]=color(selected);c[ImGuiCol_TextLink]=color(p.accent);c[ImGuiCol_DragDropTarget]=color(p.accent);c[ImGuiCol_UnsavedMarker]=color(p.warning);c[ImGuiCol_NavCursor]=color(p.accent);c[ImGuiCol_PlotLines]=c[ImGuiCol_PlotHistogram]=color(p.accent);c[ImGuiCol_PlotLinesHovered]=c[ImGuiCol_PlotHistogramHovered]=color(p.warning);
+    c[ImGuiCol_Tab]=c[ImGuiCol_TabDimmed]=color(p.control);c[ImGuiCol_TabSelected]=c[ImGuiCol_TabDimmedSelected]=color(selected);c[ImGuiCol_TabHovered]=color(hover);c[ImGuiCol_TabSelectedOverline]=c[ImGuiCol_TabDimmedSelectedOverline]=color(p.accent);
     c[ImGuiCol_TableHeaderBg]=color(p.control);c[ImGuiCol_TableBorderStrong]=c[ImGuiCol_TableBorderLight]=color(p.border);c[ImGuiCol_TableRowBgAlt]=color(blend(p.surface,p.control,.4));
-    st.ScaleAllSizes(dpi*static_cast<float>(prefs.scale));st.FontSizeBase=16;st.FontScaleDpi=dpi;st.FontScaleMain=static_cast<float>(prefs.scale);
+    st.ScaleAllSizes(dpi*static_cast<float>(prefs.scale));st.FontSizeBase=m.font;st.FontScaleDpi=dpi;st.FontScaleMain=static_cast<float>(prefs.scale);
 }
 // Use ImGui's normal button item for keyboard focus, ID, activation and disabled state.
 // Standard navigable ImGui item with a custom-painted switch; no internal API or animation timer.

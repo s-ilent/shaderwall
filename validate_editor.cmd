@@ -14,6 +14,11 @@ cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\diagnostic_test.cpp /Fe:val
 validation\diagnostic_test.exe || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\editor_layout_test.cpp /Fe:validation\editor_layout_test.exe || exit /b 1
 validation\editor_layout_test.exe || exit /b 1
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\ui_layout_test.cpp /Fe:validation\ui_layout_test.exe || exit /b 1
+validation\ui_layout_test.exe || exit /b 1
+set "IMGUI=third_party\imgui"
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src /I "%IMGUI%" tests\ui_imgui_test.cpp "%IMGUI%\imgui.cpp" "%IMGUI%\imgui_draw.cpp" "%IMGUI%\imgui_tables.cpp" "%IMGUI%\imgui_widgets.cpp" "%IMGUI%\misc\cpp\imgui_stdlib.cpp" /Fe:validation\ui_imgui_test.exe || exit /b 1
+validation\ui_imgui_test.exe || exit /b 1
 if not exist ShaderWallSettings.exe (
  echo Build ShaderWallSettings.exe with build_settings.cmd first.
  exit /b 1

@@ -14,10 +14,10 @@ verify --fix-format   apply clang-format in place, whitespace only
 
 `verify.cmd` enters the real MSVC environment through `SHADERWALL_VCVARS` and puts
 LLVM on `PATH`. `tools/verify.py` holds the logic and can be driven directly when
-the environment is already set. `--json PATH` writes machine readable results.
+the environment is already set. `--json PATH` writes machine readable results. Full verification builds only in the isolated release-gate tree; settings and multi validators reuse that fresh build. Their standalone invocations still build first.
 
 Every stage reports PASS, FAIL, SKIP or UNAVAILABLE. A missing tool is
-UNAVAILABLE and never counts as a pass. The process exits non-zero on any FAIL.
+UNAVAILABLE and never counts as a pass. The summary is INCOMPLETE when any stage is skipped or unavailable. Quick/full exit non-zero if required checks do not pass; audit treats unavailable optional tools as incomplete, not a failure. Any FAIL exits non-zero.
 
 ## Tools
 
@@ -31,7 +31,7 @@ UNAVAILABLE and never counts as a pass. The process exits non-zero on any FAIL.
 | dxc, fxc, glslang | Vulkan SDK 1.4.363.0 | shader validation stays in the gate |
 
 `tools/verify.py` generates `build/compile_commands.json` from the flags the build
-actually uses, through clang-cl, so tidy sees the genuine defines and includes.
+uses for normal targets, through clang-cl, including UTF-8 mode and editor-specific defines. The generated database uses argument arrays to preserve paths containing spaces and is not tracked. The syntax pass is a common-flags check; the release gate still compiles each target with its actual build flags.
 
 ## Configuration decisions
 

@@ -3,7 +3,9 @@ setlocal
 cd /d "%~dp0"
 if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
 if not exist validation mkdir validation
-call build.cmd || exit /b 1
+if /i not "%~1"=="--already-built" (
+  call build.cmd || exit /b 1
+)
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\settings_test.cpp /Fe:validation\settings_test.exe || exit /b 1
 validation\settings_test.exe || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_settings_cli.py || exit /b 1

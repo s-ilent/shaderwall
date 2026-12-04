@@ -35,3 +35,6 @@ VALIDATION-*.md
 # Explicitly fetched build-only dependency and generated notice
 third_party/imgui/
 ShaderWallSettings-ImGui-LICENSE.txt
+
+# Generated local compiler database
+build/compile_commands.json

@@ -2,7 +2,9 @@
 setlocal
 cd /d "%~dp0"
 if not exist validation mkdir validation
-call build.cmd || exit /b 1
+if /i not "%~1"=="--already-built" (
+  call build.cmd || exit /b 1
+)
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\multi_test.cpp /Fe:validation\multi_test.exe || exit /b 1
 validation\multi_test.exe || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\resolution_test.cpp /Fe:validation\resolution_test.exe || exit /b 1

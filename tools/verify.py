@@ -11,7 +11,6 @@ counts as a pass. Usage:
 """
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -24,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 TESTS = ROOT / 'tests'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
-CXX = '/std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
+CXX = '/std:c++17 /EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
 INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui']
 EDITOR_ONLY = '/DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD'
 
@@ -41,19 +40,25 @@ def which(name):
     return shutil.which(name)
 
 
-def run(args, cwd=ROOT, timeout=900):
+def run(args, cwd=ROOT, timeout=900, encoding=None):
     try:
-        return subprocess.run(args, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(args, cwd=str(cwd), capture_output=True, text=True, encoding=encoding, errors='replace', timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return subprocess.CompletedProcess(args, 127, '', str(exc))
 
 
-def tracked_files(suffixes=None):
-    out = run(['git', 'ls-files']).stdout.splitlines()
-    files = [Path(line) for line in out if line.strip()]
+def git_output(*args):
+    proc = run(['git', *args], encoding='utf-8')
+    if proc.returncode:
+        raise RuntimeError(proc.stderr.strip() or f"git {' '.join(args)} exited {proc.returncode}")
+    return proc.stdout
+
+
+def tracked_files(suffixes=None, *, include_excluded=False):
+    files = [Path(name) for name in git_output('ls-files', '-z').split('\0') if name]
     if suffixes:
-        files = [f for f in files if f.suffix in suffixes]
-    return [f for f in files if not any(part in EXCLUDE for part in f.parts)]
+        files = [f for f in files if f.suffix.lower() in suffixes]
+    return [f for f in files if include_excluded or not any(part in EXCLUDE for part in f.parts)]
 
 
 def translation_units():
@@ -63,11 +68,18 @@ def translation_units():
 
 def git_hygiene():
     bad = []
-    status = run(['git', 'status', '--porcelain']).stdout.splitlines()
-    for rel in tracked_files():
-        if rel.suffix in {'.obj', '.exe', '.res', '.pdb', '.ilk', '.lib'}:
+    try:
+        status = git_output('status', '--porcelain').splitlines()
+        files = tracked_files(include_excluded=True)
+    except RuntimeError as exc:
+        record('git-hygiene', 'FAIL', str(exc))
+        return False
+    for rel in files:
+        if rel.suffix.lower() in {'.obj', '.exe', '.res', '.scr', '.pdb', '.ilk', '.lib', '.exp', '.pyc'} or rel.as_posix() == 'build/compile_commands.json':
             bad.append(f'tracked build output: {rel}')
-    for rel in tracked_files({'.cpp', '.h', '.py', '.cmd', '.md', '.json'}):
+    for rel in files:
+        if rel.suffix.lower() not in {'.cpp', '.h', '.py', '.cmd', '.md', '.json'} or any(part in EXCLUDE for part in rel.parts):
+            continue
         try:
             text = (ROOT / rel).read_text(encoding='utf-8', errors='replace')
         except OSError:
@@ -82,6 +94,7 @@ def git_hygiene():
         record('git-hygiene', 'FAIL', '; '.join(bad[:5]))
     else:
         record('git-hygiene', 'PASS', f'{len(status)} local changes, no tracked artifacts')
+    return not bad
 
 
 def formatting(fix=False):
@@ -89,7 +102,14 @@ def formatting(fix=False):
     if not tool:
         record('formatting', 'UNAVAILABLE', 'clang-format not on PATH')
         return False
-    files = tracked_files({'.cpp', '.h'})
+    try:
+        files = tracked_files({'.cpp', '.h'})
+    except RuntimeError as exc:
+        record('formatting', 'FAIL', str(exc))
+        return False
+    if not files:
+        record('formatting', 'FAIL', 'no tracked C++ sources')
+        return False
     if fix:
         failed = [str(rel) for rel in files if run([tool, '-i', str(rel)]).returncode != 0]
         if failed:
@@ -141,13 +161,13 @@ def compile_database():
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args += ['-c', str(unit)]
-        entries.append({'directory': str(ROOT), 'file': str(unit), 'command': ' '.join(args)})
+        entries.append({'directory': str(ROOT), 'file': str(unit), 'arguments': args})
     path = out / 'compile_commands.json'
     path.write_text(json.dumps(entries, indent=1), encoding='utf-8')
     return path
 
 
-def tidy(full=False):
+def tidy():
     tool = which('clang-tidy')
     if not tool:
         record('clang-tidy', 'UNAVAILABLE', 'clang-tidy not on PATH')
@@ -165,7 +185,7 @@ def tidy(full=False):
         notes += warns
         if proc.returncode != 0 or errors:
             failures += 1
-            first = next((l for l in text.splitlines() if 'error' in l), 'unknown')
+            first = next((l for l in text.splitlines() if 'error' in l), text.strip() or f'exit {proc.returncode}')
             print(f'    {unit.name}: {first.strip()[:160]}')
         elif warns:
             print(f'    {unit.name}: {warns} warning(s) baselined')
@@ -176,7 +196,7 @@ def tidy(full=False):
     return True
 
 
-def cppcheck(full=False):
+def cppcheck():
     tool = which('cppcheck')
     if not tool:
         record('cppcheck', 'UNAVAILABLE', 'cppcheck not on PATH')
@@ -187,8 +207,9 @@ def cppcheck(full=False):
     args += [str(u) for u in translation_units()]
     proc = run(args, timeout=1800)
     findings = [l for l in (proc.stdout + proc.stderr).splitlines() if ': ' in l and not l.startswith('Checking')]
-    if findings:
-        record('cppcheck', 'FAIL', f'{len(findings)} findings, first: {findings[0][:140]}')
+    if proc.returncode or findings:
+        detail = f'{len(findings)} findings, first: {findings[0][:140]}' if findings else (proc.stdout + proc.stderr).strip() or f'exit {proc.returncode}'
+        record('cppcheck', 'FAIL', detail)
         return False
     record('cppcheck', 'PASS', f'{len(translation_units())} units')
     return True
@@ -201,16 +222,18 @@ def msvc_analyze():
         return True
     units = [ROOT / 'src' / 'main.cpp', ROOT / 'src' / 'saver.cpp']
     failures = []
+    warnings = []
     for unit in units:
         args = [cl, '/nologo', '/analyze', '/W4', '/Zs'] + CXX.split() + INCLUDES + [str(unit)]
         proc = run(args, timeout=2400)
+        warnings.extend(line for line in (proc.stdout + proc.stderr).splitlines() if re.search(r'\bwarning C\d+', line))
         if proc.returncode != 0:
             first = next((l for l in (proc.stdout + proc.stderr).splitlines() if 'warning' in l or 'error' in l), 'unknown')
             failures.append(f'{unit.name}: {first.strip()[:140]}')
     if failures:
         record('msvc-analyze', 'FAIL', '; '.join(failures))
         return False
-    record('msvc-analyze', 'PASS', f'{len(units)} units')
+    record('msvc-analyze', 'PASS', f'{len(units)} units, {len(warnings)} warnings recorded' + (f'; first: {warnings[0]}' if warnings else ''))
     return True
 
 
@@ -219,11 +242,10 @@ def sanitizer():
     if not clang:
         record('asan', 'UNAVAILABLE', 'clang-cl not on PATH')
         return True
-    probe = tempfile.mkdtemp(prefix='sw-asan-')
-    src = Path(probe) / 'probe.cpp'
-    src.write_text('int main(){return 0;}\n', encoding='utf-8')
-    proc = run([clang, '/nologo', '/std:c++17', '/MTd', '-fsanitize=address', str(src), f'/Fe:{Path(probe) / "probe.exe"}'])
-    shutil.rmtree(probe, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix='sw-asan-') as probe:
+        src = Path(probe) / 'probe.cpp'
+        src.write_text('int main(){return 0;}\n', encoding='utf-8')
+        proc = run([clang, '/nologo', '/std:c++17', '/MTd', '-fsanitize=address', str(src), f'/Fe:{Path(probe) / "probe.exe"}'], cwd=probe)
     if proc.returncode != 0:
         record('asan', 'SKIP', 'clang-cl cannot link an ASan binary in this environment')
         return True
@@ -232,21 +254,18 @@ def sanitizer():
 
 
 def build_and_tests():
-    vcvars = os.environ.get('SHADERWALL_VCVARS')
-    if not which('cl') and not vcvars:
-        record('build', 'UNAVAILABLE', 'cl.exe not on PATH; run verify.cmd')
+    if not which('cl'):
+        record('release-gate', 'UNAVAILABLE', 'cl.exe not on PATH; run verify.cmd')
         return False
-    proc = run([str(ROOT / 'build.cmd')], timeout=1800)
-    if proc.returncode != 0:
-        record('build', 'FAIL', (proc.stdout + proc.stderr).strip().splitlines()[-1][:160])
-        return False
-    record('build', 'PASS', 'all binaries')
-    # The gate refuses an output directory that already exists, so hand it a
-    # child path inside a fresh temporary parent.
+    # The isolated gate builds all binaries itself. Do not also build in the working tree.
     out = Path(tempfile.mkdtemp(prefix='sw-verify-')) / 'gate'
-    gate = run(['cmd', '/c', 'validate_release.cmd', str(out)], timeout=3600)
+    gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'), '--out', str(out)], timeout=3600)
     ok = gate.returncode == 0
-    record('release-gate', 'PASS' if ok else 'FAIL', f'output {out}' if ok else 'see gate.json')
+    detail = f'output {out}'
+    if not ok:
+        lines = (gate.stdout + gate.stderr).strip().splitlines()
+        detail += '; ' + (lines[-1][:160] if lines else f'exit {gate.returncode}')
+    record('release-gate', 'PASS' if ok else 'FAIL', detail)
     return ok
 
 
@@ -260,24 +279,28 @@ def main():
     parser.add_argument('--json', type=Path, help='write a machine readable report')
     args = parser.parse_args()
 
+    results.clear()
     if args.fix_format:
         ok = formatting(fix=True)
-    elif args.quick:
-        git_hygiene()
-        ok = formatting() and syntax() and tidy()
-    elif args.full:
-        git_hygiene()
-        ok = formatting() and syntax() and tidy(full=True) and build_and_tests()
+    elif args.quick or args.full:
+        checks = [git_hygiene(), formatting(), syntax(), tidy()]
+        ok = all(checks)
+        if args.full:
+            if ok:
+                ok = build_and_tests()
+            else:
+                record('release-gate', 'SKIP', 'quick verification did not pass')
     else:
-        git_hygiene()
-        ok = cppcheck(full=True) and msvc_analyze() and sanitizer()
+        ok = all([git_hygiene(), cppcheck(), msvc_analyze(), sanitizer()])
 
     if args.json:
         args.json.write_text(json.dumps({'results': results}, indent=1), encoding='utf-8')
     failed = [r for r in results if r['status'] == 'FAIL']
     unavailable = [r for r in results if r['status'] == 'UNAVAILABLE']
     print()
-    print(f'{"FAIL" if failed else "PASS"}  {len(results)} stages, {len(failed)} failed, {len(unavailable)} unavailable')
+    skipped = [r for r in results if r['status'] == 'SKIP']
+    status = 'FAIL' if failed else 'INCOMPLETE' if not ok or unavailable or skipped else 'PASS'
+    print(f'{status}  {len(results)} stages, {len(failed)} failed, {len(unavailable)} unavailable, {len(skipped)} skipped')
     if unavailable:
         print('      unavailable: ' + ', '.join(r['stage'] for r in unavailable))
     return 1 if failed or not ok else 0

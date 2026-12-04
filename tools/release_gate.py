@@ -49,11 +49,12 @@ def main():
             except (OSError,subprocess.TimeoutExpired) as e:f.write(str(e).encode())
         rows.append({'name':name,'exit':code,'seconds':round(time.monotonic()-start,3),'log':log.name});save();print(name,code,flush=True)
         if code:raise RuntimeError(name+' failed; see '+str(log))
-    def cmd(name,file):step(name,[os.environ.get('ComSpec','cmd.exe'),'/d','/c',file])
+    def cmd(name,file,*args):step(name,[os.environ.get('ComSpec','cmd.exe'),'/d','/c',file,*args])
     py=sys.executable
     try:
         cmd('build','build.cmd')
-        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor'):cmd(name,'validate_'+name+'.cmd')
+        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor'):
+            cmd(name,'validate_'+name+'.cmd',*(['--already-built'] if name in ('settings','multi') else []))
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
             binary=build/'validation'/(name+'_test.exe')

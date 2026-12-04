@@ -1,0 +1,43 @@
+{
+  "Shader": {
+    "renderpass": [
+      {
+        "type": "buffer",
+        "name": "Buffer A",
+        "outputs": [
+          {
+            "id": 1
+          }
+        ],
+        "inputs": [
+          {
+            "channel": 0,
+            "ctype": "buffer",
+            "id": 1,
+            "sampler": {
+              "filter": "nearest",
+              "wrap": "clamp"
+            }
+          }
+        ],
+        "code": "void mainImage(out vec4 c,vec2 p){ c=texelFetch(iChannel0,ivec2(p),0)+vec4(2.5,-0.25,0.5,0.125); }"
+      },
+      {
+        "type": "image",
+        "name": "Image",
+        "inputs": [
+          {
+            "channel": 0,
+            "ctype": "buffer",
+            "id": 1,
+            "sampler": {
+              "filter": "nearest",
+              "wrap": "clamp"
+            }
+          }
+        ],
+        "code": "void mainImage(out vec4 c,vec2 p){ c=texelFetch(iChannel0,ivec2(p),0); }"
+      }
+    ]
+  }
+}

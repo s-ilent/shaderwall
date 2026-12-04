@@ -22,7 +22,7 @@ def flag(v):
     if v is False or v == 'false' or v is None: return 0
     raise ValueError('Invalid Boolean sampler flag')
 
-def parse(obj, asset_map, root, scales):
+def parse(obj, asset_map, root, scales, hdr=False):
     if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
     if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
     if not isinstance(obj, dict) or not isinstance(obj.get('renderpass'), list): raise ValueError('Expected Shadertoy renderpass array')
@@ -84,10 +84,10 @@ def parse(obj, asset_map, root, scales):
             else: raise ValueError('Unsupported channel type: '+str(typ))
         scale=scales.get(NAMES[idx],1.0)
         if type(scale) not in (int,float) or not .1<=scale<=1 or idx==4 and scale!=1: raise ValueError('Invalid pass scale')
-        passes.append((idx,round(scale*1000),channels,wrap_pass(common or '',p['code'],idx,channels)))
+        passes.append((idx,round(scale*1000),channels,wrap_pass(common or '',p['code'],idx,channels,hdr)))
     return assets,passes
 
-def wrap_pass(common,source,idx,channels):
+def wrap_pass(common,source,idx,channels,hdr=False):
     for part in (common,source):
         stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',part,flags=re.S)
         stripped=re.sub(r'\\\r?\n','',stripped)
@@ -106,12 +106,12 @@ layout(location=0) out vec4 sw_color;
     # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
     # and texelFetch() work without rewriting user source. Image is top-down.
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
-    output='vec4(clamp(c.rgb,0.0,1.0),1.0)' if idx==4 else 'c'
+    output=('vec4(c.rgb,1.0)' if hdr else 'vec4(clamp(c.rgb,0.0,1.0),1.0)') if idx==4 else 'c'
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
 
-def encode(assets,passes):
+def encode(assets,passes,hdr=False):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
-    b=bytearray(b'SWP1')
+    b=bytearray(b'SWPH' if hdr else b'SWP1')
     def ints(*v): b.extend(struct.pack('<'+'I'*len(v),*v))
     def blob(v): ints(len(v));b.extend(v)
     ints(len(assets),len(passes))
@@ -127,7 +127,7 @@ def encode(assets,passes):
     return b
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--no-cache',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--hdr',action='store_true',help='Image emits linear scRGB, package requires --hdr');p.add_argument('--no-cache',action='store_true');a=p.parse_args()
     try:
         if a.output.suffix.lower()!='.swp' or a.output.resolve()==a.input.resolve(): raise ValueError('Output must be a distinct .swp file')
         scales={}
@@ -135,13 +135,13 @@ def main():
             k,v=item.split('=',1)
             if k not in NAMES or k in scales: raise ValueError('Unknown/duplicate pass scale')
             scales[k]=float(v)
-        assets,passes=parse(json.loads(a.input.read_text(encoding='utf-8-sig')),json.loads(a.assets.read_text(encoding='utf-8-sig')) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales)
+        assets,passes=parse(json.loads(a.input.read_text(encoding='utf-8-sig')),json.loads(a.assets.read_text(encoding='utf-8-sig')) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
         with tempfile.TemporaryDirectory(prefix='shaderwall-pack-') as d:
             for idx,scale,channels,wrapped in passes:
                 out=Path(d)/f'{idx}.dxbc';c.compile_source(wrapped,out,None if a.no_cache else c.default_cache(),tools);compiled.append((idx,scale,channels,out.read_bytes()))
-        c.atomic_write(a.output,encode(assets,compiled));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
+        c.atomic_write(a.output,encode(assets,compiled,a.hdr));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
     except (OSError,ValueError,TypeError,KeyError,AttributeError,c.subprocess.SubprocessError) as e:
         print('ShaderWall packer:',e,file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

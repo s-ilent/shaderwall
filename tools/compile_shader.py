@@ -71,7 +71,7 @@ def source_parts(text, kind):
     return parts.get('common', ''), parts['image']
 
 
-def wrap(text, kind):
+def wrap(text, kind, hdr=False):
     common, image = source_parts(text, kind)
     # Strip comments for policy checks, including multiline preprocessor spelling.
     for part in (common, image):
@@ -81,7 +81,7 @@ def wrap(text, kind):
             raise ValueError('Use Shadertoy mainImage source without #include, #version or #extension')
         if re.search(r'\biChannel[0-3]\b', stripped):
             raise ValueError('Texture channels are not implemented in 0.3')
-    return HEADER + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER
+    return HEADER + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + (FOOTER.replace('clamp(c.rgb, 0.0, 1.0)', 'c.rgb') if hdr else FOOTER)
 
 
 def resolve(tool, override):
@@ -193,6 +193,7 @@ def main():
     p.add_argument('--spirv-cross', default=os.environ.get('SHADERWALL_SPIRV_CROSS'))
     p.add_argument('--fxc', default=os.environ.get('SHADERWALL_FXC'))
     p.add_argument('--cache-dir', type=Path, default=default_cache())
+    p.add_argument('--hdr', action='store_true', help='Image output is linear scRGB, white 1.0 = 80 nits; no SDR clamp')
     p.add_argument('--no-cache', action='store_true')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--translate-only', action='store_true', help='Emit generated HLSL without FXC')
@@ -204,7 +205,7 @@ def main():
         kind = a.format or a.input.suffix.lower().lstrip('.')
         if kind not in ('glsl','json'):
             raise ValueError('Expected .glsl or .json')
-        wrapped = wrap(a.input.read_text(encoding='utf-8-sig'), kind)
+        wrapped = wrap(a.input.read_text(encoding='utf-8-sig'), kind, a.hdr)
         if a.wrap_only:
             atomic_write(a.output, wrapped.encode())
             return 0

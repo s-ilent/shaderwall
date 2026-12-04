@@ -36,12 +36,12 @@ struct TempFile {
     TempFile(){wchar_t dir[MAX_PATH+1]{},name[MAX_PATH+1]{};DWORD n=GetTempPathW(MAX_PATH,dir);if(!n||n>=MAX_PATH||!GetTempFileNameW(dir,L"swa",0,name))throw std::runtime_error("Cannot create shader compiler temporary file");path=name;}
     ~TempFile(){std::error_code ec;std::filesystem::remove(path,ec);}
 };
-inline std::string translate(const std::string& source,Kind k,HANDLE stop){
+inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool hdr=false){
     if(k!=Kind::Glsl&&k!=Kind::Json)throw std::runtime_error("Not a GLSL input");
     auto python=python_exe();auto script=executable_dir()/L"tools"/L"compile_shader.py";
     if(!std::filesystem::is_regular_file(script))throw std::runtime_error("Missing tools/compile_shader.py next to ShaderWall.exe");
     TempFile input,output;write(input.path,source);
-    std::wstring command=quote(python.wstring())+L" -I "+quote(script.wstring())+L" "+quote(input.path.wstring())+L" --format "+(k==Kind::Glsl?L"glsl":L"json")+L" --output "+quote(output.path.wstring());
+    std::wstring command=quote(python.wstring())+L" -I "+quote(script.wstring())+L" "+quote(input.path.wstring())+L" --format "+(k==Kind::Glsl?L"glsl":L"json")+L" --output "+quote(output.path.wstring())+(hdr?L" --hdr":L"");
     // Kill the entire compiler subtree on cancellation/timeout. No shell invocation.
     Handle job(CreateJobObjectW(nullptr,nullptr));if(!job.h)throw std::runtime_error("Cannot create compiler job");
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -56,12 +56,11 @@ inline std::string translate(const std::string& source,Kind k,HANDLE stop){
     auto bytes=read(output.path);if(bytes.size()<32||bytes.compare(0,4,"DXBC")!=0)throw std::runtime_error("Compiler did not return DXBC");return bytes;
 }
 struct Loaded {Kind type;std::string source,bytecode;};
-inline Loaded prepare(const Path& path,HANDLE stop){auto k=kind(path);
+inline Loaded prepare(const Path& path,HANDLE stop,bool hdr=false){auto k=kind(path);
     // A missing or unreadable path must report the same "Cannot open shader file" as every other
     // kind, so leave the size test to a successful stat and let read() raise the error.
     std::error_code sizeError;auto size=std::filesystem::file_size(path,sizeError);
-    if(k==Kind::Package&&!sizeError&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");
-    Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop);return s;}
+    if(k==Kind::Package&&!sizeError&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop,hdr);return s;}
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 inline bool uses_date(const std::string& bytes){

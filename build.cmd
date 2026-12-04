@@ -1,0 +1,10 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+where cl.exe >nul 2>nul
+if errorlevel 1 (
+  echo Run from an x64 Native Tools Command Prompt for Visual Studio.
+  exit /b 1
+)
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 main.cpp /Fe:ShaderWall.exe /link d3d11.lib dxgi.lib dcomp.lib d3dcompiler.lib dwmapi.lib user32.lib wtsapi32.lib
+exit /b %errorlevel%

@@ -1,3 +1,9 @@
+# 0.9.0 RC1 (candidate)
+
+- Global fullscreen and explicit running-application pause, all outputs; separate from per-monitor occlusion.
+- Opt-in per-output aggregate GPU-time budget, adaptive FPS only, preserving graph state and static render-once.
+- Persistent settings, CLI overrides and portable/native validation. Fixed-cadence benchmarks unchanged. Windows validation pending.
+
 # 0.8.0 RC1 (candidate)
 
 - Rebase onto uploaded 0.6 Git history and restore prior release/saver changes in the new directory layout.

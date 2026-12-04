@@ -1,0 +1,15 @@
+#include "performance_policy.h"
+#include "multi_settings.h"
+#include "pacing.h"
+#include <cassert>
+#include <iostream>
+#include <limits>
+int main(){using namespace swperf;unsigned n=0;auto test=[&](bool b){assert(b);++n;};auto reject=[&](const std::string& x){try{(void)names(x);return false;}catch(const std::runtime_error&){return true;}};
+    test(names("").empty());test(names("Game.EXE;Game Two.exe;ShaderWall.scr").size()==3);test(names(u8"星.exe")[0]==u8"星.exe");for(auto x:{"x",".exe","a.exe;",";a.exe","a.exe;;b.exe","C:\\game.exe","a/b.exe","*.exe","a.exe "," a.exe","a\t.exe","a.dll"})test(reject(x));test(reject(std::string(4097,'x')));
+    Budget b;b.reset(20,50);test(b.enabled()&&b.rate==20);test(b.observe(0,10)&&b.rate==5);test(!b.observe(0,100)&&b.rate==5);test(!b.observe(1,std::numeric_limits<double>::quiet_NaN()));test(b.observe(1,20)&&b.rate==2.5);test(!b.observe(0,100));test(b.estimate==20);
+    for(uint64_t i=2;i<65;++i)b.observe(i,.1);test(b.rate>2.5&&b.rate<=20);test(b.estimate<1);test(b.observe(65,500)&&b.rate==.25&&b.floor_limited());b.reset(60,50,100);test(!b.observe(99,100));test(b.observe(100,5)&&b.rate==10);b.reset(20,0);test(!b.enabled()&&!b.observe(0,100)&&b.rate==20);b.reset(1,1000);test(!b.observe(1,0)&&b.rate==1);
+    PauseLatch p;auto t=Clock::time_point{};using namespace std::chrono;test(p.update(0,t)==0);test(p.update(1,t)==1);test(p.update(3,t+milliseconds(100))==3);test(p.update(2,t+milliseconds(200))==2);test(p.update(0,t+milliseconds(699))==2);test(p.update(0,t+milliseconds(700))==0);test(p.update(1,t+seconds(1))==1);test(p.update(0,t+seconds(2))==0);
+    auto s=swsettings::parse("version=1\npause_fullscreen=false\npause_apps=Game.exe;Other.exe\ngpu_budget=50\n");test(!s.pauseFullscreen&&s.gpuBudget==50&&names(s.pauseApps).size()==2);test(swsettings::serialize(swsettings::parse(swsettings::serialize(s)))==swsettings::serialize(s));auto old=swsettings::parse("version=1\n");test(old.pauseFullscreen&&old.pauseApps.empty()&&old.gpuBudget==0);auto c=swmulti::parse("version=2\nmode=all\n[defaults]\ngpu_budget=30\npause_apps=game.exe\n[monitor:a]\ndevice=\\\\?\\ID\ngpu_budget=10\n");test(c.defaults.gpuBudget==30&&c.outputs[0].settings.gpuBudget==10&&c.outputs[0].settings.pauseApps=="game.exe");test(swmulti::serialize(swmulti::parse(swmulti::serialize(c)))==swmulti::serialize(c));test(swmulti::migrate(s).outputs[0].settings.pauseApps==s.pauseApps);
+    for(auto x:{"gpu_budget=-1","gpu_budget=1001","gpu_budget=nan","pause_fullscreen=1","pause_apps=*.exe"}){bool bad=false;try{(void)swsettings::parse(std::string("version=1\n")+x);}catch(...){bad=true;}test(bad);}
+    std::cout<<"PASS: "<<n<<" performance policy assertions\n";
+}

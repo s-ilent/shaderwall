@@ -45,6 +45,14 @@ class SettingsCLI(unittest.TestCase):
         self.run_cli('--config',self.config,'--fps',25,'--save-settings')
         self.assertEqual(float(self.print_config()['fps']),25)
         self.assertFalse(list(self.root.glob('*.tmp')))
+    def test_performance_settings(self):
+        self.run_cli('--config',self.config,'--pause-apps','Game.exe;Other Game.exe','--no-pause-fullscreen','--gpu-budget','50','--save-settings')
+        d=self.print_config();self.assertEqual(d['pause_apps'],'Game.exe;Other Game.exe');self.assertEqual(d['pause_fullscreen'],'false');self.assertEqual(float(d['gpu_budget']),50)
+        original=self.config.read_bytes();d=self.print_config('--pause-apps','','--pause-fullscreen','--gpu-budget','0');self.assertEqual(d['pause_apps'],'');self.assertEqual(d['pause_fullscreen'],'true');self.assertEqual(float(d['gpu_budget']),0);self.assertEqual(self.config.read_bytes(),original)
+        self.run_cli('--config',self.config,'--gpu-budget','1001','--print-settings',success=False)
+        profile=self.root/'multi.ini';self.run_cli('--multi','--config',profile,'--pause-apps','Game.exe','--gpu-budget','25','--save-settings')
+        result=self.run_cli('--multi','--config',profile,'--print-settings').stdout.decode('utf-8');self.assertIn('gpu_budget=25',result);self.assertIn('pause_apps=Game.exe',result)
+
     def test_relative_shader(self):
         folder=self.root/'settings';folder.mkdir();self.config=folder/'profile.ini'
         self.config.write_text('version=1\nshader=../'+self.shader.name+'\n',encoding='utf-8')

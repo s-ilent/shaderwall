@@ -17,12 +17,12 @@ struct Renderer {
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<IDXGISwapChain1> swap;
     ComPtr<IDCompositionDevice> comp;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
     ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11Buffer> cb,dateBuffer;ComPtr<ID3D11RenderTargetView> rt;
-    HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing; std::unique_ptr<swgraph::Graph> graph; bool instrumented=false; bool hdr=false; std::shared_ptr<SharedGpu> shared;
+    HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing; std::unique_ptr<swgraph::Graph> graph; bool instrumented=false; bool adaptive=false; bool hdr=false; std::shared_ptr<SharedGpu> shared;
     swstatic::Latch cadence;
     bool needs_frame(bool continuous=false) const noexcept{return cadence.needs_frame(continuous);}
-    void classify(bool isStatic){cadence.loaded(isStatic);std::cout<<(isStatic?"Shader cadence: static (render once)\n":"Shader cadence: continuous\n");}
+    void classify(bool isStatic){if(adaptive&&!isStatic&&(!timing||!timing->valid))std::cerr<<"Adaptive GPU budget unavailable; configured FPS retained\n";cadence.loaded(isStatic);std::cout<<(isStatic?"Shader cadence: static (render once)\n":"Shader cadence: continuous\n");}
     double vram()const{DXGI_QUERY_VIDEO_MEMORY_INFO i{};return memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&i))?double(i.CurrentUsage)/1048576.:na();}
-    Renderer(HWND hwnd,UINT width,UINT height,UINT outputW,UINT outputH,bool instrument=false,bool hdrMode=false,std::shared_ptr<SharedGpu> gpu={}):w(width),h(height),instrumented(instrument),hdr(hdrMode),shared(std::move(gpu)){
+    Renderer(HWND hwnd,UINT width,UINT height,UINT outputW,UINT outputH,bool instrument=false,bool hdrMode=false,std::shared_ptr<SharedGpu> gpu={},bool adaptiveMode=false):w(width),h(height),instrumented(instrument),adaptive(adaptiveMode),hdr(hdrMode),shared(std::move(gpu)){
         if(shared){dev=shared->dev;ctx=shared->ctx;}else check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx),"D3D11CreateDevice");
         ComPtr<IDXGIDevice> dx;check(dev.As(&dx),"IDXGIDevice");ComPtr<IDXGIAdapter> adapter;check(dx->GetAdapter(&adapter),"adapter");
         check(adapter->GetDesc(&desc),"adapter description");if(instrument)adapter.As(&memoryAdapter);std::wcout<<L"Adapter: "<<desc.Description<<L'\n';
@@ -36,23 +36,23 @@ struct Renderer {
         if(shared)vs=shared->vs;else{auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"vertex shader");}
         D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Constants);bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&cb),"constant buffer");
         ComPtr<ID3D11Texture2D> back;check(swap->GetBuffer(0,IID_PPV_ARGS(&back)),"backbuffer");check(dev->CreateRenderTargetView(back.Get(),nullptr,&rt),"RTV");
-        if(instrument){timing=std::make_unique<GpuTiming>(dev.Get());if(!timing->valid)std::cerr<<"GPU timestamp queries unavailable\n";}
+        if(instrument||adaptive){timing=std::make_unique<GpuTiming>(dev.Get());if(!timing->valid)std::cerr<<"GPU timestamp queries unavailable\n";}
         ready=s2->GetFrameLatencyWaitableObject();if(!ready)throw std::runtime_error("No DXGI frame latency handle");
     }
     ~Renderer(){if(ctx){ctx->ClearState();ctx->Flush();}if(target){target->SetRoot(nullptr);comp->Commit();}if(ready)CloseHandle(ready);}
-    void load_text(const std::string& source){auto code=compile(swnative::wrap(source,hdr),"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");if(graph&&instrumented)timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer.Reset();classify(swstatic::is_static(code->GetBufferPointer(),code->GetBufferSize()));}
+    void load_text(const std::string& source){auto code=compile(swnative::wrap(source,hdr),"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer.Reset();classify(swstatic::is_static(code->GetBufferPointer(),code->GetBufferSize()));}
     void load_prepared(const shader_source::Loaded& shader){
         if(shader.type==shader_source::Kind::Hlsl){load_text(shader.source);return;}
         if(shader.type==shader_source::Kind::Package){
             auto parsed=swp::parse(shader.source);swp::require_mode(parsed,hdr);auto candidate=std::make_unique<swgraph::Graph>(dev.Get(),ctx.Get(),w,h,parsed);
-            std::unique_ptr<GpuTiming> newTiming;if(instrumented){newTiming=std::make_unique<GpuTiming>(dev.Get(),candidate->ids);if(!newTiming->valid)std::cerr<<"Graph GPU timing unavailable\n";}
+            std::unique_ptr<GpuTiming> newTiming;if(instrumented||adaptive){newTiming=std::make_unique<GpuTiming>(dev.Get(),instrumented?candidate->ids:std::array<bool,5>{});if(!newTiming->valid)std::cerr<<"Graph GPU timing unavailable\n";}
             bool isStatic=swstatic::package_static(parsed);
-            graph=std::move(candidate);if(instrumented)timing=std::move(newTiming);ps.Reset();dateBuffer.Reset();classify(isStatic);return;
+            graph=std::move(candidate);if(instrumented||adaptive)timing=std::move(newTiming);ps.Reset();dateBuffer.Reset();classify(isStatic);return;
         }
         bool date=shader_source::uses_date(shader.bytecode);ComPtr<ID3D11PixelShader> candidate;ComPtr<ID3D11Buffer> extra;
         check(dev->CreatePixelShader(shader.bytecode.data(),shader.bytecode.size(),nullptr,&candidate),"compiled pixel shader");
         if(date){D3D11_BUFFER_DESC bd{};bd.ByteWidth=16;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&extra),"date constant buffer");}
-        if(graph&&instrumented)timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer=extra;classify(swstatic::is_static(shader.bytecode.data(),shader.bytecode.size()));
+        if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer=extra;classify(swstatic::is_static(shader.bytecode.data(),shader.bytecode.size()));
     }
     void load(const fs::path& path){load_prepared(shader_source::prepare(path,stopEvent,hdr));}
     void draw(const Constants& data,int phase=-1,double* submit=nullptr,double* present=nullptr){

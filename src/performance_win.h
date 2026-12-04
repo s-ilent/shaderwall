@@ -1,0 +1,50 @@
+#pragma once
+#include <windows.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <dwmapi.h>
+#include <chrono>
+#include <iostream>
+#include <filesystem>
+#include <utility>
+#include "pacing.h"
+#include "performance_policy.h"
+namespace swperf {
+inline bool fullscreen_rect(const RECT& window,const RECT& monitor){
+    // Cover the entire physical monitor, not merely the work area. Tolerance is
+    // for invisible frame borders, not a percentage of the screen.
+    return window.left<=monitor.left+2&&window.top<=monitor.top+2&&window.right>=monitor.right-2&&window.bottom>=monitor.bottom-2;
+}
+inline bool fullscreen_now(){
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if(SUCCEEDED(SHQueryUserNotificationState(&state))&&(state==QUNS_RUNNING_D3D_FULL_SCREEN||state==QUNS_NOT_PRESENT||state==QUNS_PRESENTATION_MODE))return true;
+    HWND w=GetForegroundWindow();if(!w||!IsWindowVisible(w)||IsIconic(w))return false;
+    wchar_t cls[128]{};GetClassNameW(w,cls,128);std::wstring c(cls);
+    if(c==L"Progman"||c==L"WorkerW"||c==L"Shell_TrayWnd"||c==L"Shell_SecondaryTrayWnd"||c==L"ShaderWallWindow")return false;
+    // Normal maximized decorated windows aren't games, even with auto-hide taskbars.
+    if(IsZoomed(w)&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION)==WS_CAPTION)return false;
+    DWORD cloaked=0;if(SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked))&&cloaked)return false;
+    RECT r{};if(FAILED(DwmGetWindowAttribute(w,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof r))&&!GetWindowRect(w,&r))return false;
+    MONITORINFO mi{};mi.cbSize=sizeof mi;return GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&mi)&&fullscreen_rect(r,mi.rcMonitor);
+}
+// Result false = snapshot failure (leave caller's last-known state untouched).
+inline bool scan(const std::vector<std::wstring>& rules,bool& matched){
+    matched=false;if(rules.empty())return true;DWORD session=0;if(!ProcessIdToSessionId(GetCurrentProcessId(),&session))return false;
+    HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snapshot==INVALID_HANDLE_VALUE)return false;
+    PROCESSENTRY32W entry{};entry.dwSize=sizeof entry;BOOL ok=Process32FirstW(snapshot,&entry);
+    while(ok){for(const auto& name:rules)if(CompareStringOrdinal(entry.szExeFile,-1,name.c_str(),-1,TRUE)==CSTR_EQUAL){DWORD other=0;if(ProcessIdToSessionId(entry.th32ProcessID,&other)&&other==session){matched=true;CloseHandle(snapshot);return true;}}ok=Process32NextW(snapshot,&entry);}
+    DWORD error=GetLastError();CloseHandle(snapshot);return error==ERROR_NO_MORE_FILES;
+}
+struct GamePause {
+    bool fullscreenEnabled=false,fullscreen=false,application=false,warned=false;std::vector<std::wstring> rules;
+    Clock::time_point nextWindow{},nextProcess{};PauseLatch latch;unsigned logged=0;
+    void add(bool full,const std::string& apps){fullscreenEnabled|=full;for(auto& name:names(apps)){auto w=std::filesystem::u8path(name).wstring();if(std::none_of(rules.begin(),rules.end(),[&](const auto& old){return CompareStringOrdinal(old.c_str(),-1,w.c_str(),-1,TRUE)==CSTR_EQUAL;}))rules.push_back(std::move(w));}}
+    unsigned reasons(Clock::time_point now){
+        if(fullscreenEnabled&&now>=nextWindow){nextWindow=now+std::chrono::milliseconds(250);fullscreen=fullscreen_now();}
+        if(!rules.empty()&&now>=nextProcess){nextProcess=now+std::chrono::seconds(1);bool found=false;if(scan(rules,found)){application=found;warned=false;}else if(!warned){std::cerr<<"Pause application scan unavailable; retaining last known state\n";warned=true;}}
+        unsigned active=latch.update((fullscreen?1u:0u)|(application?2u:0u),now);
+        if(active!=logged){std::cout<<"Global pause:"<<(active&1?" fullscreen/presentation":"")<<(active&2?" application-running":"")<<(!active?" none":"")<<'\n';logged=active;}
+        return active;
+    }
+};
+}

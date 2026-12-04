@@ -66,7 +66,7 @@ changes, screen capture, shell restart, session lock or startup writes without s
 - Verify binaries, version resources, startup launcher, portable removal instructions.
 - Run corpus on real local shaders with rights to use them; no shader redistribution without license.
 - Decide owner/license, signing, release channel, third-party notice requirements before public release.
-- Remaining planned static scheduling/adaptive budgets/screensaver/span are not included in this RC.
+- Spanning, automatic resolution adaptation, and a GPU-wide budget allocator are deferred. Static scheduling, screensaver and FPS budgets require their own runtime gates.
 - Record explicit user approval to publish; otherwise this remains a private candidate.
 
 ## Screensaver addition
@@ -76,3 +76,7 @@ changes, screen capture, shell restart, session lock or startup writes without s
 ## Static scheduling
 
 Run `validate_static.cmd` and the existing real compiler/ABI checks. Manually test retained presentation and reload transitions with the user's permission; see STATIC-SHADERS.md. The static validation does not attach to the desktop.
+
+## Game-aware performance
+
+`validate_performance.cmd` checks portable policy, current-session process enumeration, fullscreen geometry and aggregate-only graph timing on an off-screen hardware target. The release gate runs it after `validate_graph.cmd`. Real gameplay, pause/resume, Alt+Tab, retained frames and effective adaptive cadence are supervised gates; see PERFORMANCE.md.

@@ -38,37 +38,16 @@ inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs
     shader_source::Handle file(CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
     shader_source::Handle nul(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (file.h == INVALID_HANDLE_VALUE || nul.h == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot create import diagnostic handles");
-    shader_source::Handle job(CreateJobObjectW(nullptr, nullptr));
-    if (!job.h) throw std::runtime_error("Cannot create import job");
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
-    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &lim, sizeof lim)) throw std::runtime_error("Cannot configure import job");
     STARTUPINFOW si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = nul.h;
     si.hStdOutput = si.hStdError = file.h;
-    PROCESS_INFORMATION pi{};
     check_cancel(stop);
-    if (!CreateProcessW(python.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, exeDir.c_str(), &si, &pi)) throw std::runtime_error("Cannot start offline importer");
-    shader_source::Handle proc(pi.hProcess), thread(pi.hThread);
-    if (!AssignProcessToJobObject(job.h, proc.h) || ResumeThread(thread.h) == DWORD(-1)) {
-        TerminateProcess(proc.h, 1);
-        WaitForSingleObject(proc.h, 5000);
-        throw std::runtime_error("Cannot start importer in cancellation job");
-    }
-    HANDLE waits[]{stop, proc.h};
-    auto result = WaitForMultipleObjects(2, waits, FALSE, 180000);
-    if (result != WAIT_OBJECT_0 + 1) {
-        TerminateJobObject(job.h, 1);
-        WaitForSingleObject(proc.h, 5000);
-        throw std::runtime_error(result == WAIT_OBJECT_0 ? "Import cancelled" : "Offline importer timed out or wait failed");
-    }
-    DWORD code = 1;
-    bool ok = GetExitCodeProcess(proc.h, &code) != FALSE && code == 0;
+    const auto code = shader_source::run_compiler_job(python, std::move(cmd), exeDir, si, true, CREATE_NO_WINDOW, stop);
     CloseHandle(file.h);
     file.h = nullptr;
-    if (!ok) throw std::runtime_error("Offline importer failed:\n" + compiler_log(log));
+    if (code != 0) throw std::runtime_error("Offline importer failed:\n" + compiler_log(log));
     std::error_code ec;
     fs::remove(log, ec);
 }
@@ -95,7 +74,7 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
             if (FAILED(hr)) throw std::runtime_error("HLSL compilation failed:\n" + (errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()), std::min<size_t>(errors->GetBufferSize(), 16384)) : std::string{}));
         }
     }
-    validate_payload(out, hdr);
+    // Stage::commit already validates the complete payload before publication.
     if (outExt == ".dxbc") (void)shader_source::uses_date(read(out, maxSource));
     check_cancel(stop);
     return stage.commit(title, hdr);

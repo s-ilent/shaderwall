@@ -82,5 +82,13 @@ int main(int argc, char** argv) {
     fs::remove(p);
     check(!snapshot(p));
     rejects([&] { assert_unchanged(p, snap); });
+    {
+        std::ofstream f(p, std::ios::binary);
+        f << std::string(swsettings::max_bytes + 1, 'x');
+    }
+    rejects([&] { snapshot(p); });
+    rejects([&] { swmulti::load(p); });
+    rejects([&] { swsettings::load(p); });
+    fs::remove(p);
     std::cout << "PASS editor model: " << n << " assertions\n";
 }

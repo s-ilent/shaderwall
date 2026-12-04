@@ -187,13 +187,7 @@ swsaver::Config load_config() {
 #else
     auto p = config_path();
     if (!fs::exists(p)) return {};
-    std::ifstream f(p, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open screensaver settings");
-    std::string bytes(swsettings::max_bytes + 1, '\0');
-    f.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (f.bad()) throw std::runtime_error("Cannot read screensaver settings");
-    bytes.resize(static_cast<size_t>(f.gcount()));
-    return swsaver::parse(bytes);
+    return swsaver::parse(swfile::read(p, swsettings::max_bytes, "screensaver settings"));
 #endif
 }
 void initialize(Output& o, const swsaver::Config& cfg) {

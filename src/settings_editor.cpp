@@ -65,33 +65,8 @@ std::wstring wide(const std::string& s) {
     return w;
 }
 std::string utf8(const std::wstring& s) { return fs::path(s).u8string(); }
-fs::path app_dir() {
-    std::wstring b(32768, L'\0');
-    DWORD n = GetModuleFileNameW(nullptr, b.data(), static_cast<DWORD>(b.size()));
-    if (!n || n >= b.size()) throw std::runtime_error("Cannot find executable directory");
-    b.resize(n);
-    return fs::path(b).parent_path();
-}
-std::wstring quote(const std::wstring& s) {
-    std::wstring out = L"\"";
-    size_t slashes = 0;
-    for (wchar_t c : s) {
-        if (c == L'\\') {
-            ++slashes;
-            continue;
-        }
-        if (c == L'\"') {
-            out.append(slashes * 2 + 1, L'\\');
-            out += c;
-        } else {
-            out.append(slashes, L'\\');
-            out += c;
-        }
-        slashes = 0;
-    }
-    out.append(slashes * 2, L'\\');
-    return out + L'\"';
-}
+fs::path app_dir() { return shader_source::executable_dir(); }
+using shader_source::quote;
 // Writes the application-owned render target to disk. This never touches the
 // desktop: the pixels come from the editor's own WARP backbuffer.
 inline void write_png(const swlibrary::fs::path& path, UINT width, UINT height, const unsigned char* bgra, UINT pitch) {
@@ -237,7 +212,7 @@ struct Editor {
     std::unique_ptr<swpreview::Preview> preview;
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
-    fs::path previewPath;
+    fs::path previewPath, libraryBrowseFolder;
     bool previewHdr = false;
     std::optional<std::string> diagnosticText;
     Clock::time_point diagnosticPoll{};
@@ -328,7 +303,34 @@ struct Editor {
     }
 
     void refresh() {
-        action([&] {displays=monitors();descriptions.clear();hdrStates.clear();available=-1;for(const auto& m:displays){DISPLAY_DEVICEW d{};d.cb=sizeof d;std::string label=edid_monitor_name(m.name);if(label.empty()){DISPLAY_DEVICEW dev{};dev.cb=sizeof dev;if(EnumDisplayDevicesW(m.name.c_str(),0,&dev,0)&&dev.DeviceString[0])label=utf8(dev.DeviceString);}if(label.empty())label=utf8(m.name);int state=-1;try{swhdr::MonitorProbe probe(m.name);state=swhdr::hdr_active(probe.read().ColorSpace)?1:0;}catch(...){}descriptions.push_back(std::move(label));hdrStates.push_back(state);} });
+        action([&] {
+            auto next = monitors();
+            std::vector<std::string> labels;
+            std::vector<int> modes;
+            labels.reserve(next.size());
+            modes.reserve(next.size());
+            for (const auto& m : next) {
+                std::string label = edid_monitor_name(m.name);
+                if (label.empty()) {
+                    DISPLAY_DEVICEW dev{};
+                    dev.cb = sizeof dev;
+                    if (EnumDisplayDevicesW(m.name.c_str(), 0, &dev, 0) && dev.DeviceString[0]) label = utf8(dev.DeviceString);
+                }
+                if (label.empty()) label = utf8(m.name);
+                int state = -1;
+                try {
+                    swhdr::MonitorProbe probe(m.name);
+                    state = swhdr::hdr_active(probe.read().ColorSpace) ? 1 : 0;
+                } catch (const std::exception&) {
+                }
+                labels.push_back(std::move(label));
+                modes.push_back(state);
+            }
+            displays = std::move(next);
+            descriptions = std::move(labels);
+            hdrStates = std::move(modes);
+            available = -1;
+        });
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
     swsettings::Settings& settings() { return selected < 0 ? draft.defaults : draft.outputs.at(static_cast<size_t>(selected)).settings; }
@@ -400,7 +402,8 @@ struct Editor {
             {L"caustic-basin.hlsl", "Caustics: Basin", false},
             {L"hdr-aurora.hlsl", "Aurora HDR", true}};
         const fs::path dir = app_dir() / L"shaders";
-        int added = 0;
+        int added = 0, failed = 0;
+        std::string firstError;
         for (const auto& s : seeds) {
             const fs::path source = dir / s.file;
             std::error_code ec;
@@ -408,10 +411,15 @@ struct Editor {
             try {
                 swlibrary::import_wallpaper(library_root(), app_dir(), source, {}, s.title, s.hdr, stopEvent);
                 ++added;
-            } catch (const std::exception&) {
+            } catch (const std::exception& e) {
+                ++failed;
+                if (firstError.empty()) firstError = std::string(s.title) + ": " + e.what();
             }
         }
-        if (added) status = "Added " + std::to_string(added) + " bundled wallpapers to the library.";
+        if (added || failed) {
+            status = "Added " + std::to_string(added) + " bundled wallpapers to the library.";
+            if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
+        }
     }
     void queue_thumbnails() {
         thumbnailQueue.clear();
@@ -481,6 +489,7 @@ struct Editor {
         try {
             auto completed = importJob.poll();
             if (completed) {
+                libraryBrowseFolder = completed->folder;
                 refresh_library(completed->folder);
                 status = "Imported. Select the wallpaper on a display, then save.";
                 error = false;
@@ -522,7 +531,8 @@ struct Editor {
         }
         ImGui::EndPopup();
     }
-    void library_panel(swsettings::Settings& s) {
+    void library_panel(swsettings::Settings* assignment) {
+        const bool hdr = assignment ? assignment->hdr : draft.defaults.hdr;
         if (!libraryLoaded) {
             libraryLoaded = true;
             action([&] { refresh_library(); });
@@ -531,9 +541,9 @@ struct Editor {
             ImGui::TextDisabled("Preparing thumbnails: %d/%d", thumbnailDone, thumbnailTotal);
         else if (thumbnailFailed)
             ImGui::TextDisabled("%d thumbnail(s) failed. Refresh to retry.", thumbnailFailed);
-        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importHdr=s.hdr;ImGui::OpenPopup("Import wallpaper"); });
+        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importHdr=hdr;ImGui::OpenPopup("Import wallpaper"); });
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
-        librarySelected = find_wallpaper(s);
+        librarySelected = assignment ? find_wallpaper(*assignment) : swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
             swui::caption(library.empty() ? "Import a wallpaper to get started." : "No wallpapers match this filter.");
         else {
@@ -541,12 +551,15 @@ struct Editor {
             if (choice != librarySelected && choice >= 0) {
                 const auto& e = library.at(static_cast<size_t>(choice));
                 select_library(choice);
-                s.shader = e.payload.u8string();
-                s.hdr = e.hdr;
-                status = "Wallpaper selected. Save to apply.";
+                if (assignment) {
+                    assignment->shader = e.payload.u8string();
+                    assignment->hdr = e.hdr;
+                    status = "Wallpaper selected. Save to apply.";
+                } else
+                    libraryBrowseFolder = e.folder;
             }
         }
-        import_dialog(s.hdr);
+        import_dialog(hdr);
     }
     void diagnostics_panel(int display = -1) {
         diagnosticVertices = 0;
@@ -695,7 +708,7 @@ struct Editor {
         selected = oi;
         ImGui::TextDisabled("%dx%d  |  %s", static_cast<int>(m.area.right - m.area.left), static_cast<int>(m.area.bottom - m.area.top), runtime_state(di));
         ImGui::PushID(utf8(m.id.empty() ? m.name : m.id).c_str());
-        swui::split("wallpaper-browser", [&] { library_panel(next); }, [&] {monitor_settings(next,di);if(ImGui::CollapsingHeader("Diagnostics"))diagnostics_panel(di); });
+        swui::split("wallpaper-browser", [&] { library_panel(&next); }, [&] {monitor_settings(next,di);if(ImGui::CollapsingHeader("Diagnostics"))diagnostics_panel(di); });
         ImGui::PopID();
         action_if_changed(initial, next, di, oi);
     }
@@ -745,8 +758,7 @@ struct Editor {
     }
     void library_tab() {
         selected = -1;
-        library_panel(draft.defaults);
-        preview_panel();
+        library_panel(nullptr);
     }
     void general_page() {
         selected = -1;

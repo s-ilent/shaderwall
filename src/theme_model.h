@@ -129,13 +129,5 @@ inline Preferences parse(std::string bytes) {
     validate(p);
     return p;
 }
-inline Preferences load(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open appearance file");
-    std::string bytes(4097, '\0');
-    f.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (f.bad()) throw std::runtime_error("Cannot read appearance file");
-    bytes.resize(static_cast<size_t>(f.gcount()));
-    return parse(bytes);
-}
+inline Preferences load(const std::filesystem::path& path) { return parse(swfile::read(path, 4096, "appearance file")); }
 }

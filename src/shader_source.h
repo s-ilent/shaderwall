@@ -1,7 +1,10 @@
 #pragma once
 // Included by main.cpp after Windows and standard library declarations.
 #include <cwctype>
+#include <utility>
 #include <d3d11shader.h>
+#include "file_io.h"
+#include "package.h"
 namespace shader_source {
 using Path = std::filesystem::path;
 enum class Kind { Hlsl,
@@ -29,15 +32,12 @@ inline const wchar_t* extension(Kind k) {
     }
     return L"";
 }
+inline constexpr size_t maxSource = 8u * 1024u * 1024u;
+inline std::string read(const Path& p, size_t limit) { return swfile::read(p, limit, "shader file"); }
 inline std::string read(const Path& p) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(p, ec)) throw std::runtime_error("Cannot open shader file");
-    std::ifstream in(p, std::ios::binary);
-    if (!in) throw std::runtime_error("Cannot open shader file");
-    std::ostringstream out;
-    out << in.rdbuf();
-    if (in.bad()) throw std::runtime_error("Cannot read shader file");
-    return out.str();
+    auto ext = p.extension().wstring();
+    for (auto& c : ext) c = static_cast<wchar_t>(std::towlower(c));
+    return read(p, ext == L".swp" ? swp::MaxPackage : maxSource);
 }
 inline void write(const Path& p, const std::string& bytes) {
     std::ofstream out(p, std::ios::binary | std::ios::trunc);
@@ -105,6 +105,37 @@ struct Handle {
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
 };
+// Shared lifecycle for the renderer translator and editor importer. Only the
+// caller chooses the Python arguments and redirection; neither uses a shell.
+inline void check_cancel(HANDLE stop) {
+    if (stop && WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) throw std::runtime_error("Shader compilation cancelled");
+}
+inline DWORD run_compiler_job(const Path& exe, std::wstring command, const Path& dir, STARTUPINFOW& si, bool inherit, DWORD flags, HANDLE stop) {
+    check_cancel(stop);
+    Handle job(CreateJobObjectW(nullptr, nullptr));
+    if (!job.h) throw std::runtime_error("Cannot create compiler job");
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
+    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &lim, sizeof lim)) throw std::runtime_error("Cannot configure compiler job");
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, inherit ? TRUE : FALSE, flags | CREATE_SUSPENDED, nullptr, dir.empty() ? nullptr : dir.c_str(), &si, &pi)) throw std::runtime_error("Cannot launch shader compiler Python; check SHADERWALL_PYTHON");
+    Handle process(pi.hProcess), thread(pi.hThread);
+    if (!AssignProcessToJobObject(job.h, process.h) || ResumeThread(thread.h) == DWORD(-1)) {
+        TerminateProcess(process.h, 1);
+        WaitForSingleObject(process.h, 5000);
+        throw std::runtime_error("Cannot start compiler within its cancellation job");
+    }
+    HANDLE waits[]{stop, process.h};
+    const DWORD wait = stop ? WaitForMultipleObjects(2, waits, FALSE, 180000) : WaitForSingleObject(process.h, 180000);
+    if (wait != (stop ? WAIT_OBJECT_0 + 1 : WAIT_OBJECT_0)) {
+        TerminateJobObject(job.h, 1);
+        WaitForSingleObject(process.h, 5000);
+        throw std::runtime_error(stop && wait == WAIT_OBJECT_0 ? "Shader compilation cancelled" : "Shader compiler timed out or wait failed");
+    }
+    DWORD code = 1;
+    if (!GetExitCodeProcess(process.h, &code)) throw std::runtime_error("Cannot read shader compiler exit status");
+    return code;
+}
 struct TempFile {
     Path path;
     TempFile() {
@@ -113,6 +144,8 @@ struct TempFile {
         if (!n || n >= MAX_PATH || !GetTempFileNameW(dir, L"swa", 0, name)) throw std::runtime_error("Cannot create shader compiler temporary file");
         path = name;
     }
+    TempFile(const TempFile&) = delete;
+    TempFile& operator=(const TempFile&) = delete;
     ~TempFile() {
         std::error_code ec;
         std::filesystem::remove(path, ec);
@@ -126,31 +159,10 @@ inline std::string translate(const std::string& source, Kind k, HANDLE stop, boo
     TempFile input, output;
     write(input.path, source);
     std::wstring command = quote(python.wstring()) + L" -I " + quote(script.wstring()) + L" " + quote(input.path.wstring()) + L" --format " + (k == Kind::Glsl ? L"glsl" : L"json") + L" --output " + quote(output.path.wstring()) + (hdr ? L" --hdr" : L"");
-    // Kill the entire compiler subtree on cancellation/timeout. No shell invocation.
-    Handle job(CreateJobObjectW(nullptr, nullptr));
-    if (!job.h) throw std::runtime_error("Cannot create compiler job");
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
-    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &lim, sizeof lim)) throw std::runtime_error("Cannot configure compiler job");
     STARTUPINFOW si{};
     si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(python.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED | (quiet ? CREATE_NO_WINDOW : 0), nullptr, nullptr, &si, &pi)) throw std::runtime_error("Cannot launch shader compiler Python; check SHADERWALL_PYTHON");
-    Handle process(pi.hProcess), thread(pi.hThread);
-    if (!AssignProcessToJobObject(job.h, process.h) || ResumeThread(thread.h) == DWORD(-1)) {
-        TerminateProcess(process.h, 1);
-        throw std::runtime_error("Cannot start compiler within its cancellation job");
-    }
-    HANDLE waits[]{stop, process.h};
-    DWORD wait = WaitForMultipleObjects(2, waits, FALSE, 180000);
-    if (wait != WAIT_OBJECT_0 + 1) {
-        TerminateJobObject(job.h, 1);
-        WaitForSingleObject(process.h, 5000);
-        throw std::runtime_error(wait == WAIT_OBJECT_0 ? "Shader compilation cancelled" : "Shader compiler timed out or wait failed");
-    }
-    DWORD code = 1;
-    if (!GetExitCodeProcess(process.h, &code) || code != 0) throw std::runtime_error("GLSL compiler failed; see preceding diagnostics");
-    auto bytes = read(output.path);
+    if (run_compiler_job(python, std::move(command), {}, si, false, quiet ? CREATE_NO_WINDOW : 0, stop) != 0) throw std::runtime_error("GLSL compiler failed; see preceding diagnostics");
+    auto bytes = read(output.path, maxSource);
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Compiler did not return DXBC");
     return bytes;
 }
@@ -159,13 +171,8 @@ struct Loaded {
     std::string source, bytecode;
 };
 inline Loaded prepare(const Path& path, HANDLE stop, bool hdr = false, bool quiet = false) {
-    auto k = kind(path);
-    if (k == Kind::Package) {
-        std::error_code ec;
-        auto size = std::filesystem::file_size(path, ec);
-        if (!ec && size > 256ull * 1024 * 1024) throw std::runtime_error("SWP package exceeds 256 MiB");
-    }
-    Loaded s{k, read(path), {}};
+    const auto k = kind(path);
+    Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
     if (k == Kind::Dxbc)
         s.bytecode = s.source;
     else if (k != Kind::Hlsl && k != Kind::Package)

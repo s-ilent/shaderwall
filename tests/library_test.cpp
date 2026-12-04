@@ -96,5 +96,22 @@ int main(int argc, char** argv) {
     reject([&] { lib::validate_payload(pkg, true); });
     reject([&] { lib::read(root / id / "wallpaper.hlsl", 1); });
     reject([&] { lib::read(root / "missing", 100); });
+    // Shared reader: exact bounds, binary bytes and Unicode paths.
+    const auto binary = root / lib::fs::u8path(u8"test-\u661f.bin");
+    const std::string data("a\0b\r\n", 5);
+    lib::write(binary, data);
+    expect(swfile::read(binary, 5, "test data") == data);
+    expect(swfile::read(binary, 6, "test data") == data);
+    reject([&] { swfile::read(binary, 4, "test data"); });
+    reject([&] { swfile::read(root, 100, "test data"); });
+    reject([&] { swfile::read(root / "absent", 100, "test data"); });
+    lib::write(binary, "");
+    expect(swfile::read(binary, 0, "test data").empty());
+    lib::write(binary, std::string(65537, 'x'));
+    reject([&] { swfile::read(binary, 65536, "test data"); });
+    auto entries = lib::scan(root);
+    expect(lib::find_folder(entries, root / id) == 0);
+    expect(lib::find_folder(entries, root / id2) == -1);
+    expect(lib::find_folder(entries, {}) == -1);
     std::cout << "PASS: " << checks << " library assertions\n";
 }

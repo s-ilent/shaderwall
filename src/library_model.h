@@ -26,15 +26,7 @@ inline bool ordinary(const fs::path& p) {
 }
 inline std::string read(const fs::path& p, size_t limit) {
     if (!ordinary(p)) throw std::runtime_error("Missing or nonregular library file");
-    std::ifstream f(p, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open library file");
-    auto n = fs::file_size(p);
-    if (n > limit) throw std::runtime_error("Library file exceeds limit");
-    std::string s(static_cast<size_t>(n) + 1, '\0');
-    f.read(s.data(), static_cast<std::streamsize>(s.size()));
-    if (f.bad() || static_cast<size_t>(f.gcount()) != n) throw std::runtime_error("Library file exceeds limit or cannot be read");
-    s.resize(static_cast<size_t>(f.gcount()));
-    return s;
+    return swfile::read(p, limit, "library file");
 }
 inline void write(const fs::path& p, const std::string& bytes) {
     std::ofstream f(p, std::ios::binary | std::ios::trunc);
@@ -61,6 +53,11 @@ struct Entry {
     std::string title;
     bool hdr = false;
 };
+inline int find_folder(const std::vector<Entry>& entries, const fs::path& folder) {
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].folder == folder) return static_cast<int>(i);
+    return -1;
+}
 inline Entry entry(const fs::path& folder) {
     auto mode = read(folder / "mode.txt", 4);
     if (mode != "hdr" && mode != "sdr") throw std::runtime_error("Invalid library output mode");

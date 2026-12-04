@@ -95,15 +95,7 @@ inline Config parse(std::string text) {
     validate(c);
     return c;
 }
-inline Config load(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open profile");
-    std::string text(swsettings::max_bytes + 1, '\0');
-    f.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (f.bad()) throw std::runtime_error("Cannot read profile");
-    text.resize(static_cast<size_t>(f.gcount()));
-    return parse(text);
-}
+inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, swsettings::max_bytes, "profile")); }
 inline std::string serialize(const Config& c) {
     validate(c);
     std::ostringstream out;

@@ -12,6 +12,7 @@
 #include <limits>
 #include <tuple>
 #include "performance_policy.h"
+#include "file_io.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -153,15 +154,7 @@ inline std::string serialize(const Settings& s) {
     if (bytes.size() > max_bytes) throw std::runtime_error("Settings exceeds 64 KiB");
     return bytes;
 }
-inline Settings load(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open settings file");
-    std::string bytes(max_bytes + 1, '\0');
-    f.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (f.bad()) throw std::runtime_error("Cannot read settings file");
-    bytes.resize(static_cast<size_t>(f.gcount()));
-    return parse(bytes);
-}
+inline Settings load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "settings file")); }
 inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe) {
     if (s.shader.empty()) return exe / "shaders" / (s.hdr ? "hdr-aurora.hlsl" : "aurora.hlsl");
     auto p = std::filesystem::u8path(s.shader);

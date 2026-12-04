@@ -12,14 +12,7 @@ inline std::optional<std::string> snapshot(const fs::path& p) {
     auto st = fs::symlink_status(p, ec);
     if (st.type() == fs::file_type::not_found || ec == std::errc::no_such_file_or_directory) return std::nullopt;
     if (ec || !fs::is_regular_file(p)) throw std::runtime_error("Cannot inspect profile file");
-    std::ifstream f(p, std::ios::binary);
-    if (!f) throw std::runtime_error("Cannot open profile file");
-    std::string s(swsettings::max_bytes + 1, '\0');
-    f.read(s.data(), static_cast<std::streamsize>(s.size()));
-    if (f.bad()) throw std::runtime_error("Cannot read profile file");
-    s.resize(static_cast<size_t>(f.gcount()));
-    if (s.size() > swsettings::max_bytes) throw std::runtime_error("Profile exceeds 64 KiB");
-    return s;
+    return swfile::read(p, swsettings::max_bytes, "profile file");
 }
 inline void assert_unchanged(const fs::path& p, const std::optional<std::string>& original) {
     if (snapshot(p) != original) throw std::runtime_error("Profile changed on disk. Reload it before saving.");

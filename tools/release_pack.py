@@ -24,7 +24,7 @@ TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_aud
 def digest(b): return hashlib.sha256(b).hexdigest()
 
 def version(root):
-    m = re.search(r'^#define SW_VERSION_LABEL "([0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+)"$', (root/'src'/'version.h').read_text(), re.M)
+    m = re.search(r'^#define SW_VERSION_LABEL "([0-9]+\.[0-9]+\.[0-9]+(?:-rc[0-9]+)?)"$', (root/'src'/'version.h').read_text(), re.M)
     if not m: raise ValueError('Missing candidate version')
     return m.group(1)
 

@@ -6,7 +6,7 @@ namespace swtheme {
 inline ImVec4 color(RGB c){return ImVec4(float(component(c,16))/255.f,float(component(c,8))/255.f,float(component(c,0))/255.f,1);}
 inline void apply(const Preferences& prefs,bool light,float dpi){auto p=palette(prefs,light);auto& st=ImGui::GetStyle();st=ImGuiStyle();if(luminance(p.background)>.5)ImGui::StyleColorsLight();else ImGui::StyleColorsDark();
     st.WindowRounding=0;st.WindowBorderSize=0;st.ChildRounding=8;st.ChildBorderSize=1;st.FrameRounding=5;st.FrameBorderSize=1;st.PopupRounding=7;st.GrabRounding=4;st.ScrollbarRounding=8;
-    st.WindowPadding=ImVec2(16,14);st.FramePadding=prefs.compact?ImVec2(8,4):ImVec2(10,7);st.ItemSpacing=prefs.compact?ImVec2(8,6):ImVec2(10,10);st.ItemInnerSpacing=ImVec2(7,5);st.ScrollbarSize=12;st.GrabMinSize=12;st.SeparatorTextBorderSize=1;st.SeparatorTextPadding=ImVec2(0,6);
+    st.WindowPadding=ImVec2(16,12);st.FramePadding=prefs.compact?ImVec2(9,5):ImVec2(11,7);st.ItemSpacing=prefs.compact?ImVec2(8,5):ImVec2(10,8);st.ItemInnerSpacing=ImVec2(7,5);st.ScrollbarSize=12;st.GrabMinSize=12;st.SeparatorTextBorderSize=1;st.SeparatorTextPadding=ImVec2(0,6);
     auto& c=st.Colors;auto hover=readable_tint(p.control,p.accent,p.text,.13),active=readable_tint(p.control,p.accent,p.text,.25);auto selected=readable_tint(p.surface,p.accent,p.text,.18);
     c[ImGuiCol_Text]=color(p.text);c[ImGuiCol_TextDisabled]=color(p.muted);c[ImGuiCol_WindowBg]=color(p.background);c[ImGuiCol_ChildBg]=color(p.surface);c[ImGuiCol_PopupBg]=color(p.surface);c[ImGuiCol_Border]=color(p.border);c[ImGuiCol_BorderShadow]=ImVec4(0,0,0,0);
     c[ImGuiCol_FrameBg]=c[ImGuiCol_Button]=color(p.control);c[ImGuiCol_FrameBgHovered]=c[ImGuiCol_ButtonHovered]=color(hover);c[ImGuiCol_FrameBgActive]=c[ImGuiCol_ButtonActive]=color(active);
@@ -15,7 +15,7 @@ inline void apply(const Preferences& prefs,bool light,float dpi){auto p=palette(
     c[ImGuiCol_Separator]=color(p.border);c[ImGuiCol_SeparatorHovered]=c[ImGuiCol_SeparatorActive]=color(p.accent);c[ImGuiCol_ScrollbarBg]=color(p.surface);c[ImGuiCol_ScrollbarGrab]=color(p.border);c[ImGuiCol_ScrollbarGrabHovered]=color(hover);c[ImGuiCol_ScrollbarGrabActive]=color(active);c[ImGuiCol_ResizeGrip]=color(p.border);c[ImGuiCol_ResizeGripHovered]=c[ImGuiCol_ResizeGripActive]=color(p.accent);
     c[ImGuiCol_TextSelectedBg]=color(selected);c[ImGuiCol_TextLink]=color(p.accent);c[ImGuiCol_DragDropTarget]=color(p.accent);c[ImGuiCol_UnsavedMarker]=color(p.warning);c[ImGuiCol_NavCursor]=color(p.accent);c[ImGuiCol_PlotLines]=c[ImGuiCol_PlotHistogram]=color(p.accent);c[ImGuiCol_PlotLinesHovered]=c[ImGuiCol_PlotHistogramHovered]=color(p.warning);
     c[ImGuiCol_TableHeaderBg]=color(p.control);c[ImGuiCol_TableBorderStrong]=c[ImGuiCol_TableBorderLight]=color(p.border);c[ImGuiCol_TableRowBgAlt]=color(blend(p.surface,p.control,.4));
-    st.ScaleAllSizes(dpi*static_cast<float>(prefs.scale));st.FontSizeBase=16;st.FontScaleDpi=dpi;st.FontScaleMain=static_cast<float>(prefs.scale);
+    st.ScaleAllSizes(dpi*static_cast<float>(prefs.scale));st.FontSizeBase=18;st.FontScaleDpi=dpi;st.FontScaleMain=static_cast<float>(prefs.scale);
 }
 // Use ImGui's normal button item for keyboard focus, ID, activation and disabled state.
 // Standard navigable ImGui item with a custom-painted switch; no internal API or animation timer.

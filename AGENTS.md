@@ -7,8 +7,8 @@ syntax from the real MSVC environment, and clang-tidy over `src`. It takes about
 two minutes.
 
 Run `verify --full` before declaring substantive work complete. That adds the
-build, the nine validators and the release gate. It takes about four minutes and
-needs `third_party/imgui` fetched.
+build, the nine validators and the release gate. It takes about fifteen minutes
+on the build machine and needs `third_party/imgui` fetched.
 
 `verify --audit` runs the complementary analysers. Cppcheck is not installed on
 this machine, so that stage reports UNAVAILABLE rather than passing.

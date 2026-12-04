@@ -2,11 +2,11 @@
 
 ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Each monitor has its own shader, frame rate, render scale and SDR or HDR output. Native C++17 on D3D11 and DirectComposition. No browser, service or framework.
 
-Version: `src/version.h`.
+Version 0.17.0 (`src/version.h`).
 
 ## Status
 
-- Source release. No installer, updater, code signing or telemetry.
+- Source release. No installer, updater, code signing or telemetry upload.
 - `verify --full` builds the binaries, runs nine offscreen validators, the Python suites and the packaging checks. Offscreen only; it proves nothing visual.
 - Supervised checks outstanding: tray, sign-in launch, mixed HDR/SDR, Explorer restart, sleep, lock. See `docs/RELEASE-GATES.md`.
 - No licence selected. Redistribution undefined.

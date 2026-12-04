@@ -30,7 +30,7 @@ Every stage reports PASS, FAIL, SKIP or UNAVAILABLE. A missing tool is UNAVAILAB
 
 ## Configuration
 
-`ColumnLimit: 0`, no include sorting and no reflow: the formatting commit is whitespace only across 90 files. `.clang-tidy` enables `clang-analyzer-*`, `bugprone-*`, `performance-*`, `portability-*`, `misc-include-cleaner` and `misc-definitions-in-headers`. Four `bugprone` checks are disabled where they fire continuously on idiomatic code: `easily-swappable-parameters`, `narrowing-conversions`, `implicit-widening-of-multiplication-result` and `reserved-identifier`. Modernization, readability and the Core Guidelines families are deliberately excluded.
+`ColumnLimit: 0`, no include sorting and no reflow: the formatting commit is whitespace only. `.clang-tidy` enables `clang-analyzer-*`, `bugprone-*`, `performance-*`, `portability-*`, `misc-include-cleaner` and `misc-definitions-in-headers`. Four `bugprone` checks are disabled where they fire continuously on idiomatic code: `easily-swappable-parameters`, `narrowing-conversions`, `implicit-widening-of-multiplication-result` and `reserved-identifier`. Modernization, readability and the Core Guidelines families are deliberately excluded.
 
 ## Findings
 

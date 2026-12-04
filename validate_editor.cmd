@@ -6,10 +6,12 @@ cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /I src tests\editor_test.cpp /Fe:validat
 validation\editor_test.exe "validation\editor-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\library_test.cpp /Fe:validation\library_test.exe || exit /b 1
 validation\library_test.exe "validation\library-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /I src tests\theme_test.cpp /Fe:validation\theme_test.exe || exit /b 1
+validation\theme_test.exe || exit /b 1
 if not exist ShaderWallSettings.exe (
  echo Build ShaderWallSettings.exe with build_settings.cmd first.
  exit /b 1
 )
 start "" /wait ShaderWallSettings.exe --self-test-import || exit /b 1
-echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement, diagnostics mapping, library and offline imports. No desktop capture or settings changes.
+echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement, diagnostics mapping, library, offline imports and appearance presets. No desktop capture or settings changes.
 exit /b 0

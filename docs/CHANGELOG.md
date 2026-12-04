@@ -1,3 +1,11 @@
+# 0.13.0 RC1 (candidate)
+
+- Original semantic palettes, live appearance presets and custom accents with contrast adjustment.
+- Independent appearance preferences, compact/comfortable density, DPI-aware UI scale, native import/export.
+- Navigation sidebar, narrow-layout selector, scrollable content and fixed profile actions.
+- Installed Windows Segoe UI and Consolas fonts (no font redistribution); keyboard-navigable switches.
+- Portable theme policy and hidden GUI theme smoke tests; actual Windows editor validation pending.
+
 # 0.12.0 RC1 (candidate)
 
 - Editor-only local library, searchable titles and explicit SDR/HDR selection.

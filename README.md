@@ -1,8 +1,10 @@
-# ShaderWall 0.12.0 RC1 — Local wallpaper library and offline importing
+# ShaderWall 0.13.0 RC1 — Themed settings editor
+
+**0.13 RC1:** Editor-only semantic theme presets, live appearance changes, Windows light/dark preference, installed Segoe UI/Consolas fonts, density and scaling, navigation sidebar and persistent save/status area. See [Appearance](docs/APPEARANCE.md). Windows GUI validation pending.
 
 **0.12 RC1:** Local searchable library, explicit cached preview thumbnails, cancellable offline import of local shaders and Shadertoy JSON. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows execution pending.
 
-**0.11 RC1:** Live shader path changes in eligible multi-output sessions, embedded renderer-backed SDR/HDR previews, and profile-scoped diagnostics. See [Settings editor](docs/SETTINGS-EDITOR.md). Windows execution pending.
+**0.11 RC1:** Live shader path changes in eligible multi-output sessions, embedded renderer-backed SDR/HDR previews, and profile-scoped diagnostics. See [Settings editor](docs/SETTINGS-EDITOR.md). Codex validated 0.11 at commit `1048451` (34-step gate and dual-output live switching); no product source corrections reported. 0.12 and 0.13 remain candidates.
 
 **Inherited RC4:** Automatic read-only Steam game/demo recognition using local appinfo type metadata (v39–42); unknown and non-game types fall back to GPU workload monitoring. Retains RC3 and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
 

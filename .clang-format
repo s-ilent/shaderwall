@@ -1,0 +1,29 @@
+# ShaderWall house style. Matches the existing compact hand-formatted code:
+# four spaces, attached braces, no reflow of dense lines.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+TabWidth: 4
+UseTab: Never
+BreakBeforeBraces: Attach
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: AllIfWithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+ColumnLimit: 0
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+IndentCaseLabels: false
+IndentPPDirectives: None
+SpacesBeforeTrailingComments: 1
+PointerAlignment: Left
+ReferenceAlignment: Left
+SortIncludes: Never
+IncludeBlocks: Preserve
+SpaceAfterCStyleCast: false
+FixNamespaceComments: false
+MaxEmptyLinesToKeep: 2
+DerivePointerAlignment: false
+InsertNewlineAtEOF: true

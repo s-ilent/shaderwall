@@ -1,0 +1,24 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{py,md,json,yml,yaml}]
+end_of_line = lf
+indent_size = 4
+
+[*.{glsl,hlsl,json}]
+end_of_line = lf
+
+[*.cmd]
+end_of_line = crlf
+
+[third_party/**]
+# Vendored dependency, fetched by tools/imgui_dependency.py. Never edited here.
+trim_trailing_whitespace = false
+insert_final_newline = false

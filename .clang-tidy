@@ -1,0 +1,33 @@
+# Conservative ShaderWall analysis profile.
+#
+# Correctness first. Modernization, readability and Core Guidelines checks are
+# deliberately absent: they produce style churn that obscures real findings.
+# Every check below was judged as either a genuine defect class for this code
+# (D3D resource lifetime, COM reference counting, swapchain recreation,
+# arithmetic in buffer sizing) or as a portable bug class with a low false
+# positive rate on MSVC-targeted code.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-reserved-identifier,
+  performance-*,
+  -performance-enum-size,
+  -performance-avoid-endl,
+  portability-*,
+  misc-definitions-in-headers,
+  misc-include-cleaner
+WarningsAsErrors: ''
+HeaderFilterRegex: '(^|[\\/])(src|tests)[\\/]'
+ExcludeHeaderFilterRegex: '(^|[\\/])third_party[\\/]'
+FormatStyle: file
+CheckOptions:
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: '.*/(pch|imgui)[^/]*\.h'
+  - key: bugprone-suspicious-string-compare.WarnOnImplicitComparison
+    value: 'false'
+  - key: performance-move-const-arg.CheckTriviallyCopyableMove
+    value: 'true'

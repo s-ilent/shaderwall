@@ -1,3 +1,10 @@
+# 0.15.0 RC1 (candidate)
+
+- Structured per-monitor diagnostic snapshots and bounded editor-side histories.
+- FPS, target, GPU mean/peak, draw-start interval mean/peak and sampled suspension-state charts.
+- Expiring editor heartbeat enables aggregate timing on demand; existing adaptive timing is reused.
+- Hidden Windows graph, IPC and offscreen timing tests; Windows validation pending.
+
 # 0.14.0 RC1 (candidate)
 
 - Responsive thumbnail grid with one to six columns, clipped rows, keyboard selection and full-title tooltips.

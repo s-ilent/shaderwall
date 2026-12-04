@@ -1,4 +1,6 @@
-# ShaderWall 0.14.0 RC1 — Wallpaper gallery
+# ShaderWall 0.15.0 RC1 — Live diagnostic graphs
+
+**0.15 RC1:** Per-monitor two-minute diagnostic graphs, state history and expiring on-demand aggregate GPU timing. See [Diagnostics](docs/DIAGNOSTICS.md). Windows validation pending.
 
 **0.14 RC1:** Responsive, clipped thumbnail grid, lazy bounded cache, SDR/HDR and title filters, profile selection in Library, larger selected preview. No automatic shader execution. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows GUI validation pending.
 

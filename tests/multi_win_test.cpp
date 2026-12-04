@@ -14,6 +14,13 @@ int main(){
      assert(first.dev.Get()==second.dev.Get()&&first.ctx.Get()==second.ctx.Get()&&first.vs.Get()==second.vs.Get());assert(first.swap.Get()!=second.swap.Get()&&first.rt.Get()!=second.rt.Get()&&first.cb.Get()!=second.cb.Get());
      DXGI_SWAP_CHAIN_DESC1 sa{},sb{};assert(SUCCEEDED(first.swap->GetDesc1(&sa))&&SUCCEEDED(second.swap->GetDesc1(&sb)));assert(sa.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&sb.Format==DXGI_FORMAT_R16G16B16A16_FLOAT);assert(sa.Width==64&&sb.Width==32);
      first.load_text("void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}");second.load_text("void mainImage(out float4 c,float2 p){c=float4(2,3,4,1);}");assert(first.ps&&second.ps);
+     const auto sameSource="void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}";
+     Renderer third(gpu->dev.Get(),gpu->ctx.Get(),16,8,false,false,gpu);third.load_text(sameSource);assert(first.ps.Get()==third.ps.Get()&&first.cb.Get()!=third.cb.Get());
+     auto* oldShader=first.ps.Get();auto* oldVisual=first.visual.Get();auto* otherSwap=second.swap.Get();first.cadence.presented_ok();first.reconfigure(48,24,64,32,false,nullptr);assert(first.w==48&&first.h==24&&first.ps.Get()==oldShader&&first.visual.Get()==oldVisual&&first.needs_frame()&&second.swap.Get()==otherSwap);
+     shader_source::Loaded invalid{shader_source::Kind::Hlsl,"invalid shader",{}};auto* before=first.swap.Get();bool rejected=false;try{first.reconfigure(24,12,64,32,true,&invalid);}catch(const std::exception&){rejected=true;}assert(rejected&&first.swap.Get()==before&&first.ps.Get()==oldShader&&first.w==48&&!first.hdr);
+     shader_source::Loaded hdrCode{shader_source::Kind::Hlsl,sameSource,{}};first.reconfigure(32,16,64,32,true,&hdrCode);assert(first.hdr&&first.w==32&&first.visual.Get()==oldVisual&&second.swap.Get()==otherSwap);DXGI_SWAP_CHAIN_DESC1 changed{};assert(SUCCEEDED(first.swap->GetDesc1(&changed))&&changed.Format==DXGI_FORMAT_R16G16B16A16_FLOAT);
+     first.reconfigure(64,32,64,32,false,&hdrCode);assert(!first.hdr&&first.ps.Get()==third.ps.Get());
+
     }
     assert(DestroyWindow(a)&&DestroyWindow(b));
     // Wait for just the ready output; another output's event is not consumed.

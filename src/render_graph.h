@@ -6,6 +6,7 @@
 #include <cstddef>
 #include "package.h"
 #include "gpu_timing.h"
+#include "immutable_cache.h"
 namespace swgraph {
 using Microsoft::WRL::ComPtr;
 inline void check(HRESULT hr,const char* what){if(FAILED(hr))throw std::runtime_error(std::string(what)+" failed (HRESULT "+std::to_string(static_cast<unsigned long>(hr))+")");}
@@ -34,9 +35,16 @@ inline Pixels decode(IWICImagingFactory* factory,const std::string& bytes,bool f
 struct Surface {ComPtr<ID3D11Texture2D> texture;ComPtr<ID3D11RenderTargetView> rtv;ComPtr<ID3D11ShaderResourceView> srv;float time=0;};
 struct Buffer {std::array<Surface,2> surface;UINT w=0,h=0;bool history=false,mips=false;};
 struct Asset {ComPtr<ID3D11ShaderResourceView> srv;UINT w=0,h=0;};
-struct Pass {uint32_t id=0;std::array<swp::Channel,4> channel{};ComPtr<ID3D11PixelShader> ps;std::array<ComPtr<ID3D11SamplerState>,4> sampler;Binding binding;};
+struct ImmutableGpu {
+    swimmutable::Cache<ComPtr<ID3D11PixelShader>> shaders;
+    swimmutable::Cache<Asset> textures;
+    std::shared_ptr<ComPtr<ID3D11PixelShader>> pixel(ID3D11Device* d,const void* code,size_t size){return shaders.get(std::string(static_cast<const char*>(code),size),[&]{ComPtr<ID3D11PixelShader> ps;check(d->CreatePixelShader(code,size,nullptr,&ps),"Shared pixel shader");return ps;});}
+};
+inline bool cacheable_asset(const swp::Asset& a){size_t n=64;for(const auto& f:a.faces){if(f.size()>32u*1024*1024-n)return false;n+=f.size();}return n<=32u*1024*1024;}
+inline std::string asset_key(const swp::Asset& a,bool mips){std::string k;auto field=[&](uint64_t v){for(unsigned i=0;i<8;++i)k.push_back(static_cast<char>((v>>(i*8))&255));};field(a.kind);field(a.flags);field(mips);field(a.faces.size());for(const auto& f:a.faces){field(f.size());k+=f;}return k;}
+struct Pass {uint32_t id=0;std::array<swp::Channel,4> channel{};ComPtr<ID3D11PixelShader> ps;std::array<ComPtr<ID3D11SamplerState>,4> sampler;Binding binding;std::shared_ptr<ComPtr<ID3D11PixelShader>> shaderLease;};
 class Graph {
-    ID3D11Device* dev;ID3D11DeviceContext* ctx;UINT w,h;std::array<Buffer,4> buffers{};std::vector<Asset> assets;std::vector<Pass> passes;
+    ID3D11Device* dev;ID3D11DeviceContext* ctx;UINT w,h;std::array<Buffer,4> buffers{};std::vector<std::shared_ptr<Asset>> assets;std::vector<Pass> passes;
     ComPtr<ID3D11Buffer> frameCB,dateCB,channelCB;uint32_t frame=0;float origin=0;uint64_t allocated=0;
     void budget(UINT x,UINT y,UINT bytes,UINT slices,bool mips){uint64_t n=0;for(;;){n+=uint64_t(x)*y*bytes*slices;if(!mips||(x==1&&y==1))break;x=std::max(1u,x/2);y=std::max(1u,y/2);}if(n>512ull*1024*1024-allocated)throw std::runtime_error("Graph exceeds 512 MiB texture budget");allocated+=n;}
     ComPtr<ID3D11Buffer> constant(UINT bytes){D3D11_BUFFER_DESC d{};d.ByteWidth=bytes;d.Usage=D3D11_USAGE_DEFAULT;d.BindFlags=D3D11_BIND_CONSTANT_BUFFER;ComPtr<ID3D11Buffer> b;check(dev->CreateBuffer(&d,nullptr,&b),"Graph constant buffer");return b;}
@@ -51,14 +59,14 @@ class Graph {
     static void bind(ID3D11DeviceContext* c,UINT n,ID3D11Buffer* b){c->PSSetConstantBuffers(n,1,&b);}
 public:
     std::array<bool,5> ids{};
-    Graph(ID3D11Device* d,ID3D11DeviceContext* c,UINT width,UINT height,const swp::Package& package):dev(d),ctx(c),w(width),h(height){
+    Graph(ID3D11Device* d,ID3D11DeviceContext* c,UINT width,UINT height,const swp::Package& package,ImmutableGpu* cache=nullptr):dev(d),ctx(c),w(width),h(height){
         auto plan=swp::plan(package);std::array<bool,20> assetUsed{},assetMips{};bool date=false,channels=false;
         // Reflect and create all shaders before allocating render targets.
-        for(const auto& p:package.passes){Pass q;q.id=p.id;q.channel=p.channels;q.binding=inspect(p);date|=q.binding.date;channels|=q.binding.channels;ids[p.id]=true;check(dev->CreatePixelShader(p.code.data(),p.code.size(),nullptr,&q.ps),"Graph pixel shader");
+        for(const auto& p:package.passes){Pass q;q.id=p.id;q.channel=p.channels;q.binding=inspect(p);date|=q.binding.date;channels|=q.binding.channels;ids[p.id]=true;if(cache){q.shaderLease=cache->pixel(dev,p.code.data(),p.code.size());q.ps=*q.shaderLease;}else check(dev->CreatePixelShader(p.code.data(),p.code.size(),nullptr,&q.ps),"Graph pixel shader");
             for(unsigned i=0;i<4;++i){const auto& ch=p.channels[i];if(!ch.kind)continue;if(ch.kind>=2){assetUsed[ch.index]=true;assetMips[ch.index]|=ch.filter==2;}D3D11_SAMPLER_DESC s{};s.Filter=ch.filter==0?D3D11_FILTER_MIN_MAG_MIP_POINT:ch.filter==1?D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT:D3D11_FILTER_MIN_MAG_MIP_LINEAR;s.AddressU=s.AddressV=s.AddressW=ch.wrap?D3D11_TEXTURE_ADDRESS_WRAP:D3D11_TEXTURE_ADDRESS_CLAMP;s.ComparisonFunc=D3D11_COMPARISON_NEVER;s.MaxAnisotropy=1;s.MaxLOD=ch.filter==2?D3D11_FLOAT32_MAX:0;check(dev->CreateSamplerState(&s,&q.sampler[i]),"Channel sampler");}passes.push_back(std::move(q));}
         frameCB=constant(sizeof(Frame));if(date)dateCB=constant(16);if(channels)channelCB=constant(sizeof(Channels));
         for(const auto& p:package.passes)if(p.id<4){auto& b=buffers[p.id];b.w=std::max(1u,static_cast<UINT>(std::lround(double(w)*p.scale/1000)));b.h=std::max(1u,static_cast<UINT>(std::lround(double(h)*p.scale/1000)));b.history=plan[p.id].history;b.mips=plan[p.id].mips;b.surface[0]=surface(b.w,b.h,b.mips);if(b.history)b.surface[1]=surface(b.w,b.h,b.mips);}
-        assets.resize(package.assets.size());if(std::any_of(assetUsed.begin(),assetUsed.end(),[](bool b){return b;})){ComScope com;ComPtr<IWICImagingFactory> factory;check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"WIC factory");for(size_t i=0;i<assets.size();++i)if(assetUsed[i])assets[i]=asset(factory.Get(),package.assets[i],assetMips[i]);}
+        assets.resize(package.assets.size());if(std::any_of(assetUsed.begin(),assetUsed.end(),[](bool b){return b;})){ComScope com;ComPtr<IWICImagingFactory> factory;check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"WIC factory");for(size_t i=0;i<assets.size();++i)if(assetUsed[i]){const auto& a=package.assets[i];bool created=false;auto load=[&]{created=true;return asset(factory.Get(),a,assetMips[i]);};assets[i]=cache&&cacheable_asset(a)?cache->textures.get(asset_key(a,assetMips[i]),load):std::make_shared<Asset>(load());if(!created)budget(assets[i]->w,assets[i]->h,4,static_cast<UINT>(a.faces.size()),assetMips[i]);}}
     }
     void draw(Frame input,ID3D11VertexShader* vs,ID3D11RenderTargetView* image,GpuTiming* timing=nullptr,GpuTiming::Slot* slot=nullptr){
         if(frame==0){origin=input.t;input.dt=0;}input.t-=origin;input.frame=frame;unsigned parity=frame&1u;
@@ -67,7 +75,7 @@ public:
         ID3D11ShaderResourceView* nulls[4]{};ID3D11SamplerState* noSamplers[4]{};
         for(auto& p:passes){UINT x=w,y=h;ID3D11RenderTargetView* target=image;Surface* dest=nullptr;if(p.id<4){auto& b=buffers[p.id];x=b.w;y=b.h;dest=&b.surface[b.history?parity:0];target=dest->rtv.Get();}
             Frame f=input;f.w=float(x);f.h=float(y);ctx->UpdateSubresource(frameCB.Get(),0,nullptr,&f,0,0);Channels chData;ID3D11ShaderResourceView* views[4]{};ID3D11SamplerState* samplers[4]{};
-            for(unsigned i=0;i<4;++i){const auto& ch=p.channel[i];UINT cx=0,cy=0;samplers[i]=p.sampler[i].Get();if(ch.kind==1){auto& b=buffers[ch.index];auto& s=b.surface[swp::read_index(b.history?parity:0,b.history,ch.index,p.id)];views[i]=s.srv.Get();cx=b.w;cy=b.h;chData.time[i]=s.time;}else if(ch.kind>=2){auto& a=assets[ch.index];views[i]=a.srv.Get();cx=a.w;cy=a.h;}if(ch.kind){chData.resolution[i][0]=float(cx);chData.resolution[i][1]=float(cy);chData.resolution[i][2]=1;}}
+            for(unsigned i=0;i<4;++i){const auto& ch=p.channel[i];UINT cx=0,cy=0;samplers[i]=p.sampler[i].Get();if(ch.kind==1){auto& b=buffers[ch.index];auto& s=b.surface[swp::read_index(b.history?parity:0,b.history,ch.index,p.id)];views[i]=s.srv.Get();cx=b.w;cy=b.h;chData.time[i]=s.time;}else if(ch.kind>=2){auto& a=assets[ch.index];views[i]=a->srv.Get();cx=a->w;cy=a->h;}if(ch.kind){chData.resolution[i][0]=float(cx);chData.resolution[i][1]=float(cy);chData.resolution[i][2]=1;}}
             if(p.binding.channels)ctx->UpdateSubresource(channelCB.Get(),0,nullptr,&chData,0,0);D3D11_VIEWPORT vp{0,0,float(x),float(y),0,1};ctx->RSSetViewports(1,&vp);ctx->OMSetRenderTargets(1,&target,nullptr);ctx->PSSetShaderResources(3,4,views);ctx->PSSetSamplers(3,4,samplers);ctx->PSSetShader(p.ps.Get(),nullptr,0);
             if(slot)timing->pass_start(ctx,slot,p.id);ctx->Draw(3,0);if(slot)timing->pass_end(ctx,slot,p.id);
             ctx->PSSetShaderResources(3,4,nulls);ctx->OMSetRenderTargets(0,nullptr,nullptr);if(dest){dest->time=input.t;if(buffers[p.id].mips)ctx->GenerateMips(dest->srv.Get());}

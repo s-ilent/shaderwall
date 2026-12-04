@@ -207,7 +207,7 @@ inline std::string edid_monitor_name(const std::wstring& device){
         swtheme::toggle("HDR output (linear scRGB)",&s.hdr,appearance.colors());
         int idx=selected<0?-1:display_index(s);
         if(s.hdr&&idx>=0&&static_cast<size_t>(idx)<hdrStates.size()&&hdrStates[static_cast<size_t>(idx)]!=1)ImGui::TextColored(swtheme::color(appearance.colors().warning),"HDR not active on this display.");
-        float fps=static_cast<float>(s.fps),scale=static_cast<float>(s.scale*100);
+        swtheme::toggle("Adaptive resolution",&s.adaptiveResolution,appearance.colors());ImGui::TextDisabled("Scales the render target between the configured limit and 100% to hold the GPU budget.");ImGui::TextDisabled("Requires an active GPU budget. Animated single-pass shaders only.");if(s.adaptiveResolution&&s.gpuBudget<=0)ImGui::TextColored(swtheme::color(appearance.colors().warning),"No GPU budget is set for this display, so adaptive resolution stays idle.");float fps=static_cast<float>(s.fps),scale=static_cast<float>(s.scale*100);
         if(swtheme::labeled_slider("Maximum FPS",&fps,1,60,"%.1f FPS"))s.fps=fps;
         if(swtheme::labeled_slider("Render resolution",&scale,10,100,"%.0f%%"))s.scale=scale/100.;
         ImGui::PopID();

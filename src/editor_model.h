@@ -30,8 +30,8 @@ inline void validate_paths(const Config& c,const fs::path& profile,const fs::pat
     swmulti::validate(c);auto check=[&](const Settings& s){auto p=swsettings::resolve_shader(s,profile,exe);if(!supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Missing or unsupported shader: "+p.u8string());};
     if(c.all)check(c.defaults);for(const auto& p:c.outputs)check(p.settings);
 }
-// Shader replacement is live; output geometry, HDR and workload policy remain structural.
-inline bool live_fields(const Settings& a,const Settings& b){return a.monitor==b.monitor&&a.scale==b.scale&&a.hdr==b.hdr&&a.pauseGpu==b.pauseGpu&&a.pauseFullscreen==b.pauseFullscreen&&a.pauseApps==b.pauseApps&&((a.gpuBudget>0)==(b.gpuBudget>0));}
+// Shader, render scale and HDR are live; topology and workload policy remain structural.
+inline bool live_fields(const Settings& a,const Settings& b){return a.monitor==b.monitor&&a.pauseGpu==b.pauseGpu&&a.pauseFullscreen==b.pauseFullscreen&&a.pauseApps==b.pauseApps&&((a.gpuBudget>0)==(b.gpuBudget>0));}
 inline bool live_compatible(const Config& a,const Config& b){
     if(a.adapterBudget!=b.adapterBudget||a.all!=b.all||a.outputs.size()!=b.outputs.size()||!live_fields(a.defaults,b.defaults))return false;
     for(size_t i=0;i<a.outputs.size();++i){const auto& x=a.outputs[i];const auto& y=b.outputs[i];if(x.name!=y.name||!live_fields(x.settings,y.settings))return false;}return true;

@@ -10,6 +10,7 @@ static_assert(sizeof(Constants)==32 && offsetof(Constants,t)==12 && offsetof(Con
 // A multi-output controller creates one hardware device and immediate context per DXGI adapter.
 // Access is serialized on its message-pump thread; feedback and swapchains remain per output.
 struct SharedGpu {
+    swgraph::ImmutableGpu immutable;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<ID3D11VertexShader> vs;
     explicit SharedGpu(IDXGIAdapter1* a){check(D3D11CreateDevice(a,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx),"output adapter device");auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"shared vertex shader");}
 };
@@ -19,6 +20,32 @@ struct Renderer {
     ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11Buffer> cb,dateBuffer;ComPtr<ID3D11RenderTargetView> rt;
     HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing; std::unique_ptr<swgraph::Graph> graph; bool instrumented=false; bool adaptive=false; bool hdr=false; std::shared_ptr<SharedGpu> shared;
     swstatic::Latch cadence;
+    std::shared_ptr<ComPtr<ID3D11PixelShader>> shaderLease;
+    bool stageOnly=false;
+    struct CompositionLost:std::runtime_error{using std::runtime_error::runtime_error;};
+    struct SurfaceCandidate {ComPtr<IDXGISwapChain1> swap;ComPtr<ID3D11RenderTargetView> rt;HANDLE ready=nullptr;~SurfaceCandidate(){if(ready)CloseHandle(ready);}};
+    void prepare_surface(SurfaceCandidate& out,UINT width,UINT height,bool mode){
+        ComPtr<IDXGIDevice> dx;check(dev.As(&dx),"Resize DXGI device");ComPtr<IDXGIAdapter> adapter;check(dx->GetAdapter(&adapter),"Resize adapter");ComPtr<IDXGIFactory2> factory;check(adapter->GetParent(IID_PPV_ARGS(&factory)),"Resize factory");
+        DXGI_SWAP_CHAIN_DESC1 sc{};sc.Width=width;sc.Height=height;sc.Format=mode?swhdr::format:DXGI_FORMAT_B8G8R8A8_UNORM;sc.SampleDesc.Count=1;sc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sc.BufferCount=2;sc.Scaling=DXGI_SCALING_STRETCH;sc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;sc.AlphaMode=DXGI_ALPHA_MODE_PREMULTIPLIED;sc.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        check(factory->CreateSwapChainForComposition(dev.Get(),&sc,nullptr,&out.swap),"Replacement swapchain");if(mode)swhdr::configure(out.swap.Get());ComPtr<IDXGISwapChain2> s2;check(out.swap.As(&s2),"Replacement swapchain2");check(s2->SetMaximumFrameLatency(1),"Replacement frame latency");
+        ComPtr<ID3D11Texture2D> back;check(out.swap->GetBuffer(0,IID_PPV_ARGS(&back)),"Replacement backbuffer");check(dev->CreateRenderTargetView(back.Get(),nullptr,&out.rt),"Replacement RTV");out.ready=s2->GetFrameLatencyWaitableObject();if(!out.ready)throw std::runtime_error("No replacement latency handle");
+    }
+    static D2D_MATRIX_3X2_F transform(UINT width,UINT height,UINT outputW,UINT outputH){D2D_MATRIX_3X2_F m{};m._11=float(outputW)/width;m._22=float(outputH)/height;return m;}
+    void reconfigure(UINT width,UINT height,UINT outputW,UINT outputH,bool mode,const shader_source::Loaded* replacement){
+        if(!swap||!visual||!comp||!width||!height)throw std::runtime_error("Invalid live output reconfiguration");
+        if(mode!=hdr&&replacement&&replacement->type==shader_source::Kind::Dxbc)throw std::runtime_error("Raw DXBC cannot establish HDR mode");
+        if((mode!=hdr||graph)&&!replacement)throw std::runtime_error("Replacement shader required for HDR or graph reconfiguration");
+        std::unique_ptr<Renderer> staged;
+        if(replacement){staged=std::make_unique<Renderer>(dev.Get(),ctx.Get(),width,height,mode,true,shared);staged->load_prepared(*replacement);}
+        std::unique_ptr<GpuTiming> newTiming;if(adaptive||instrumented){auto* g=staged?staged->graph.get():graph.get();newTiming=std::make_unique<GpuTiming>(dev.Get(),instrumented&&g?g->ids:std::array<bool,5>{});}
+        SurfaceCandidate next;prepare_surface(next,width,height,mode);
+        // Both visual properties are submitted in one DirectComposition transaction.
+        try{check(visual->SetContent(next.swap.Get()),"Replacement visual content");check(visual->SetTransform(transform(width,height,outputW,outputH)),"Replacement transform");check(comp->Commit(),"Replacement composition commit");}
+        catch(...){auto content=visual->SetContent(swap.Get());auto matrix=visual->SetTransform(transform(w,h,outputW,outputH));auto commit=comp->Commit();if(FAILED(content)||FAILED(matrix)||FAILED(commit))throw CompositionLost("Cannot restore composition after failed reconfiguration");throw;}
+        ctx->OMSetRenderTargets(0,nullptr,nullptr);swap.Swap(next.swap);rt.Swap(next.rt);std::swap(ready,next.ready);w=width;h=height;hdr=mode;
+        if(staged){ps.Swap(staged->ps);dateBuffer.Swap(staged->dateBuffer);graph.swap(staged->graph);shaderLease.swap(staged->shaderLease);cadence=staged->cadence;}
+        cadence.loaded(cadence.renderOnce);timing=std::move(newTiming);
+    }
     bool needs_frame(bool continuous=false) const noexcept{return cadence.needs_frame(continuous);}
     void classify(bool isStatic){if(adaptive&&!isStatic&&(!timing||!timing->valid))std::cerr<<"Adaptive GPU budget unavailable; configured FPS retained\n";cadence.loaded(isStatic);std::cout<<(isStatic?"Shader cadence: static (render once)\n":"Shader cadence: continuous\n");}
     double vram()const{DXGI_QUERY_VIDEO_MEMORY_INFO i{};return memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&i))?double(i.CurrentUsage)/1048576.:na();}
@@ -40,26 +67,26 @@ struct Renderer {
         ready=s2->GetFrameLatencyWaitableObject();if(!ready)throw std::runtime_error("No DXGI frame latency handle");
     }
     // Application-owned off-screen target, no swapchain or desktop attachment.
-    Renderer(ID3D11Device* device,ID3D11DeviceContext* context,UINT width,UINT height,bool hdrMode):w(width),h(height),hdr(hdrMode){
-        dev=device;ctx=context;auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"preview vertex shader");
+    Renderer(ID3D11Device* device,ID3D11DeviceContext* context,UINT width,UINT height,bool hdrMode,bool shaderStage=false,std::shared_ptr<SharedGpu> gpu={}):w(width),h(height),hdr(hdrMode),shared(std::move(gpu)),stageOnly(shaderStage){
+        dev=device;ctx=context;if(stageOnly)return;auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"preview vertex shader");
         D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Constants);bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&cb),"preview constants");
         D3D11_TEXTURE2D_DESC td{};td.Width=w;td.Height=h;td.MipLevels=1;td.ArraySize=1;td.Format=hdr?swhdr::format:DXGI_FORMAT_R8G8B8A8_UNORM;td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_DEFAULT;td.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
         ComPtr<ID3D11Texture2D> texture;check(dev->CreateTexture2D(&td,nullptr,&texture),"preview texture");check(dev->CreateRenderTargetView(texture.Get(),nullptr,&rt),"preview target");
     }
-    ~Renderer(){if(ctx){ctx->ClearState();ctx->Flush();}if(target){target->SetRoot(nullptr);comp->Commit();}if(ready)CloseHandle(ready);}
-    void load_text(const std::string& source){auto code=compile(swnative::wrap(source,hdr),"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer.Reset();classify(swstatic::is_static(code->GetBufferPointer(),code->GetBufferSize()));}
+    ~Renderer(){if(ctx&&!stageOnly){ctx->ClearState();ctx->Flush();}if(target){target->SetRoot(nullptr);comp->Commit();}if(ready)CloseHandle(ready);if(shared){graph.reset();shaderLease.reset();shared->immutable.shaders.prune();shared->immutable.textures.prune();}}
+    void load_text(const std::string& source){auto code=compile(swnative::wrap(source,hdr),"ps_5_0");ComPtr<ID3D11PixelShader> candidate;std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;if(shared){lease=shared->immutable.pixel(dev.Get(),code->GetBufferPointer(),code->GetBufferSize());candidate=*lease;}else check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;shaderLease=std::move(lease);dateBuffer.Reset();classify(swstatic::is_static(code->GetBufferPointer(),code->GetBufferSize()));}
     void load_prepared(const shader_source::Loaded& shader){
         if(shader.type==shader_source::Kind::Hlsl){load_text(shader.source);return;}
         if(shader.type==shader_source::Kind::Package){
-            auto parsed=swp::parse(shader.source);swp::require_mode(parsed,hdr);auto candidate=std::make_unique<swgraph::Graph>(dev.Get(),ctx.Get(),w,h,parsed);
+            auto parsed=swp::parse(shader.source);swp::require_mode(parsed,hdr);auto candidate=std::make_unique<swgraph::Graph>(dev.Get(),ctx.Get(),w,h,parsed,shared?&shared->immutable:nullptr);
             std::unique_ptr<GpuTiming> newTiming;if(instrumented||adaptive){newTiming=std::make_unique<GpuTiming>(dev.Get(),instrumented?candidate->ids:std::array<bool,5>{});if(!newTiming->valid)std::cerr<<"Graph GPU timing unavailable\n";}
             bool isStatic=swstatic::package_static(parsed);
-            graph=std::move(candidate);if(instrumented||adaptive)timing=std::move(newTiming);ps.Reset();dateBuffer.Reset();classify(isStatic);return;
+            graph=std::move(candidate);if(instrumented||adaptive)timing=std::move(newTiming);ps.Reset();shaderLease.reset();dateBuffer.Reset();classify(isStatic);return;
         }
         bool date=shader_source::uses_date(shader.bytecode);ComPtr<ID3D11PixelShader> candidate;ComPtr<ID3D11Buffer> extra;
-        check(dev->CreatePixelShader(shader.bytecode.data(),shader.bytecode.size(),nullptr,&candidate),"compiled pixel shader");
+        std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;if(shared){lease=shared->immutable.pixel(dev.Get(),shader.bytecode.data(),shader.bytecode.size());candidate=*lease;}else check(dev->CreatePixelShader(shader.bytecode.data(),shader.bytecode.size(),nullptr,&candidate),"compiled pixel shader");
         if(date){D3D11_BUFFER_DESC bd{};bd.ByteWidth=16;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&extra),"date constant buffer");}
-        if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer=extra;classify(swstatic::is_static(shader.bytecode.data(),shader.bytecode.size()));
+        if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;shaderLease=std::move(lease);dateBuffer=extra;classify(swstatic::is_static(shader.bytecode.data(),shader.bytecode.size()));
     }
     void load(const fs::path& path){load_prepared(shader_source::prepare(path,stopEvent,hdr));}
     void render(const Constants& data,int phase=-1){

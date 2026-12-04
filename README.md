@@ -1,4 +1,6 @@
-# ShaderWall 0.11.0 RC1 — Live switching, embedded previews and diagnostics
+# ShaderWall 0.12.0 RC1 — Local wallpaper library and offline importing
+
+**0.12 RC1:** Local searchable library, explicit cached preview thumbnails, cancellable offline import of local shaders and Shadertoy JSON. See [Wallpaper library](docs/WALLPAPER-LIBRARY.md). Windows execution pending.
 
 **0.11 RC1:** Live shader path changes in eligible multi-output sessions, embedded renderer-backed SDR/HDR previews, and profile-scoped diagnostics. See [Settings editor](docs/SETTINGS-EDITOR.md). Windows execution pending.
 

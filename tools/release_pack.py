@@ -18,7 +18,7 @@ MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
-DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md'))
+DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md'))
 TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 def digest(b): return hashlib.sha256(b).hexdigest()

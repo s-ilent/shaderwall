@@ -1,0 +1,17 @@
+#include "library_model.h"
+#include <cassert>
+#include <iostream>
+namespace lib=swlibrary;
+int main(int argc,char** argv){if(argc!=2)return 2;auto root=lib::fs::u8path(argv[1]);if(lib::fs::exists(root))return 2;struct Cleanup{lib::fs::path p;~Cleanup(){std::error_code ec;lib::fs::remove_all(p,ec);}} cleanup{root};unsigned checks=0;
+    auto expect=[&](bool b){if(!b)throw std::runtime_error("Library assertion failed: "+std::to_string(checks+1));++checks;};auto reject=[&](auto fn){bool failed=false;try{fn();}catch(const std::exception&){failed=true;}expect(failed);};
+    const std::string id="{01234567-1234-ABCD-9876-0123456789ab}",id2="{01234567-1234-ABCD-9876-0123456789ac}";
+    expect(lib::scan(root).empty());expect(lib::valid_id(id));expect(!lib::valid_id("../escape"));expect(lib::output_extension("x.GLSL")==".dxbc");expect(lib::output_extension("x.json")==".swp");expect(lib::output_extension("x.HLSL")==".hlsl");expect(lib::output_extension("x.dxbc")==".dxbc");expect(lib::output_extension("x.swp")==".swp");reject([&]{lib::output_extension("x.exe");});reject([&]{lib::validate_title("");});reject([&]{lib::validate_title("bad\nname");});reject([&]{lib::validate_title(std::string(1025,'x'));});reject([&]{lib::validate_title("\xff");});
+    {lib::Stage s(root,id);lib::write(s.path/"wallpaper.hlsl","source");expect(lib::scan(root).empty());auto e=s.commit(u8"\u661f\u7a7a",false);expect(e.title==u8"\u661f\u7a7a");expect(e.payload==root/id/"wallpaper.hlsl");expect(lib::ordinary(e.payload));expect(!e.hdr);expect(lib::scan(root).size()==1);reject([&]{lib::Stage duplicate(root,id);});reject([&]{lib::thumbnail(e.folder);});lib::write(e.folder/"thumbnail.rgba","bad");reject([&]{lib::thumbnail(e.folder);});lib::write(e.folder/"thumbnail.rgba",std::string(lib::thumbBytes,'a'));expect(lib::thumbnail(e.folder).size()==lib::thumbBytes);}
+    {lib::Stage s(root,id2);auto p=s.path;lib::write(p/"wallpaper.dxbc","invalid");reject([&]{s.commit("bad",true);});expect(lib::scan(root).size()==1);}expect(!lib::fs::exists(root/(".pending-"+id2)));expect(!lib::fs::exists(root/id2));
+    {lib::Stage s(root,id2);lib::write(s.path/"wallpaper.hlsl","other");lib::write(s.path/"wallpaper.dxbc",std::string(32,'x'));reject([&]{s.commit("ambiguous",false);});}expect(lib::scan(root).size()==1);
+    {lib::Stage s(root,id2);lib::write(s.path/"wallpaper.hlsl","other");auto e=s.commit("A second",true);expect(e.hdr);expect(lib::scan(root).front().title=="A second");}expect(lib::scan(root).size()==2);
+    lib::write(root/id2/"mode.txt","bad");expect(lib::scan(root).size()==1);
+    // Minimal structurally valid Image-only HDR package (dummy DXBC; no execution).
+    std::string package="SWPH";auto u32=[&](uint32_t v){for(unsigned i=0;i<4;++i)package.push_back(static_cast<char>((v>>(8*i))&255));};u32(0);u32(1);u32(4);u32(1000);for(unsigned i=0;i<16;++i)u32(0);u32(32);package+="DXBC"+std::string(28,'\0');auto pkg=root/"mode-test.swp";lib::write(pkg,package);lib::validate_payload(pkg,true);++checks;reject([&]{lib::validate_payload(pkg,false);});package.pop_back();lib::write(pkg,package);reject([&]{lib::validate_payload(pkg,true);});reject([&]{lib::read(root/id/"wallpaper.hlsl",1);});reject([&]{lib::read(root/"missing",100);});
+    std::cout<<"PASS: "<<checks<<" library assertions\n";
+}

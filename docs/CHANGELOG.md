@@ -1,3 +1,10 @@
+# 0.12.0 RC1 (candidate)
+
+- Editor-only local library, searchable titles and explicit SDR/HDR selection.
+- Native HLSL/DXBC/SWP imports and cancellable offline GLSL/JSON compiler jobs.
+- Explicit preview thumbnail capture and cached display.
+- Private library and WARP thumbnail regression tests; Windows execution pending.
+
 # 0.11.0 RC1 (candidate)
 
 - Live shader path changes per output, preserving the previous shader on failure.

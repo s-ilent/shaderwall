@@ -53,10 +53,13 @@ struct Nvml {
         status = "NVML unavailable";
         lib = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!lib) {
-            wchar_t dir[32768];
-            DWORD len = GetEnvironmentVariableW(L"ProgramW6432", dir, 32768);
-            if (len && len < 32768) {
-                std::wstring p = std::wstring(dir) + L"\\NVIDIA Corporation\\NVSMI\\nvml.dll";
+            // A 64 KiB environment buffer does not belong on the stack; this
+            // constructor can run on a worker thread.
+            std::wstring dir(32768, L'\0');
+            DWORD len = GetEnvironmentVariableW(L"ProgramW6432", dir.data(), static_cast<DWORD>(dir.size()));
+            if (len && len < dir.size()) {
+                dir.resize(len);
+                std::wstring p = dir + L"\\NVIDIA Corporation\\NVSMI\\nvml.dll";
                 lib = LoadLibraryExW(p.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
             }
         }

@@ -1,8 +1,8 @@
-# ShaderWall 0.10.0 RC3 — Steam recognition and multi-window occlusion
+# ShaderWall 0.10.0 RC4 — Typed Steam recognition and multi-window occlusion
 
-**RC3:** Automatic read-only Steam installed-application recognition and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
+**RC4:** Automatic read-only Steam game/demo recognition using local appinfo type metadata (v39–42); unknown and non-game types fall back to GPU workload monitoring. Retains RC3 and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
 
-**RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Windows validation pending.
+**RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Codex reported the RC2 34-step Windows gate and runtime saver-mutex suspension/resume passed without edits.
 
 **New:** separate Dear ImGui settings editor with monitor profiles and live tuning. The 0.9 RC2 vendor-neutral WDDM GPU-workload suspension remains the default; fullscreen/executable rules are optional. Opt-in per-output GPU-time budgets remain available. See [performance settings and validation](docs/PERFORMANCE.md).
 

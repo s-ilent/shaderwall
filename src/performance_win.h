@@ -51,7 +51,7 @@ struct GamePause {
         int state=gpuEnabled?gpu.read():0;if(gpuEnabled&&state!=lastGpu){if(state<0||state==3)std::cerr<<"GPU workload counters unavailable; "<<(state==3?"retaining recent pause":"automatic detection temporarily unavailable")<<'\n';else if(lastGpu<0||lastGpu==3)std::cout<<"GPU workload counters restored\n";lastGpu=state;}
         bool game=gpuEnabled&&steam.read();
         unsigned active=latch.update((fullscreen?1u:0u)|(application?2u:0u)|((state==1||state==3)?4u:0u)|(state==2?8u:0u)|(saver?16u:0u)|(game?32u:0u),now);
-        if(active!=logged){std::cout<<"Global pause:"<<(active&1?" fullscreen/presentation":"")<<(active&2?" application-running":"")<<(active&4?" gpu-workload":"")<<(active&8?" gpu-counter-warmup":"")<<(active&16?" screensaver":"")<<(active&32?" steam-installed-app":"")<<(!active?" none":"")<<'\n';logged=active;}
+        if(active!=logged){std::cout<<"Global pause:"<<(active&1?" fullscreen/presentation":"")<<(active&2?" application-running":"")<<(active&4?" gpu-workload":"")<<(active&8?" gpu-counter-warmup":"")<<(active&16?" screensaver":"")<<(active&32?" steam-game":"")<<(!active?" none":"")<<'\n';logged=active;}
         return active;
     }
 };

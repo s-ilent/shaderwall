@@ -1,3 +1,9 @@
+# 0.10.0 RC4 (candidate)
+
+- Correct RC3 false positives: require local Steam appinfo Game/Demo classification before matching installed paths. Missing, malformed, conflicting and non-game records fall back to WDDM.
+- Support legacy v39–41 and v42 sharded caches, bounded parsing and synthetic regression fixtures.
+- Retain RC3 occlusion unchanged. Real Steam cache and Windows runtime validation pending. RC2 was validated by Codex without source changes (34 steps, offscreen-pass-only, observed dual-output suspension/resume).
+
 # 0.10.0 RC3 (candidate)
 
 - Default automatic workload pause also recognises same-session executables under installed Steam application roots.

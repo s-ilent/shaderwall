@@ -25,6 +25,7 @@ struct Preferences {
     RGB accent = 0x76aaa5;
     double scale = 1.;
 };
+inline bool same(const Preferences& a, const Preferences& b) { return a.theme == b.theme && a.compact == b.compact && a.customAccent == b.customAccent && a.accent == b.accent && a.scale == b.scale; }
 inline const Preset& preset(const std::string& id) {
     for (const auto& p : presets)
         if (id == p.id) return p;

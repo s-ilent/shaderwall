@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "win_handle.h"
 #include "editor_model.h"
 namespace sweditor {
 // Per-profile, per-session notification. The engine reads its own file, never
@@ -15,10 +16,7 @@ inline std::wstring event_name(const fs::path& path) {
     return L"Local\\ShaderWall.ProfileChanged." + std::to_wstring(h);
 }
 inline bool notify(const fs::path& path) {
-    HANDLE h = OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name(path).c_str());
-    if (!h) return false;
-    bool ok = SetEvent(h) != FALSE;
-    CloseHandle(h);
-    return ok;
+    swwin::Handle h(OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name(path).c_str()));
+    return h.valid() && SetEvent(h.h) != FALSE;
 }
 }

@@ -45,8 +45,7 @@ inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs
     si.hStdOutput = si.hStdError = file.h;
     check_cancel(stop);
     const auto code = shader_source::run_compiler_job(python, std::move(cmd), exeDir, si, true, CREATE_NO_WINDOW, stop);
-    CloseHandle(file.h);
-    file.h = nullptr;
+    file.reset();
     if (code != 0) throw std::runtime_error("Offline importer failed:\n" + compiler_log(log));
     std::error_code ec;
     fs::remove(log, ec);

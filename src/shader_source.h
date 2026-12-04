@@ -1,4 +1,5 @@
 #pragma once
+#include "win_handle.h"
 // Included by main.cpp after Windows and standard library declarations.
 #include <cwctype>
 #include <utility>
@@ -96,15 +97,7 @@ inline std::wstring quote(const std::wstring& s) {
     out.append(slashes * 2, L'\\');
     return out + L'\"';
 }
-struct Handle {
-    HANDLE h = nullptr;
-    explicit Handle(HANDLE v = nullptr) : h(v) {}
-    ~Handle() {
-        if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
-    }
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-};
+using Handle = swwin::Handle;
 // Shared lifecycle for the renderer translator and editor importer. Only the
 // caller chooses the Python arguments and redirection; neither uses a shell.
 inline void check_cancel(HANDLE stop) {

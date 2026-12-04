@@ -1,4 +1,5 @@
 #pragma once
+#include "win_handle.h"
 // Profile-scoped, session-local snapshot. No polling worker, disk writes, or commands.
 #include "editor_win.h"
 #include "diagnostic_model.h"
@@ -13,15 +14,7 @@ struct Snapshot {
     char text[capacity]{};
     Frame frame{};
 };
-struct Handle {
-    HANDLE value = nullptr;
-    ~Handle() {
-        if (value) CloseHandle(value);
-    }
-    Handle() = default;
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-};
+using Handle = swwin::Handle;
 struct View {
     Snapshot* data = nullptr;
     ~View() {
@@ -54,15 +47,15 @@ class Publisher {
   public:
     explicit Publisher(const std::filesystem::path& p) {
         auto n = name(p);
-        mutex.value = CreateMutexW(nullptr, FALSE, (n + L".Lock").c_str());
-        if (!mutex.value) return;
-        map.value = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(sizeof(Snapshot)), n.c_str());
-        if (!map.value) return;
-        view.data = static_cast<Snapshot*>(MapViewOfFile(map.value, FILE_MAP_WRITE, 0, 0, sizeof(Snapshot)));
+        mutex.h = CreateMutexW(nullptr, FALSE, (n + L".Lock").c_str());
+        if (!mutex.h) return;
+        map.h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(sizeof(Snapshot)), n.c_str());
+        if (!map.h) return;
+        view.data = static_cast<Snapshot*>(MapViewOfFile(map.h, FILE_MAP_WRITE, 0, 0, sizeof(Snapshot)));
     }
     void publish(const std::string& s, const Frame& frame = {}) {
         if (!view.data || s.size() > capacity) return;
-        Lock l(mutex.value);
+        Lock l(mutex.h);
         if (!l.held) return;
         auto* d = view.data;
         d->version = 0;
@@ -81,13 +74,13 @@ struct Packet {
 inline std::optional<Packet> read_packet(const std::filesystem::path& p) {
     auto n = name(p);
     Handle mutex, map;
-    mutex.value = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, (n + L".Lock").c_str());
-    map.value = OpenFileMappingW(FILE_MAP_READ, FALSE, n.c_str());
-    if (!mutex.value || !map.value) return {};
+    mutex.h = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, (n + L".Lock").c_str());
+    map.h = OpenFileMappingW(FILE_MAP_READ, FALSE, n.c_str());
+    if (!mutex.h || !map.h) return {};
     View view;
-    view.data = static_cast<Snapshot*>(MapViewOfFile(map.value, FILE_MAP_READ, 0, 0, sizeof(Snapshot)));
+    view.data = static_cast<Snapshot*>(MapViewOfFile(map.h, FILE_MAP_READ, 0, 0, sizeof(Snapshot)));
     if (!view.data) return {};
-    Lock l(mutex.value);
+    Lock l(mutex.h);
     if (!l.held) return {};
     auto* d = view.data;
     auto now = GetTickCount64();
@@ -104,18 +97,18 @@ inline std::optional<std::string> read(const std::filesystem::path& p) {
 inline std::wstring request_name(const std::filesystem::path& p) { return name(p) + L".TimingRequest"; }
 inline bool request(const std::filesystem::path& p) {
     Handle h;
-    h.value = OpenEventW(EVENT_MODIFY_STATE, FALSE, request_name(p).c_str());
-    return h.value && SetEvent(h.value) != FALSE;
+    h.h = OpenEventW(EVENT_MODIFY_STATE, FALSE, request_name(p).c_str());
+    return h.h && SetEvent(h.h) != FALSE;
 }
 class RequestLease {
     Handle event;
     Lease lease;
 
   public:
-    explicit RequestLease(const std::filesystem::path& p) { event.value = CreateEventW(nullptr, FALSE, FALSE, request_name(p).c_str()); }
+    explicit RequestLease(const std::filesystem::path& p) { event.h = CreateEventW(nullptr, FALSE, FALSE, request_name(p).c_str()); }
     bool active() {
         auto now = GetTickCount64();
-        if (event.value && WaitForSingleObject(event.value, 0) == WAIT_OBJECT_0) lease.renew(now);
+        if (event.h && WaitForSingleObject(event.h, 0) == WAIT_OBJECT_0) lease.renew(now);
         return lease.active(now);
     }
 };

@@ -1,16 +1,9 @@
 #pragma once
+#include "win_handle.h"
 #include "resolution_policy.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
 namespace swmulti_win {
-struct Handle {
-    HANDLE h = nullptr;
-    explicit Handle(HANDLE v = nullptr) : h(v) {}
-    ~Handle() {
-        if (h) CloseHandle(h);
-    }
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-};
+using Handle = swwin::Handle;
 struct SessionLease {
     Handle mutex;
     explicit SessionLease(bool acquire) : mutex(acquire ? CreateMutexW(nullptr, FALSE, L"Local\\ShaderWall.DesktopOwner") : nullptr) {
@@ -38,17 +31,10 @@ inline bool requested(int argc, wchar_t** argv) {
     return false;
 }
 inline fs::path default_profile() { return swsettings::default_path().parent_path() / L"multi.ini"; }
-inline std::wstring exe_path() {
-    std::wstring buf(32768, L'\0');
-    DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
-    if (!n || n >= buf.size()) throw std::runtime_error("Cannot locate executable");
-    buf.resize(n);
-    return buf;
-}
-inline std::wstring startup_command() { return swmulti::startup_command((fs::path(exe_path()).parent_path() / L"ShaderWallStartup.exe").wstring()); }
+inline std::wstring startup_command() { return swmulti::startup_command((shader_source::executable_dir() / L"ShaderWallStartup.exe").wstring()); }
 inline void startup(bool enable) {
     if (enable) {
-        if (!fs::is_regular_file(fs::path(exe_path()).parent_path() / L"ShaderWallStartup.exe")) throw std::runtime_error("Autostart launcher missing; run build.cmd");
+        if (!fs::is_regular_file(shader_source::executable_dir() / L"ShaderWallStartup.exe")) throw std::runtime_error("Autostart launcher missing; run build.cmd");
         if (!fs::is_regular_file(default_profile())) throw std::runtime_error("Save default multi profile before enabling autostart");
         (void)swmulti::load(default_profile());
         swtray::set_startup(startup_command(), true);

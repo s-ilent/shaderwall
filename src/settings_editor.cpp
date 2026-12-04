@@ -24,7 +24,6 @@
 #include "monitor_win.h"
 #include "hdr_output.h"
 #include "tray.h"
-#include "version.h"
 #include "diagnostics_win.h"
 #include <d2d1.h>
 #include <dcomp.h>
@@ -67,6 +66,14 @@ std::wstring wide(const std::string& s) {
 std::string utf8(const std::wstring& s) { return fs::path(s).u8string(); }
 fs::path app_dir() { return shader_source::executable_dir(); }
 using shader_source::quote;
+fs::path dialog_path(IFileDialog* dialog) {
+    ComPtr<IShellItem> item;
+    require(dialog->GetResult(&item), "Selected file");
+    PWSTR raw = nullptr;
+    require(item->GetDisplayName(SIGDN_FILESYSPATH, &raw), "Selected file path");
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> guard(raw, CoTaskMemFree);
+    return fs::path(raw);
+}
 // Writes the application-owned render target to disk. This never touches the
 // desktop: the pixels come from the editor's own WARP backbuffer.
 inline void write_png(const swlibrary::fs::path& path, UINT width, UINT height, const unsigned char* bgra, UINT pitch) {
@@ -108,8 +115,8 @@ inline float exportScale = 1.f;
 struct Appearance {
     swtheme::Preferences prefs;
     fs::path path;
-    std::string applied;
-    bool light = false;
+    std::optional<swtheme::Preferences> applied;
+    bool light = false, appliedLight = false;
     float dpi = 0;
     ImFont* mono = nullptr;
     ImFont* semibold = nullptr;
@@ -134,10 +141,11 @@ struct Appearance {
         }
         float nextDpi = static_cast<float>(GetDpiForWindow(hwnd)) / 96.f;
         if (nextDpi <= 0) nextDpi = 1;
-        auto key = swtheme::serialize(prefs) + (prefs.theme == "system" && light ? "light" : "dark");
-        if (key != applied || dpi != nextDpi) {
+        const bool effectiveLight = prefs.theme == "system" && light;
+        if (!applied || !swtheme::same(*applied, prefs) || effectiveLight != appliedLight || dpi != nextDpi) {
             swtheme::apply(prefs, light, nextDpi);
-            applied = std::move(key);
+            applied = prefs;
+            appliedLight = effectiveLight;
             dpi = nextDpi;
         }
     }
@@ -165,19 +173,15 @@ struct Appearance {
     swtheme::Palette colors() const { return swtheme::palette(prefs, light); }
 };
 struct Process {
-    HANDLE h = nullptr;
+    swwin::Handle process;
     std::optional<DWORD> exitCode;
-    ~Process() {
-        if (h) CloseHandle(h);
-    }
     bool running() {
-        if (!h) return false;
-        if (WaitForSingleObject(h, 0) == WAIT_TIMEOUT) return true;
+        if (!process.valid()) return false;
+        if (WaitForSingleObject(process.h, 0) == WAIT_TIMEOUT) return true;
         DWORD result = 1;
-        if (!GetExitCodeProcess(h, &result)) result = 1;
+        if (!GetExitCodeProcess(process.h, &result)) result = 1;
         exitCode = result;
-        CloseHandle(h);
-        h = nullptr;
+        process.reset();
         return false;
     }
     void launch(const fs::path& exe, const std::wstring& args) {
@@ -189,7 +193,7 @@ struct Process {
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, exe.parent_path().c_str(), &si, &pi)) throw std::runtime_error("Cannot launch ShaderWall");
         CloseHandle(pi.hThread);
-        h = pi.hProcess;
+        process.reset(pi.hProcess);
         exitCode.reset();
     }
 };
@@ -205,7 +209,7 @@ struct Editor {
     std::vector<Monitor> displays;
     std::vector<std::string> descriptions;
     std::vector<int> hdrStates;
-    int selected = -1, available = -1;
+    int selected = -1;
     std::string status;
     bool error = false;
     Process start, saver;
@@ -223,7 +227,6 @@ struct Editor {
     bool closeRequested = false;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
-    bool diagnosticConnected = false;
     ID3D11ShaderResourceView* headerMark = nullptr;
     bool seedLibrary = false;
     std::vector<fs::path> thumbnailQueue;
@@ -329,21 +332,16 @@ struct Editor {
             displays = std::move(next);
             descriptions = std::move(labels);
             hdrStates = std::move(modes);
-            available = -1;
         });
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
     swsettings::Settings& settings() { return selected < 0 ? draft.defaults : draft.outputs.at(static_cast<size_t>(selected)).settings; }
-    std::string profile_label(const swmulti::Profile& p) const {
-        int i = display_index(p.settings);
-        return p.name + "  |  " + (i >= 0 ? descriptions[static_cast<size_t>(i)] : "Disconnected / ambiguous");
-    }
     bool save() {
         return action([&] {if(!loaded)throw std::runtime_error("Load a valid profile first");sweditor::validate_paths(draft,config,dir);sweditor::assert_unchanged(config,original);auto bytes=swmulti::serialize(draft);bool live=sweditor::live_compatible(base,draft);swsettings::atomic_save_bytes(config,bytes);original=bytes;base=draft;
         bool signaled=live&&sweditor::notify(config);status=signaled?"Saved; live update requested. See Diagnostics for acknowledgement.":live?"Saved. Launch or restart ShaderWall to use these settings.":"Saved. Structural changes require restarting ShaderWall."; });
     }
     void browse(swsettings::Settings& s) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");ComPtr<IShellItem> item;require(dlg->GetResult(&item),"Selected shader");PWSTR raw=nullptr;require(item->GetDisplayName(SIGDN_FILESYSPATH,&raw),"Shader path");std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> path(raw,CoTaskMemFree);auto p=fs::path(raw);if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
     void launch_preview_path(const fs::path& p, bool hdr, bool fromLibrary) {
         action([&] {if(!sweditor::supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Shader is missing or unsupported");auto candidate=shader_source::prepare(p,stopEvent,hdr,true);auto replacement=std::make_unique<swpreview::Preview>(device,context,candidate,hdr);preview=std::move(replacement);previewPath=p;previewHdr=hdr;libraryPreview=fromLibrary;status="Embedded preview started (320 x 180, up to 5 FPS for 15 seconds)."; });
@@ -477,12 +475,7 @@ struct Editor {
         auto hr = dlg->Show(hwnd);
         if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return std::nullopt;
         require(hr, "Import selection");
-        ComPtr<IShellItem> item;
-        require(dlg->GetResult(&item), "Selected file");
-        PWSTR raw = nullptr;
-        require(item->GetDisplayName(SIGDN_FILESYSPATH, &raw), "Import path");
-        std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> guard(raw, CoTaskMemFree);
-        return fs::path(raw);
+        return dialog_path(dlg.Get());
     }
     void poll_import() {
         if (!importJob.active()) return;
@@ -578,7 +571,6 @@ struct Editor {
         auto tick = GetTickCount64();
         auto palette = appearance.colors();
         bool connected = diagnosticText && diagnosticHistory.last && tick >= diagnosticHistory.last && tick - diagnosticHistory.last <= 5000;
-        diagnosticConnected = connected;
         auto current = [&](unsigned i) {const auto& h=diagnosticHistory.series[i];return !h.empty()&&h.back().tick==diagnosticHistory.last; };
         if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", "Not connected");
         if (connected && display >= 0) {
@@ -781,12 +773,7 @@ struct Editor {
         auto hr = dlg->Show(hwnd);
         if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return std::nullopt;
         require(hr, "Appearance selection");
-        ComPtr<IShellItem> item;
-        require(dlg->GetResult(&item), "Appearance file");
-        PWSTR raw = nullptr;
-        require(item->GetDisplayName(SIGDN_FILESYSPATH, &raw), "Appearance path");
-        std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> guard(raw, CoTaskMemFree);
-        return fs::path(raw);
+        return dialog_path(dlg.Get());
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
@@ -1262,8 +1249,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             if (swdiag::request(probe)) throw std::runtime_error("Diagnostics request survived engine");
             preview_self_test(state.dev.Get(), state.ctx.Get());
-            std::fprintf(stderr, "EXPORT DIR: %s\n", exportDir.empty() ? "(none)" : exportDir.u8string().c_str());
-            std::fflush(stderr);
             if (exportDir.empty()) library_self_test(state.dev.Get(), state.ctx.Get(), offlineTest);
             swtheme::Preferences themeCheck;
             themeCheck.scale = 1.25;
@@ -1271,7 +1256,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             auto padding = ImGui::GetStyle().FramePadding;
             swtheme::apply(themeCheck, false, 1.5f);
             if (ImGui::GetStyle().FramePadding.x != padding.x || ImGui::GetStyle().FramePadding.y != padding.y || ImGui::GetStyle().FontScaleDpi != 1.5f || ImGui::GetStyle().FontScaleMain != 1.25f) throw std::runtime_error("Appearance scale accumulated");
-            state.appearance.applied.clear();
+            state.appearance.applied.reset();
             for (const auto& t : swtheme::presets) {
                 state.appearance.prefs.theme = t.id;
                 state.frame(true);
@@ -1357,7 +1342,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 if (!exportDir.empty()) {
                     swlibrary::fs::create_directories(exportDir);
                     state.appearance.prefs.scale = std::clamp<double>(exportScale, .85, 1.5);
-                    state.appearance.applied.clear();
+                    state.appearance.applied.reset();
                     fixture.displays = monitors();
                     fixture.descriptions.clear();
                     for (const auto& m : fixture.displays) {
@@ -1367,8 +1352,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.library = swlibrary::scan(exportDir / L"library-fixture");
                     fixture.libraryLoaded = true;
                     fixture.librarySelected = fixture.library.empty() ? -1 : 0;
-                    std::fprintf(stderr, "LIB entries=%u\n", (unsigned)fixture.library.size());
-                    std::fflush(stderr);
                     fixture.diagnosticHistory.clear();
                     const uint64_t nowTick = GetTickCount64();
                     const uint64_t start = nowTick - 119000;

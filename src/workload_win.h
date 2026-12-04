@@ -1,4 +1,5 @@
 #pragma once
+#include "win_handle.h"
 #include <windows.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -84,24 +85,22 @@ inline bool external_work(const std::vector<EngineReading>& samples, bool& busy)
     for (const auto& r : samples)
         if (r.pid != self && r.pid != shell && competing_engine(r.percent, r.pid == foreground)) candidates[r.pid] = std::max(candidates[r.pid], r.percent);
     if (candidates.empty()) return true;
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    swwin::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (!snapshot.valid()) return false;
     PROCESSENTRY32W p{};
     p.dwSize = sizeof p;
-    BOOL ok = Process32FirstW(snapshot, &p);
+    BOOL ok = Process32FirstW(snapshot.h, &p);
     while (ok) {
         if (candidates.count(p.th32ProcessID) && CompareStringOrdinal(p.szExeFile, -1, L"dwm.exe", -1, TRUE) != CSTR_EQUAL) {
             DWORD other = 0;
             if (ProcessIdToSessionId(p.th32ProcessID, &other) && other == session) {
                 busy = true;
-                CloseHandle(snapshot);
                 return true;
             }
         }
-        ok = Process32NextW(snapshot, &p);
+        ok = Process32NextW(snapshot.h, &p);
     }
     DWORD err = GetLastError();
-    CloseHandle(snapshot);
     return err == ERROR_NO_MORE_FILES;
 }
 // Sampling can block in a performance provider. Keep it off the render thread.

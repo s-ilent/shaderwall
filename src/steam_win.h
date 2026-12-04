@@ -1,4 +1,5 @@
 #pragma once
+#include "win_handle.h"
 #include <windows.h>
 #include <tlhelp32.h>
 #include <atomic>
@@ -165,31 +166,28 @@ inline bool running(const std::vector<fs::path>& roots, bool& busy) {
     if (roots.empty()) return true;
     DWORD session = 0;
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return false;
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return false;
+    swwin::Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (!snap.valid()) return false;
     PROCESSENTRY32W e{};
     e.dwSize = sizeof e;
-    BOOL ok = Process32FirstW(snap, &e);
+    BOOL ok = Process32FirstW(snap.h, &e);
     std::wstring path(32768, L'\0');
     while (ok) {
         DWORD other = 0;
         if (e.th32ProcessID != GetCurrentProcessId() && !helper(e.szExeFile) && ProcessIdToSessionId(e.th32ProcessID, &other) && other == session) {
-            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
-            if (proc) {
+            swwin::Handle proc(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID));
+            if (proc.valid()) {
                 DWORD n = static_cast<DWORD>(path.size());
-                bool found = QueryFullProcessImageNameW(proc, 0, path.data(), &n) != FALSE;
-                CloseHandle(proc);
+                bool found = QueryFullProcessImageNameW(proc.h, 0, path.data(), &n) != FALSE;
                 if (found && n && n < path.size() && matches(roots, fs::path(std::wstring_view(path.data(), n)))) {
                     busy = true;
-                    CloseHandle(snap);
                     return true;
                 }
             }
         }
-        ok = Process32NextW(snap, &e);
+        ok = Process32NextW(snap.h, &e);
     }
     DWORD err = GetLastError();
-    CloseHandle(snap);
     return err == ERROR_NO_MORE_FILES;
 }
 class Watch {

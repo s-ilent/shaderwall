@@ -1,4 +1,5 @@
 #pragma once
+#include "win_handle.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
@@ -19,7 +20,7 @@ inline bool fullscreen_rect(const RECT& window, const RECT& monitor) {
     return window.left <= monitor.left + 2 && window.top <= monitor.top + 2 && window.right >= monitor.right - 2 && window.bottom >= monitor.bottom - 2;
 }
 inline bool fullscreen_now() {
-    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+    QUERY_USER_NOTIFICATION_STATE state{};
     if (SUCCEEDED(SHQueryUserNotificationState(&state)) && (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_NOT_PRESENT || state == QUNS_PRESENTATION_MODE)) return true;
     HWND w = GetForegroundWindow();
     if (!w || !IsWindowVisible(w) || IsIconic(w)) return false;
@@ -43,25 +44,23 @@ inline bool scan(const std::vector<std::wstring>& rules, bool& matched) {
     if (rules.empty()) return true;
     DWORD session = 0;
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return false;
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    swwin::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (!snapshot.valid()) return false;
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof entry;
-    BOOL ok = Process32FirstW(snapshot, &entry);
+    BOOL ok = Process32FirstW(snapshot.h, &entry);
     while (ok) {
         for (const auto& name : rules)
             if (CompareStringOrdinal(entry.szExeFile, -1, name.c_str(), -1, TRUE) == CSTR_EQUAL) {
                 DWORD other = 0;
                 if (ProcessIdToSessionId(entry.th32ProcessID, &other) && other == session) {
                     matched = true;
-                    CloseHandle(snapshot);
                     return true;
                 }
             }
-        ok = Process32NextW(snapshot, &entry);
+        ok = Process32NextW(snapshot.h, &entry);
     }
     DWORD error = GetLastError();
-    CloseHandle(snapshot);
     return error == ERROR_NO_MORE_FILES;
 }
 struct GamePause {

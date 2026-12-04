@@ -4,6 +4,32 @@
 #include <cassert>
 int main() {
     using namespace swperf;
+    // Ordinary handles are released on reset and on scope exit. Invalid file
+    // handles are not passed to CloseHandle (important under a debugger).
+    {
+        swwin::Handle invalid(INVALID_HANDLE_VALUE);
+        assert(!invalid.valid());
+        invalid.reset();
+        assert(!invalid.valid());
+    }
+    {
+        swwin::Handle owned(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        assert(owned.valid());
+        auto raw = owned.h;
+        owned.reset(raw);
+        assert(owned.valid());
+        owned.reset();
+        DWORD flags = 0;
+        assert(!GetHandleInformation(raw, &flags));
+    }
+    HANDLE raw = nullptr;
+    {
+        swwin::Handle owned(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        assert(owned.valid());
+        raw = owned.h;
+    }
+    DWORD flags = 0;
+    assert(!GetHandleInformation(raw, &flags));
     RECT m{-3840, 0, 0, 2160};
     assert(fullscreen_rect(m, m));
     assert(fullscreen_rect(RECT{-3842, 0, 0, 2160}, m));

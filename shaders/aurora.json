@@ -1,0 +1,34 @@
+{
+  "ver": "0.1",
+  "info": {
+    "id": "",
+    "name": "Quiet Aurora",
+    "username": "OpenAI",
+    "description": "Original low-brightness procedural aurora; no external assets.",
+    "tags": [
+      "abstract",
+      "animated"
+    ],
+    "date": "0",
+    "viewed": 0,
+    "likes": 0,
+    "published": 0,
+    "flags": 0,
+    "hasliked": 0
+  },
+  "renderpass": [
+    {
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 37,
+          "channel": 0
+        }
+      ],
+      "code": "// Slow, dark procedural aurora. No textures or buffers required.\nvoid mainImage(out vec4 fragColor, in vec2 fragCoord)\n{\n    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;\n    float t = iTime * 0.075;\n    vec3 col = vec3(0.003, 0.006, 0.011);\n    for (int i = 0; i < 3; ++i) {\n        float k = float(i);\n        float x = uv.x + 0.18 * sin(t * 0.7 + k * 2.0);\n        float y = uv.y + 0.16 * sin(t * 0.5 + k * 2.1);\n        float wave = 0.14 * sin(x * 3.0 + t + k * 1.7)\n                   + 0.06 * sin(x * 6.0 - t * 0.8 + k);\n        float d = abs(y - wave);\n        float ribbon = exp(-d * (12.0 + k * 3.0));\n        float fade = 0.5 + 0.5 * sin(x * 1.4 + t * 0.6 + k);\n        vec3 tint = mix(vec3(0.015, 0.17, 0.13),\n                        vec3(0.055, 0.065, 0.23),\n                        0.5 + 0.5 * sin(t + k * 2.0));\n        col += tint * ribbon * fade * 0.45;\n    }\n    fragColor = vec4(col, 1.0);\n}\n",
+      "name": "Image",
+      "description": "",
+      "type": "image"
+    }
+  ]
+}

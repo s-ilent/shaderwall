@@ -25,6 +25,8 @@
 #include "report.h"
 #include "telemetry.h"
 #include <memory>
+#include <cstddef>
+#include "shader_source.h"
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 static HANDLE stopEvent;
@@ -100,11 +102,11 @@ static ComPtr<ID3DBlob> compile(const std::string& src,const char* target){
     if(errors)std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()),errors->GetBufferSize())<<'\n';check(hr,"shader compile");return blob;
 }
 struct alignas(16) Constants {float w,h,z,t,dt;uint32_t frame;float pad[2];};
-static_assert(sizeof(Constants)==32);
+static_assert(sizeof(Constants)==32 && offsetof(Constants,t)==12 && offsetof(Constants,dt)==16 && offsetof(Constants,frame)==20);
 struct Renderer {
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<IDXGISwapChain1> swap;
     ComPtr<IDCompositionDevice> comp;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
-    ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11Buffer> cb;ComPtr<ID3D11RenderTargetView> rt;
+    ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11Buffer> cb,dateBuffer;ComPtr<ID3D11RenderTargetView> rt;
     HANDLE ready=nullptr;UINT w,h; DXGI_ADAPTER_DESC desc{}; ComPtr<IDXGIAdapter3> memoryAdapter; std::unique_ptr<GpuTiming> timing;
     double vram()const{DXGI_QUERY_VIDEO_MEMORY_INFO i{};return memoryAdapter&&SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&i))?double(i.CurrentUsage)/1048576.:na();}
     Renderer(HWND hwnd,UINT width,UINT height,UINT outputW,UINT outputH,bool instrument=false):w(width),h(height){
@@ -124,11 +126,19 @@ struct Renderer {
         if(instrument){timing=std::make_unique<GpuTiming>(dev.Get());if(!timing->valid)std::cerr<<"GPU timestamp queries unavailable\n";}
     }
     ~Renderer(){if(ctx){ctx->ClearState();ctx->Flush();}if(target){target->SetRoot(nullptr);comp->Commit();}if(ready)CloseHandle(ready);}
-    void load_text(const std::string& source){auto code=compile(std::string(header)+"\n#line 1\n"+source+"\n"+footer,"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");ps=candidate;}
-    void load(const fs::path& path){std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot open shader");std::ostringstream contents;contents<<in.rdbuf();load_text(contents.str());}
+    void load_text(const std::string& source){auto code=compile(std::string(header)+"\n#line 1\n"+source+"\n"+footer,"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");ps=candidate;dateBuffer.Reset();}
+    void load_prepared(const shader_source::Loaded& shader){
+        if(shader.type==shader_source::Kind::Hlsl){load_text(shader.source);return;}
+        bool date=shader_source::uses_date(shader.bytecode);ComPtr<ID3D11PixelShader> candidate;ComPtr<ID3D11Buffer> extra;
+        check(dev->CreatePixelShader(shader.bytecode.data(),shader.bytecode.size(),nullptr,&candidate),"compiled pixel shader");
+        if(date){D3D11_BUFFER_DESC bd{};bd.ByteWidth=16;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&extra),"date constant buffer");}
+        ps=candidate;dateBuffer=extra;
+    }
+    void load(const fs::path& path){load_prepared(shader_source::prepare(path,stopEvent));}
     void draw(const Constants& data,int phase=-1,double* submit=nullptr,double* present=nullptr){
         auto start=submit?Clock::now():Clock::time_point{};
         ctx->UpdateSubresource(cb.Get(),0,nullptr,&data,0,0);ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);
+        if(dateBuffer){SYSTEMTIME t{};GetLocalTime(&t);float date[4]{float(t.wYear),float(t.wMonth-1),float(t.wDay),float(t.wHour*3600+t.wMinute*60+t.wSecond)+float(t.wMilliseconds)*.001f};ctx->UpdateSubresource(dateBuffer.Get(),0,nullptr,date,0,0);ID3D11Buffer* extra=dateBuffer.Get();ctx->PSSetConstantBuffers(1,1,&extra);}
         D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);ID3D11RenderTargetView* view=rt.Get();ctx->OMSetRenderTargets(1,&view,nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto* slot=timing&&phase>=0?timing->start(ctx.Get(),data.frame,phase):nullptr;ctx->Draw(3,0);if(slot)timing->end(ctx.Get(),slot);
         auto before=submit?Clock::now():Clock::time_point{};
@@ -140,7 +150,7 @@ int wmain(int argc,wchar_t** argv){
     try{
         fs::path path=L"shaders/aurora.hlsl";double fps=20,scale=.5;int index=-1;bool preview=false,list=false,pause=true;int seconds=0;bool stats=false,benchmark=false,sweep=false,telemetry=true,resident=false;int repeats=0,phaseSeconds=60,warmup=15;fs::path prefix;
         for(int i=1;i<argc;++i){std::wstring a=argv[i];auto value=[&](){if(++i>=argc)throw std::runtime_error("Missing argument value");return std::wstring(argv[i]);};
-            if(a==L"--fps")fps=std::stod(value());else if(a==L"--scale")scale=std::stod(value());else if(a==L"--monitor")index=std::stoi(value());else if(a==L"--seconds")seconds=std::stoi(value());else if(a==L"--stats")stats=true;else if(a==L"--benchmark")benchmark=true;else if(a==L"--benchmark-sweep"){benchmark=true;sweep=true;}else if(a==L"--resident")resident=true;else if(a==L"--no-telemetry")telemetry=false;else if(a==L"--repeat")repeats=std::stoi(value());else if(a==L"--phase-seconds")phaseSeconds=std::stoi(value());else if(a==L"--warmup")warmup=std::stoi(value());else if(a==L"--output")prefix=value();else if(a==L"--preview")preview=true;else if(a==L"--list")list=true;else if(a==L"--no-pause")pause=false;else if(a==L"--shader")path=value();else if(a==L"--help"){std::cout<<"ShaderWall [--shader path] [--fps 1..60] [--scale .1..1] [--monitor index] [--preview] [--list] [--no-pause] [--seconds N] [--stats] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";return 0;}else throw std::runtime_error("Unknown argument; use --help");}
+            if(a==L"--fps")fps=std::stod(value());else if(a==L"--scale")scale=std::stod(value());else if(a==L"--monitor")index=std::stoi(value());else if(a==L"--seconds")seconds=std::stoi(value());else if(a==L"--stats")stats=true;else if(a==L"--benchmark")benchmark=true;else if(a==L"--benchmark-sweep"){benchmark=true;sweep=true;}else if(a==L"--resident")resident=true;else if(a==L"--no-telemetry")telemetry=false;else if(a==L"--repeat")repeats=std::stoi(value());else if(a==L"--phase-seconds")phaseSeconds=std::stoi(value());else if(a==L"--warmup")warmup=std::stoi(value());else if(a==L"--output")prefix=value();else if(a==L"--preview")preview=true;else if(a==L"--list")list=true;else if(a==L"--no-pause")pause=false;else if(a==L"--shader")path=value();else if(a==L"--help"){std::cout<<"ShaderWall [--shader path (.hlsl/.glsl/.json/.dxbc)] [--fps 1..60] [--scale .1..1] [--monitor index] [--preview] [--list] [--no-pause] [--seconds N] [--stats] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";return 0;}else throw std::runtime_error("Unknown argument; use --help");}
         if(!std::isfinite(fps)||!std::isfinite(scale)||fps<1||fps>60||scale<.1||scale>1||seconds<0)throw std::runtime_error("Invalid FPS, scale or duration");
         if(repeats<0||repeats>20||phaseSeconds<5||phaseSeconds>600||warmup<0||warmup>=phaseSeconds-2)throw std::runtime_error("Invalid benchmark duration/repeat");
         if(benchmark&&(preview||seconds||stats))throw std::runtime_error("Benchmark requires wallpaper mode; use --phase-seconds rather than --seconds");
@@ -170,26 +180,30 @@ int wmain(int argc,wchar_t** argv){
             const bool instrument=benchmark||stats;
             auto makeRenderer=[&](double sc){return std::make_unique<Renderer>(hwnd,UINT(std::max(1.0,std::round(outW*sc))),UINT(std::max(1.0,std::round(outH*sc))),outW,outH,instrument);};
             auto show=[&](){if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,preview?SW_SHOW:SW_SHOWNOACTIVATE);};
-            std::string benchmarkSource;
-            if(benchmark){std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot open benchmark shader");std::ostringstream contents;contents<<in.rdbuf();benchmarkSource=contents.str();}
-            auto r=makeRenderer(scale);if(benchmark)r->load_text(benchmarkSource);else r->load(path);
+            std::unique_ptr<shader_source::Loaded> benchmarkSource;
+            if(benchmark)benchmarkSource=std::make_unique<shader_source::Loaded>(shader_source::prepare(path,stopEvent));
+            // Reject stale outputs before the report opens its CSVs: a refused start must not leave
+            // empty report files behind that make the prefix unusable on the next attempt.
+            fs::path snapshotPath,compiledPath;
+            if(benchmark){snapshotPath=prefix;snapshotPath+=L"-shader";snapshotPath+=shader_source::extension(benchmarkSource->type);if(benchmarkSource->type==shader_source::Kind::Glsl||benchmarkSource->type==shader_source::Kind::Json){compiledPath=prefix;compiledPath+=L"-compiled.dxbc";}if(fs::exists(snapshotPath)||(!compiledPath.empty()&&fs::exists(compiledPath)))throw std::runtime_error("Shader snapshot already exists");}
+            auto r=makeRenderer(scale);if(benchmark)r->load_prepared(*benchmarkSource);else r->load(path);
             auto desc=r->desc;std::unique_ptr<Nvml> nv;if(instrument){nv=std::make_unique<Nvml>(telemetry,desc);std::cout<<"Telemetry: "<<nv->status<<" "<<nv->pci<<'\n';}
             Report results(benchmark,prefix);results.outputWidth=outW;results.outputHeight=outH;results.shaderPath=fs::absolute(path).u8string();results.foregroundPause=pause;
             auto phases=benchmark?plan(fps,scale,sweep,repeats,resident):std::vector<PhaseSpec>{};
             size_t phaseIndex=0;int phase=-1,generation=0;bool complete=false;
             auto start=Clock::now(),phaseStart=start,measureStart=start,sampleAt=start,reportAt=start,poll=start,due=start,last=start,previous=start,loopLast=start;
             auto period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/fps));
-            double cpuLast=na();auto cpuAt=start;uint32_t frame=0,reported=0;double activeTime=0;bool wasPaused=true,havePrevious=false,measuring=false,paused=false;
+            double cpuLast=na();auto cpuAt=start;uint32_t frame=0,reported=0;double activeTime=0;bool wasPaused=true,havePrevious=false,measuring=false,paused=false;unsigned lastReasons=0;
             std::error_code ec;auto stamp=fs::last_write_time(path,ec);
             auto drain=[&](){if(r&&r->timing)r->timing->poll(r->ctx.Get(),[&](int p,uint64_t id,double ms){if(benchmark)results.gpu(p,id,ms);else if(stats&&p==generation)results.gpu(phase,id,ms);});};
             auto finish=[&](Clock::time_point now,bool done){if(phase<0)return;drain();auto& q=results.phases.at(phase);q.residentPrimed=q.spec.kind=="resident"&&frame>0;q.duration=measuring?std::max(0.,std::chrono::duration<double>(now-measureStart).count()):0.;q.complete=done;if(r&&r->timing){q.skipped=r->timing->skipped;q.rejected=r->timing->rejected;q.pending=r->timing->pending();}results.print(phase);};
             auto beginPhase=[&](){
                 ShowWindow(hwnd,SW_HIDE);r.reset();const auto& p=phases.at(phaseIndex);phase=results.add(p);
-                if(p.kind!="idle") {r=makeRenderer(p.scale);if(std::memcmp(&r->desc.AdapterLuid,&desc.AdapterLuid,sizeof(LUID))!=0)throw std::runtime_error("Rendering adapter changed during benchmark");if(p.kind=="solid")r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");else r->load_text(benchmarkSource);show();}
+                if(p.kind!="idle") {r=makeRenderer(p.scale);if(std::memcmp(&r->desc.AdapterLuid,&desc.AdapterLuid,sizeof(LUID))!=0)throw std::runtime_error("Rendering adapter changed during benchmark");if(p.kind=="solid")r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");else r->load_prepared(*benchmarkSource);show();}
                 period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p.fps));phaseStart=Clock::now();measureStart=phaseStart+std::chrono::seconds(warmup);due=last=previous=loopLast=phaseStart;sampleAt=measureStart;cpuAt=phaseStart;cpuLast=process_cpu_seconds();frame=0;activeTime=0;wasPaused=true;havePrevious=false;measuring=false;
                 std::cout<<"Phase "<<phaseIndex+1<<'/'<<phases.size()<<" "<<p.kind<<" "<<p.fps<<" FPS scale "<<p.scale<<" (warmup "<<warmup<<" s)\n";
             };
-            if(benchmark){auto snap=prefix;snap+=L"-shader.hlsl";if(fs::exists(snap))throw std::runtime_error("Shader snapshot already exists");std::ofstream snapshot(snap,std::ios::binary);snapshot<<benchmarkSource;snapshot.close();if(!snapshot)throw std::runtime_error("Cannot save shader snapshot");std::wcout<<L"Benchmark output: "<<prefix.wstring()<<L"; minimize console, keep desktop idle.\n";beginPhase();results.save(nv->status,nv->pci,false,warmup,phaseSeconds);}
+            if(benchmark){shader_source::write(snapshotPath,benchmarkSource->source);if(!compiledPath.empty())shader_source::write(compiledPath,benchmarkSource->bytecode);std::wcout<<L"Benchmark output: "<<prefix.wstring()<<L"; minimize console, keep desktop idle.\n";beginPhase();results.save(nv->status,nv->pci,false,warmup,phaseSeconds);}
             else{show();std::cout<<"Internal resolution: "<<r->w<<'x'<<r->h<<" at <= "<<fps<<" FPS. Ctrl+C to exit.\n";if(stats){phase=results.add({"live",fps,scale,0,0});measuring=true;cpuLast=process_cpu_seconds();sampleAt=Clock::now()+std::chrono::seconds(1);}}
             while(WaitForSingleObject(stopEvent,0)!=WAIT_OBJECT_0){
                 MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT)SetEvent(stopEvent);TranslateMessage(&msg);DispatchMessageW(&msg);}
@@ -197,8 +211,10 @@ int wmain(int argc,wchar_t** argv){
                 auto now=Clock::now();if(changed||!IsWindow(hwnd)||(!preview&&(!IsWindow(host.parent)||(host.raised&&!IsWindow(host.icons))))){std::cout<<"Desktop/display changed; restart ShaderWall.\n";break;}if(seconds&&now-start>=std::chrono::seconds(seconds))break;
                 if(benchmark&&now-phaseStart>=std::chrono::seconds(phaseSeconds)){if(measuring&&(!displayOn||locked||(!preview&&pause&&covered(monitor))))results.phases.at(phase).pausedSeconds+=std::chrono::duration<double>(now-loopLast).count();finish(now,true);if(++phaseIndex==phases.size()){complete=true;phase=-1;break;}results.save(nv->status,nv->pci,false,warmup,phaseSeconds);beginPhase();continue;}
                 if(benchmark&&!measuring&&now>=measureStart){measuring=true;measureStart=now;sampleAt=now+std::chrono::seconds(1);cpuAt=now;cpuLast=process_cpu_seconds();havePrevious=false;loopLast=now;}
-                if(!benchmark&&now>=poll){poll=now+std::chrono::milliseconds(250);auto t=fs::last_write_time(path,ec);if(!ec&&t!=stamp){stamp=t;try{r->load(path);std::cout<<"Shader reloaded\n";}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}}}
-                bool blocked=!displayOn||locked||(!preview&&pause&&covered(monitor));bool residentPhase=benchmark&&phases[phaseIndex].kind=="resident";paused=!r||blocked||(residentPhase&&(frame>0||measuring));
+                if(!benchmark&&now>=poll){poll=now+std::chrono::milliseconds(250);auto t=fs::last_write_time(path,ec);if(!ec&&t!=stamp){stamp=t;auto reloadStart=Clock::now();try{r->load(path);std::cout<<"Shader reloaded\n";}catch(const std::exception& e){std::cerr<<e.what()<<" (previous shader retained)\n";}auto reloadEnd=Clock::now();if(shader_source::kind(path)!=shader_source::Kind::Hlsl){last+=reloadEnd-reloadStart;due=reloadEnd;havePrevious=false;now=reloadEnd;}if(WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;}}
+                unsigned reasons=(!displayOn?1u:0u)|(locked?2u:0u)|((!preview&&pause&&covered(monitor))?4u:0u);bool blocked=reasons!=0;
+                if(reasons!=lastReasons){std::cout<<"Pause reasons:"<<(reasons&1?" display-off":"")<<(reasons&2?" session-lock":"")<<(reasons&4?" foreground-covered":"")<<(reasons==0?" none":"")<<'\n';lastReasons=reasons;}
+                bool residentPhase=benchmark&&phases[phaseIndex].kind=="resident";paused=!r||blocked||(residentPhase&&(frame>0||measuring));
                 if(instrument&&measuring&&phase>=0&&blocked)results.phases.at(phase).pausedSeconds+=std::chrono::duration<double>(now-loopLast).count();loopLast=now;
                 if(paused!=wasPaused){if(!benchmark)std::cout<<(paused?"Paused\n":"Rendering\n");last=now;due=now;wasPaused=paused;havePrevious=false;}
                 if(instrument){drain();if(measuring&&now>=sampleAt){double cpu=process_cpu_seconds(),elapsed=std::chrono::duration<double>(now-cpuAt).count();results.sample(phase,std::chrono::duration<double>(now-measureStart).count(),nv->sample(),elapsed>0?(cpu-cpuLast)*100/elapsed:na(),working_set_mib(),r?r->vram():na());cpuLast=cpu;cpuAt=now;sampleAt=now+std::chrono::seconds(1);}}

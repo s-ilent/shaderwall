@@ -241,7 +241,9 @@ def build_and_tests():
         record('build', 'FAIL', (proc.stdout + proc.stderr).strip().splitlines()[-1][:160])
         return False
     record('build', 'PASS', 'all binaries')
-    out = Path(tempfile.mkdtemp(prefix='sw-verify-'))
+    # The gate refuses an output directory that already exists, so hand it a
+    # child path inside a fresh temporary parent.
+    out = Path(tempfile.mkdtemp(prefix='sw-verify-')) / 'gate'
     gate = run(['cmd', '/c', 'validate_release.cmd', str(out)], timeout=3600)
     ok = gate.returncode == 0
     record('release-gate', 'PASS' if ok else 'FAIL', f'output {out}' if ok else 'see gate.json')

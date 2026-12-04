@@ -1,12 +1,12 @@
 # Compatibility
 
-Supported platforms, inputs and known gaps for ShaderWall 0.17.0. This page records what has been reported or exercised; it is not a certification.
+Supported platforms, inputs and known gaps. Records what has been reported or exercised; it is not a certification.
 
 ## Platform
 
 | Target | Status |
 |---|---|
-| Windows 11 x64, RTX 3090 Ti | Core rendering, dual-output HDR/SDR and the offscreen validators reported passing through 0.11. 0.17.0 is covered by the offscreen gate only. |
+| Windows 11 x64, RTX 3090 Ti | Core rendering, dual-output HDR/SDR and the offscreen validators reported passing through 0.11. Later releases are covered by the offscreen gate only. |
 | Windows 10 x64 | Build target. Desktop embedding and the shell-dependent paths have not been tested. |
 | AMD and Intel GPUs | Intended D3D11 compatibility; no hardware tests reported. |
 | WARP | Used by the validators for offscreen draw, readback and shader creation. |
@@ -18,7 +18,7 @@ Supported platforms, inputs and known gaps for ShaderWall 0.17.0. This page reco
 
 Desktop attachment uses the undocumented `Progman`/`WorkerW` shell behaviour. A Windows version number alone does not guarantee it works. When the host cannot be validated, ShaderWall fails the attachment instead of creating a foreground overlay. No minimum Windows build is asserted.
 
-Optional telemetry is limited to adapter memory and timing queries through Windows APIs. Missing readings are reported as unavailable, not as zero.
+Optional telemetry uses NVML and CUDA driver queries where available. Missing readings are reported as unavailable, not as zero.
 
 ## Shader formats
 

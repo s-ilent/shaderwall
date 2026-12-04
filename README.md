@@ -1,15 +1,15 @@
 # ShaderWall
 
-ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Each monitor has its own shader, frame rate, render scale and SDR or HDR output. The engine is native C++17 on D3D11 and DirectComposition; it needs no browser, service or runtime framework.
+ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Each monitor has its own shader, frame rate, render scale and SDR or HDR output. Native C++17 on D3D11 and DirectComposition. No browser, service or framework.
 
-Current source tree: 0.17.0 (`src/version.h`).
+Version: `src/version.h`.
 
 ## Status
 
-- Source release, version 0.17.0. There is no installer, updater, code signing or telemetry upload.
-- The automated gate builds the binaries and runs nine offscreen validators, the Python suites and the packaging checks (`verify.cmd --full`). It does not establish visual correctness.
-- Supervised desktop checks remain outstanding: tray interaction, sign-in launch, mixed HDR/SDR output, Explorer restart, sleep and lock. `docs/RELEASE-GATES.md` lists them.
-- No licence has been selected. Redistribution terms are undefined until the owner chooses one.
+- Source release. No installer, updater, code signing or telemetry.
+- `verify --full` builds the binaries, runs nine offscreen validators, the Python suites and the packaging checks. Offscreen only; it proves nothing visual.
+- Supervised checks outstanding: tray, sign-in launch, mixed HDR/SDR, Explorer restart, sleep, lock. See `docs/RELEASE-GATES.md`.
+- No licence selected. Redistribution undefined.
 
 ## Capabilities
 
@@ -24,13 +24,13 @@ Current source tree: 0.17.0 (`src/version.h`).
 | Screensaver | `ShaderWall.scr`, with independent settings and `/c`, `/p` and `/s` modes. |
 | Settings editor | `ShaderWallSettings.exe` with General, one tab per display and Library tabs; previews, diagnostics, appearance and live tuning. |
 | Library | Seeds eight bundled wallpapers when the library is empty, and imports local shaders with titles, SDR/HDR mode and optional thumbnails. |
-| Tray and sign-in | Tray pause, reload, retry, edit and exit. An optional HKCU Run entry starts `ShaderWall.exe` through `ShaderWallStartup.exe`. |
+| Tray and sign-in | Tray pause, reload, retry, edit and exit. An optional HKCU Run entry starts `ShaderWallStartup.exe`, which launches `ShaderWall.exe`. |
 
 ## Requirements
 
 | Component | Requirement |
 |---|---|
-| Runtime | 64-bit Windows 10 or later. Reported validation used Windows 11; Windows 10 remains a target rather than a tested platform. |
+| Runtime | 64-bit Windows 10 or later. Validated on Windows 11. Windows 10 untested. |
 | GPU | A Direct3D 11 adapter that supports shader model 5.0. |
 | Build | Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK. |
 | Tooling | Python 3 for the verification pipeline and compiler tools. Git to fetch the pinned Dear ImGui dependency for the settings editor. |
@@ -110,9 +110,9 @@ Every stage reports PASS, FAIL, SKIP or UNAVAILABLE, and a missing tool never co
 - Spanning one image across monitors is not implemented. Each output is independent.
 - Windows HDR mode is never changed. An HDR request on a monitor without HDR active is refused.
 - Outputs on one adapter share a device, immediate context and render thread. A slow shader, blocking Present or synchronous reload can delay another output.
-- An unavailable output stays in the controller for reconnection. Device loss affects between-output independence on that adapter, and an Explorer restart affects every host window.
-- Static scheduling, feedback and adaptive resolution are heuristics with the exclusions documented in the feature pages. They do not guarantee zero GPU work.
-- Imported library entries are immutable and are not watched for external edits. GLSL and JSON import needs the external compilers on `PATH`; the import-tools package ships scripts only.
+- An unavailable output stays in the controller for reconnection. Device loss affects every output on that adapter, and an Explorer restart affects every host window.
+- Static scheduling and adaptive resolution are heuristics with the exclusions documented in their pages. Feedback state resets when a graph is rebuilt or the shader changes.
+- Imported library entries are immutable and are not watched for external edits. GLSL and JSON import requires the external compilers on `PATH`; the import-tools package ships scripts only.
 
 ## Licence
 

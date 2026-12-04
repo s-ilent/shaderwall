@@ -49,7 +49,7 @@ Imported entries are immutable. Library IDs are unrelated to titles, so duplicat
 
 ## Applying an entry
 
-Select a card, choose the target display tab, then stage the entry and save the profile. Staging changes no files until **Save profile**. The output mode must match the entry; switching a profile between SDR and HDR remains a structural change. HDR DXBC has no mode tag, so the selected mode is an author declaration. An explicit **Thumbnail** action captures a completed preview frame.
+On a display tab, select a card to stage that entry for the display, then save the profile. The Library tab is standalone: it imports, filters and captures thumbnails but does not assign an entry. Staging changes no files until **Save profile**. The output mode must match the entry; switching a profile between SDR and HDR remains a structural change. HDR DXBC has no mode tag, so the selected mode is an author declaration. An explicit **Thumbnail** action captures a completed preview frame.
 
 ## Validation
 

@@ -1,6 +1,6 @@
 # Performance
 
-ShaderWall can suspend wallpaper rendering while other work uses the GPU, cap the GPU time a wallpaper consumes, and lower render scale when a budget is tight. All of these are optional and are reported honestly: a measured decision is a heuristic, not a hardware guarantee.
+ShaderWall can suspend wallpaper rendering while other work uses the GPU, cap the GPU time a wallpaper consumes, and lower render scale when a budget is tight. All of these are optional. Each decision is a heuristic derived from measured samples, not a hardware guarantee.
 
 ## Workload suspension
 

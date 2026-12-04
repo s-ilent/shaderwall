@@ -26,9 +26,9 @@ another new directory. No automatic approval of public release.
 Manual packaging from a successful x64 build:
 
 ```bat
-python tools\release_pack.py create --out ..\ShaderWall-0.6.1-rc1-win-x64.zip
-python tools\release_pack.py create --with-import-tools --out ..\ShaderWall-0.6.1-rc1-win-x64-import.zip
-python tools\release_pack.py verify ..\ShaderWall-0.6.1-rc1-win-x64.zip
+python tools\release_pack.py create --out ..\ShaderWall-<version>-win-x64.zip
+python tools\release_pack.py create --with-import-tools --out ..\ShaderWall-<version>-win-x64-import.zip
+python tools\release_pack.py verify ..\ShaderWall-<version>-win-x64.zip
 ```
 
 Packaging checks PE32+ x64 and console/GUI subsystem, normal import table and rejects obvious

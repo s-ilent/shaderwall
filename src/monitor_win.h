@@ -2,6 +2,9 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <exception>
+#include <stdexcept>
+#include <utility>
 #include "recovery_policy.h"
 struct Monitor {
     RECT area{}, work{};
@@ -22,17 +25,32 @@ static std::wstring monitor_id(const wchar_t* name) {
     }
     return id;
 }
-static BOOL CALLBACK monitorCb(HMONITOR h, HDC, LPRECT, LPARAM p) {
-    auto* out = reinterpret_cast<std::vector<Monitor>*>(p);
-    MONITORINFOEXW i{};
-    i.cbSize = sizeof i;
-    if (GetMonitorInfoW(h, reinterpret_cast<MONITORINFO*>(&i))) out->push_back({i.rcMonitor, i.rcWork, i.szDevice, monitor_id(i.szDevice), (i.dwFlags & MONITORINFOF_PRIMARY) != 0});
-    return TRUE;
+struct MonitorEnumerationError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+struct MonitorEnumeration {
+    std::vector<Monitor> displays;
+    std::exception_ptr failure;
+};
+static BOOL CALLBACK monitorCb(HMONITOR h, HDC, LPRECT, LPARAM p) noexcept {
+    auto& result = *reinterpret_cast<MonitorEnumeration*>(p);
+    try {
+        MONITORINFOEXW i{};
+        i.cbSize = sizeof i;
+        if (!GetMonitorInfoW(h, reinterpret_cast<MONITORINFO*>(&i))) throw MonitorEnumerationError("Cannot read monitor information");
+        result.displays.push_back({i.rcMonitor, i.rcWork, i.szDevice, monitor_id(i.szDevice), (i.dwFlags & MONITORINFOF_PRIMARY) != 0});
+        return TRUE;
+    } catch (...) {
+        result.failure = std::current_exception();
+        return FALSE;
+    }
 }
 static std::vector<Monitor> monitors() {
-    std::vector<Monitor> v;
-    EnumDisplayMonitors(nullptr, nullptr, monitorCb, reinterpret_cast<LPARAM>(&v));
-    return v;
+    MonitorEnumeration result;
+    const BOOL ok = EnumDisplayMonitors(nullptr, nullptr, monitorCb, reinterpret_cast<LPARAM>(&result));
+    if (result.failure) std::rethrow_exception(result.failure);
+    if (!ok) throw MonitorEnumerationError("Cannot enumerate displays");
+    return std::move(result.displays);
 }
 static int select_monitor(const std::vector<Monitor>& displays, const std::wstring& target) {
     return swrecovery::unique_index(displays, [&](const Monitor& m) { return target == L"primary" ? m.primary : (!target.empty() && !m.id.empty() && CompareStringOrdinal(m.id.c_str(), -1, target.c_str(), -1, TRUE) == CSTR_EQUAL); });

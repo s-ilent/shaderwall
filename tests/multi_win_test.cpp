@@ -20,6 +20,18 @@ int main() {
     auto a = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private A", WS_POPUP, 0, 0, 64, 32, nullptr, nullptr, instance, nullptr);
     auto b = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private B", WS_POPUP, 0, 0, 32, 16, nullptr, nullptr, instance, nullptr);
     assert(a && b && !IsWindowVisible(a) && !IsWindowVisible(b));
+    // An invalid monitor must fail the callback without allowing a C++
+    // exception to cross the Win32 enumeration boundary.
+    MonitorEnumeration failedInventory;
+    assert(!monitorCb(nullptr, nullptr, nullptr, reinterpret_cast<LPARAM>(&failedInventory)));
+    assert(failedInventory.displays.empty() && failedInventory.failure);
+    bool enumRejected = false;
+    try {
+        std::rethrow_exception(failedInventory.failure);
+    } catch (const MonitorEnumerationError&) {
+        enumRejected = true;
+    }
+    assert(enumRejected);
     auto ds = monitors();
     assert(!ds.empty());
     GpuPool pool;

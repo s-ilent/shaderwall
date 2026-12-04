@@ -85,9 +85,12 @@ struct ImportJob {
     ImportJob() : stop(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
         if (!stop.h) throw std::runtime_error("Cannot create import cancellation event");
     }
-    ~ImportJob() {
+    ~ImportJob() noexcept {
         SetEvent(stop.h);
-        if (future.valid()) future.wait();
+        try {
+            if (future.valid()) future.wait();
+        } catch (...) {
+        }
     }
     bool active() const { return future.valid(); }
     void cancel() { SetEvent(stop.h); }

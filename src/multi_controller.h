@@ -451,6 +451,7 @@ inline int run(swmulti::Config config, const Options& opts) {
     GpuPool pool;
     std::vector<std::unique_ptr<Output>> outputs;
     bool allPaused = false;
+    bool topologyError = false;
     auto started = Clock::now(), nextTopology = started, nextHost = started, nextTray = started, report = started, diagnosticAt = started, diagnosticLeasePoll = started;
     bool collect = false;
     unsigned totalPresents = 0;
@@ -668,8 +669,20 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (changed || now >= nextTopology) {
             changed = false;
             nextTopology = now + std::chrono::seconds(2);
-            reconcile(monitors(), now);
-            update_tray();
+            // A failed enumeration is not a disconnected desktop. Keep the
+            // last complete topology and retry on the next normal poll.
+            std::optional<std::vector<Monitor>> inventory;
+            try {
+                inventory = monitors();
+            } catch (const MonitorEnumerationError& e) {
+                if (!topologyError) std::cerr << e.what() << "; retaining previous display inventory\n";
+                topologyError = true;
+            }
+            if (inventory) {
+                topologyError = false;
+                reconcile(*inventory, now);
+                update_tray();
+            }
         }
         if (now >= nextTray) {
             nextTray = now + std::chrono::seconds(2);

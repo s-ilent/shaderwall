@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
         expect(lib::scan(root).empty());
         auto e = s.commit(u8"\u661f\u7a7a", false);
         expect(e.title == u8"\u661f\u7a7a");
+        reject([&] { s.commit("already published", false); });
         expect(e.payload == root / id / "wallpaper.hlsl");
         expect(lib::ordinary(e.payload));
         expect(!e.hdr);
@@ -113,5 +114,26 @@ int main(int argc, char** argv) {
     expect(lib::find_folder(entries, root / id) == 0);
     expect(lib::find_folder(entries, root / id2) == -1);
     expect(lib::find_folder(entries, {}) == -1);
+    // The last admissible import must remain visible, and the next one must
+    // fail before creating a staging directory that exceeds the scan bound.
+    const auto capacityRoot = root / "capacity";
+    lib::fs::create_directory(capacityRoot);
+    for (size_t i = 0; i < lib::maxEntries - 1; ++i) lib::fs::create_directory(capacityRoot / std::to_string(i));
+    {
+        lib::Stage s(capacityRoot, id);
+        lib::write(s.path / "wallpaper.hlsl", "source");
+        s.commit("Last entry", false);
+    }
+    expect(lib::scan(capacityRoot).size() == 1);
+    reject([&] { lib::Stage s(capacityRoot, id2); });
+    expect(!lib::fs::exists(capacityRoot / (".pending-" + id2)));
+    expect(lib::scan(capacityRoot).size() == 1);
+    lib::fs::remove(capacityRoot / "0");
+    {
+        lib::Stage s(capacityRoot, id2);
+        lib::write(s.path / "wallpaper.hlsl", "source");
+        s.commit("After freeing a slot", false);
+    }
+    expect(lib::scan(capacityRoot).size() == 2);
     std::cout << "PASS: " << checks << " library assertions\n";
 }

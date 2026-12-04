@@ -126,26 +126,38 @@ struct Stage {
         if (!valid_id(id)) throw std::runtime_error("Invalid library ID");
         fs::create_directories(root);
         if (!fs::is_directory(fs::symlink_status(root))) throw std::runtime_error("Invalid library root");
+        // scan() bounds the whole directory, including incomplete entries.
+        // Do not publish imports that would make the library unscannable.
+        size_t count = 0;
+        for (auto it = fs::directory_iterator(root); it != fs::directory_iterator(); ++it)
+            if (++count >= maxEntries) throw std::runtime_error("Wallpaper library directory limit reached");
         final = root / id;
         path = root / (".pending-" + id);
         if (fs::exists(final) || !fs::create_directory(path)) throw std::runtime_error("Library entry already exists");
     }
     Stage(const Stage&) = delete;
     Stage& operator=(const Stage&) = delete;
-    ~Stage() {
+    ~Stage() noexcept {
         std::error_code ec;
-        if (!path.empty()) fs::remove_all(path, ec);
+        if (path.empty()) return;
+        // Destructors must not propagate; this also runs during unwinding.
+        try {
+            fs::remove_all(path, ec);
+        } catch (...) {
+        }
     }
     Entry commit(const std::string& title, bool hdr) {
+        if (path.empty()) throw std::runtime_error("Library entry already committed");
         validate_title(title);
         write(path / "title.txt", title);
         write(path / "mode.txt", hdr ? "hdr" : "sdr");
         auto e = entry(path);
         validate_payload(e.payload, hdr);
         if (fs::exists(final)) throw std::runtime_error("Library entry already exists");
+        Entry result{final, final / e.payload.filename(), title, hdr};
         fs::rename(path, final);
         path.clear();
-        return {final, final / e.payload.filename(), title, hdr};
+        return result;
     }
 };
 }

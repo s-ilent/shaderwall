@@ -222,7 +222,6 @@ struct Editor {
     swdiag::History diagnosticHistory;
     unsigned diagnosticSlot = 0;
     bool diagnosticCollect = true, diagnosticLeaseActive = false;
-    bool closeRequested = false;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
     ID3D11ShaderResourceView* headerMark = nullptr;
@@ -312,8 +311,8 @@ struct Editor {
         return {};
     }
 
-    void refresh() {
-        action([&] {
+    bool refresh() {
+        return action([&] {
             auto next = monitors();
             std::vector<std::string> labels;
             std::vector<int> modes;
@@ -788,11 +787,12 @@ struct Editor {
         if (refreshRequested) {
             refreshRequested = false;
             auto old = activeDisplay;
-            refresh();
-            section = 0;
-            for (size_t i = 0; i < displays.size(); ++i)
-                if (utf8(displays[i].id.empty() ? displays[i].name : displays[i].id) == old) section = static_cast<int>(i + 1);
-            lastTab = -1;
+            if (refresh()) {
+                section = old == "library" ? static_cast<int>(displays.size()) + 1 : 0;
+                for (size_t i = 0; i < displays.size(); ++i)
+                    if (utf8(displays[i].id.empty() ? displays[i].name : displays[i].id) == old) section = static_cast<int>(i + 1);
+                lastTab = -1;
+            }
         }
         if (refreshLibraryPending) {
             refreshLibraryPending = false;
@@ -858,9 +858,12 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     if (!fs::create_directory(root)) throw std::runtime_error("Cannot create private library test directory");
     struct Clean {
         fs::path p;
-        ~Clean() {
+        ~Clean() noexcept {
             std::error_code ec;
-            fs::remove_all(p, ec);
+            try {
+                fs::remove_all(p, ec);
+            } catch (...) {
+            }
         }
     } clean{root};
     auto source = root / L"source.hlsl";
@@ -962,10 +965,22 @@ struct Gui {
     ComPtr<ID3D11RenderTargetView> rt;
     bool imgui = false, win = false, dx = false, testing = false;
     UINT resizeW = 0, resizeH = 0;
-    bool close = false;
+    bool close = false, closeRequested = false;
     swgallery::ThumbnailCache fixtureGallery;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mark;
     Editor* editor = nullptr;
+    void process_close() {
+        if (!std::exchange(closeRequested, false)) return;
+        if (editor && editor->dirty()) {
+            const int answer = MessageBoxW(hwnd, L"Save changes before closing?", L"ShaderWall", MB_YESNOCANCEL | MB_ICONQUESTION);
+            if (answer != IDYES && answer != IDNO) return;
+            if (answer == IDYES && !editor->save()) {
+                MessageBoxW(hwnd, L"Could not save the profile. The window stays open. See Details for the error.", L"ShaderWall", MB_OK | MB_ICONERROR);
+                return;
+            }
+        }
+        close = true;
+    }
     void target() {
         ComPtr<ID3D11Texture2D> back;
         require(swap->GetBuffer(0, IID_PPV_ARGS(&back)), "GUI backbuffer");
@@ -1127,7 +1142,8 @@ LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
         if (gui && a != SIZE_MINIMIZED) {
             gui->resizeW = LOWORD(b);
             gui->resizeH = HIWORD(b);
-            if (gui->imgui && gui->swap && !gui->testing) gui->frame(false);
+            // Modal dialogs can dispatch WM_SIZE inside an active ImGui frame.
+            // Only the outer message loop may render or resize GPU resources.
         }
         return 0;
     case WM_GETMINMAXINFO: {
@@ -1141,19 +1157,10 @@ LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
         return 0;
     }
     case WM_CLOSE:
-        if (gui) {
-            if (gui->editor && gui->editor->dirty()) {
-                const int answer = MessageBoxW(w, L"Save changes before closing?", L"ShaderWall", MB_YESNOCANCEL | MB_ICONQUESTION);
-                if (answer == IDCANCEL) return 0;
-                if (answer == IDYES) {
-                    if (!gui->editor->save()) {
-                        MessageBoxW(w, L"Could not save the profile. The window stays open. See Details for the error.", L"ShaderWall", MB_OK | MB_ICONERROR);
-                        return 0;
-                    }
-                }
-            }
-            gui->close = true;
-        }
+        if (gui) gui->closeRequested = true;
+        return 0;
+    case WM_DISPLAYCHANGE:
+        if (gui && gui->editor && !gui->testing) gui->editor->refreshRequested = true;
         return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
@@ -1307,6 +1314,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     if (fixture.dirty()) throw std::runtime_error("Restored profile remained dirty");
                     fixture.reload();
                 }
+                // The window procedure queues state changes only. It must
+                // not run a frame or show a save dialog from a nested message.
+                const auto frameBefore = ImGui::GetFrameCount();
+                const auto savedW = state.resizeW, savedH = state.resizeH;
+                SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(640, 500));
+                if (state.resizeW != 640 || state.resizeH != 500 || ImGui::GetFrameCount() != frameBefore) throw std::runtime_error("Resize message was not deferred");
+                state.resizeW = savedW;
+                state.resizeH = savedH;
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
+                if (!state.closeRequested || state.close) throw std::runtime_error("Close message was not deferred");
+                state.closeRequested = false;
                 fixture.displays = {{{0, 0, 3840, 2160}, {0, 0, 3840, 2120}, L"Fixture display", L"\\\\?\\DISPLAY#FixtureA", true}, {{3840, 0, 7680, 2160}, {3840, 0, 7680, 2120}, L"Fixture secondary", L"\\\\?\\DISPLAY#FixtureB", false}};
                 fixture.descriptions = {"Fixture display", "Fixture secondary"};
                 fixture.hdrStates = {1, 0};
@@ -1425,6 +1443,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                if (!state.close) state.process_close();
                 if (state.close) break;
                 if (!IsIconic(hwnd))
                     state.frame(false);

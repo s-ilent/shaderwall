@@ -1,6 +1,8 @@
-# ShaderWall 0.10.0 RC4 — Typed Steam recognition and multi-window occlusion
+# ShaderWall 0.11.0 RC1 — Live switching, embedded previews and diagnostics
 
-**RC4:** Automatic read-only Steam game/demo recognition using local appinfo type metadata (v39–42); unknown and non-game types fall back to GPU workload monitoring. Retains RC3 and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
+**0.11 RC1:** Live shader path changes in eligible multi-output sessions, embedded renderer-backed SDR/HDR previews, and profile-scoped diagnostics. See [Settings editor](docs/SETTINGS-EDITOR.md). Windows execution pending.
+
+**Inherited RC4:** Automatic read-only Steam game/demo recognition using local appinfo type metadata (v39–42); unknown and non-game types fall back to GPU workload monitoring. Retains RC3 and cached union-of-windows occlusion. See [Visibility and recognition](docs/VISIBILITY-RECOGNITION.md). Windows validation pending.
 
 **RC2:** Fullscreen ShaderWall screensaver coordination, opt-in per-adapter GPU budget and ordinary waits for non-frame multi-output housekeeping. See [Performance refinement](docs/PERFORMANCE-REFINEMENT.md). Based on the corrected 0.10 RC1 source; Codex reported the RC2 34-step Windows gate and runtime saver-mutex suspension/resume passed without edits.
 
@@ -52,7 +54,7 @@ scale=0.25
 
 `mode=all` uses defaults for newly detected displays without explicit overrides; `mode=independent` only manages named sections. Duplicate mode is simply the same shader assigned to each selected output (separate simulation state). Span is not implemented. Up to 16 retained profiles, including disconnected displays. Ambiguous identities are refused. The monitor identity can change after port/driver changes. A new device with a different identity is a new output in all mode. Defaults are SDR and do not automatically change Windows HDR settings. Section overrides inherit defaults when reading; the serializer writes effective values for each section. Changing defaults in an already-expanded saved file therefore does not replace explicit per-monitor values.
 
-`--multi` imports existing settings.ini (v1) in memory when no multi.ini exists, preserving its single-monitor selection. Save explicitly with `--multi --save-settings` to write v2 without altering v1. `--all --save-settings` explicitly selects all mode; if no v2 profile exists it starts from defaults instead of importing the old pinned selection. For migration plus all mode, save migrated v2 first and then run `--all --save-settings` (a primary alias is dropped in all mode). A supplied `--multi --config FILE` can also read v1, with relative paths interpreted against that file. `--no-config` is for ephemeral runs. `--monitor N` in multi mode restricts to one uniquely identified output. CLI setting overrides apply to all selected sections for that invocation; save only when requested. Profile edits require restarting ShaderWall; the tray reload command reloads shader content, not settings.
+`--multi` imports existing settings.ini (v1) in memory when no multi.ini exists, preserving its single-monitor selection. Save explicitly with `--multi --save-settings` to write v2 without altering v1. `--all --save-settings` explicitly selects all mode; if no v2 profile exists it starts from defaults instead of importing the old pinned selection. For migration plus all mode, save migrated v2 first and then run `--all --save-settings` (a primary alias is dropped in all mode). A supplied `--multi --config FILE` can also read v1, with relative paths interpreted against that file. `--no-config` is for ephemeral runs. `--monitor N` in multi mode restricts to one uniquely identified output. CLI setting overrides apply to all selected sections for that invocation; save only when requested. Compatible editor saves can apply live; structural changes require restart. The tray reload command reloads shader content, not settings.
 
 ## Tray
 
@@ -92,12 +94,12 @@ Windows handoff, in an isolated build directory:
 
 Earlier version documentation, including the per-version READMEs, is in `docs/`.
 
-## Native settings editor (0.10 RC1)
+## Native settings editor
 
 `ShaderWallSettings.exe` is a separate Dear ImGui settings application. Fetch the
 pinned build-only dependency explicitly with `python tools\imgui_dependency.py fetch`,
 then `build.cmd`. Open the editor directly or via the multi-monitor tray's
 **Settings...** item. See [Settings editor](docs/SETTINGS-EDITOR.md) for build,
-profile, preview, live tuning and validation details. Shader/scale/HDR/topology
-changes require a normal restart; FPS and compatible performance tuning can
+profile, preview, live tuning and validation details. Scale/HDR/topology
+changes require a normal restart; shader paths, FPS and compatible performance tuning can
 apply live in an eligible multi-output process. Nothing is written on opening.

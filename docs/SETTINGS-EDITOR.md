@@ -1,4 +1,4 @@
-# Settings editor (0.10.0 RC1)
+# Settings editor (0.11.0 RC1)
 
 ShaderWallSettings.exe is a separate native Win32/D3D11 Dear ImGui process.
 The wallpaper engine, screensaver and startup launcher do not link ImGui.
@@ -35,11 +35,17 @@ primary-only profile can be pinned to the current physical primary before
 switching to all mode. Monitor IDs are never guessed from index alone.
 
 Browse local HLSL, GLSL, single-pass JSON, DXBC or SWP. Multipass JSON requires
-prior packing using the existing tools. Preview is an explicit bounded 15-second
-request using the existing standalone preview process (10 FPS, 0.5 scale,
-selected monitor). No capture; GLSL preparation can take longer than the preview
-runtime. No thumbnails or online catalogue in this candidate. The UI does not
-compile/execute arbitrary shaders just by selecting them. Unicode paths are
+prior packing using the existing tools. Preview is an explicit in-editor, 320 x 180 application-owned render target using
+ShaderWall's renderer and graph implementation. It submits at most five frames
+per second, retains static output after one draw, and stops after 15 seconds
+of elapsed time. Animated previews retain their final image; switching tabs,
+minimizing or closing the preview releases it. HDR previews render to FP16 and
+use an SDR Reinhard mapping followed by sRGB encoding (negative RGB clipped
+for display only). This is not a physical HDR or wide-gamut preview. GLSL
+compilation is synchronous on explicit preview request and can take time;
+no shader executes just by selecting it. Very expensive shaders can still
+stall the GPU, and package assets retain normal graph memory limits. No
+thumbnail library or online catalogue in this candidate. Unicode paths are
 preserved; the bundled default ImGui font may not display all glyphs.
 
 Save validates profile structure and file existence, checks for an external
@@ -56,20 +62,52 @@ The eligible multi-output engine (no CLI profile overrides, --all, monitor
 selection, bounded run or --no-config) independently reads the profile and checks
 compatibility. FPS, existing positive GPU budget value, coverage pause and
 recovery flags can change without recreating renderers, losing simulation state
-or rearming static shaders. A budget enable/disable, global workload policy,
-resolution, HDR, shader path, monitor section or mode change requires exiting the
-engine normally and relaunching. No forced restart. The UI reports a request,
-not success; check the session log for acknowledgement. If a structural save
-has not been applied, later tuning requests remain rejected by the running engine.
+or rearming static shaders when only those tuning settings change. Shader path
+changes are queued per output and loaded transactionally into the existing
+renderer. A successful shader switch starts a new animation and feedback
+simulation, and rearms static presentation. An invalid replacement keeps the
+old shader, animation, feedback and recovery source. The saved profile still
+contains the requested path; fix or revert it before restarting, or retry
+using the Diagnostics tab. Separate outputs can independently succeed or fail;
+this is not an all-monitor atomic commit. Disconnected outputs apply queued
+changes after reattachment; an output with no prior valid shader can retry
+attachment using the new path. Loading is deferred during global pause,
+manual pause, lock or display-off. Shader compilation remains synchronous on
+the renderer thread (as with hot reload); expensive imports can delay other
+outputs. HDR mode, resolution, budget enable/disable, global workload policy,
+adapter budget, monitor sections and topology remain restart-required.
+No forced restart. If a structural save has not been applied, subsequent
+requests with that structural change remain rejected by the running engine.
 Single-output CLI mode is not a live editor target. Existing benchmarks are
 unchanged. Engine validates its own saved profile; notifications contain no
 executable commands or profile payload. Only the local session is addressed.
+
+## Live diagnostics
+
+The Diagnostics tab reads a local profile-scoped shared-memory snapshot once
+per second. The engine publishes once per second and never waits for a reader.
+Snapshots expire after five seconds; a missing/stale snapshot does not mean
+an engine is necessarily stopped. Only eligible multi-output sessions publish.
+The transport uses a named mutex with zero-timeout acquisition, a versioned
+bounded mapping, and the existing profile name hash. No profile data is written
+to disk by diagnostics, no new worker thread, no additional GPU timestamp
+queries. Existing adaptive samples provide a smoothed execution estimate; when
+adaptive timing is disabled or unsampled, GPU timing is explicitly unavailable.
+Presents/s is the number of Present calls that returned without error in the
+last interval, not display refresh rate. State, pause reasons, configured and
+effective FPS, active path, render resolution, mode and switch acknowledgement
+are shown. There is no board power or GPU utilization percentage here. Global
+state is sampled during each scheduler iteration. Save acknowledgement is
+reported by the running engine, not inferred from a successful file save.
 
 ## Validation
 
 `validate_editor.cmd` builds the portable model tests and runs a private hidden
 WARP window with the actual ImGui Win32 and DX11 backends. It checks draw vertices
-and reads back its own render target, not the desktop. No user profile or registry
+and reads back its own render target, not the desktop. The hidden test also
+checks SDR and tone-mapped HDR preview pixels, valid/invalid shader replacement,
+and the bounded diagnostics mapping lifecycle. The multi-output hidden test
+checks output path and last-good source commits and feedback-clock reset policy. No user profile or registry
 changes. Full `validate_release.cmd NEW_DIR` includes this test and checks the
 extracted editor executable again. Actual GUI interactions, real HDR previews,
 DPI and resize across monitors, runtime live profile acknowledgement and startup

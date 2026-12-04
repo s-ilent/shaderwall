@@ -34,6 +34,8 @@
 #include "recovery_policy.h"
 #include "multi_settings.h"
 #include "editor_win.h"
+#include "diagnostics_win.h"
+#include <iomanip>
 #include "tray.h"
 #include <map>
 #include <utility>

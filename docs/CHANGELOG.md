@@ -1,3 +1,11 @@
+# 0.11.0 RC1 (candidate)
+
+- Live shader path changes per output, preserving the previous shader on failure.
+- Explicit in-editor SDR/HDR previews using the shared renderer, bounded cadence and duration.
+- Live profile-scoped diagnostics and retry action.
+- Reconstructed Codex RC4 warning fixes and explicit package test cast.
+- Windows build and runtime tests pending.
+
 # 0.10.0 RC4 (candidate)
 
 - Correct RC3 false positives: require local Steam appinfo Game/Demo classification before matching installed paths. Missing, malformed, conflicting and non-game records fall back to WDDM.

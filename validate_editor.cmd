@@ -9,5 +9,5 @@ if not exist ShaderWallSettings.exe (
  exit /b 1
 )
 start "" /wait ShaderWallSettings.exe --self-test || exit /b 1
-echo PASS: hidden ImGui WARP draw and readback. No desktop capture or settings changes.
+echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement and diagnostics mapping. No desktop capture or settings changes.
 exit /b 0

@@ -15,6 +15,7 @@ inline bool equal(std::wstring_view a,std::wstring_view b){return a.size()==b.si
 inline fs::path normal(fs::path p){p=p.lexically_normal();p.make_preferred();if(p.has_relative_path()&&p.filename().empty())p=p.parent_path();return p;}
 inline bool local(const fs::path& p){auto root=p.root_path().wstring();return p.is_absolute()&&root.size()==3&&root[1]==L':'&&root[2]==L'\\'&&GetDriveTypeW(root.c_str())==DRIVE_FIXED;}
 inline std::optional<fs::path> registry_path(HKEY hive,const wchar_t* key,const wchar_t* value,DWORD view=0){wchar_t buf[32768]{};DWORD bytes=sizeof buf;LSTATUS rc=RegGetValueW(hive,key,value,RRF_RT_REG_SZ|view,nullptr,buf,&bytes);if(rc!=ERROR_SUCCESS||bytes<sizeof(wchar_t)||bytes>sizeof buf)return {};auto p=normal(fs::path(buf));if(!local(p))return {};return p;}
+inline std::string narrow(const std::wstring& digits){std::string out;out.reserve(digits.size());for(wchar_t c:digits)out.push_back(static_cast<char>(c));return out;}
 inline std::string read(const fs::path& p,size_t limit){std::error_code ec;if(!fs::is_regular_file(p,ec))return {};std::ifstream f(p,std::ios::binary);if(!f)return {};std::string s(limit+1,'\0');f.read(s.data(),static_cast<std::streamsize>(s.size()));auto n=f.gcount();if(f.bad()||n<0||static_cast<size_t>(n)>limit)return {};s.resize(static_cast<size_t>(n));return s;}
 inline void add_unique(std::vector<fs::path>& v,fs::path p){p=normal(std::move(p));if(local(p)&&std::none_of(v.begin(),v.end(),[&](const auto& x){return equal(x.native(),p.native());}))v.push_back(std::move(p));}
 // Classification is mandatory. Missing or unsupported appinfo never grants a pause.
@@ -30,8 +31,6 @@ inline Types classify(const std::vector<fs::path>& steamRoots,const std::set<uin
     }return types;
 }
 // Read-only, local fixed drives, bounded inventory. No recursive game-directory scan.
-// App ids are validated ASCII digits; narrow explicitly so /W4 stays clean.
-inline std::string narrow(const std::wstring& s){std::string r;r.reserve(s.size());for(wchar_t c:s)r.push_back(static_cast<char>(c));return r;}
 inline std::vector<fs::path> inventory(const std::vector<fs::path>& steamRoots,const std::atomic<bool>* stop=nullptr){
     std::vector<fs::path> libraries,roots;std::vector<std::pair<uint32_t,fs::path>> installed;
     for(const auto& steam:steamRoots){if(stop&&stop->load(std::memory_order_relaxed))return roots;add_unique(libraries,steam);for(const auto& f:{steam/L"steamapps"/L"libraryfolders.vdf",steam/L"config"/L"libraryfolders.vdf"}){try{auto text=read(f,4u*1024*1024);if(!text.empty())for(const auto& p:library_paths(text)){if(libraries.size()>=128)break;try{add_unique(libraries,fs::u8path(p));}catch(const std::exception&){}}}catch(const std::exception&){}}}

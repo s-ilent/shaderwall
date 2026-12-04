@@ -39,6 +39,13 @@ struct Renderer {
         if(instrument||adaptive){timing=std::make_unique<GpuTiming>(dev.Get());if(!timing->valid)std::cerr<<"GPU timestamp queries unavailable\n";}
         ready=s2->GetFrameLatencyWaitableObject();if(!ready)throw std::runtime_error("No DXGI frame latency handle");
     }
+    // Application-owned off-screen target, no swapchain or desktop attachment.
+    Renderer(ID3D11Device* device,ID3D11DeviceContext* context,UINT width,UINT height,bool hdrMode):w(width),h(height),hdr(hdrMode){
+        dev=device;ctx=context;auto code=compile(swnative::vertexSource,"vs_5_0");check(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&vs),"preview vertex shader");
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Constants);bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;check(dev->CreateBuffer(&bd,nullptr,&cb),"preview constants");
+        D3D11_TEXTURE2D_DESC td{};td.Width=w;td.Height=h;td.MipLevels=1;td.ArraySize=1;td.Format=hdr?swhdr::format:DXGI_FORMAT_R8G8B8A8_UNORM;td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_DEFAULT;td.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        ComPtr<ID3D11Texture2D> texture;check(dev->CreateTexture2D(&td,nullptr,&texture),"preview texture");check(dev->CreateRenderTargetView(texture.Get(),nullptr,&rt),"preview target");
+    }
     ~Renderer(){if(ctx){ctx->ClearState();ctx->Flush();}if(target){target->SetRoot(nullptr);comp->Commit();}if(ready)CloseHandle(ready);}
     void load_text(const std::string& source){auto code=compile(swnative::wrap(source,hdr),"ps_5_0");ComPtr<ID3D11PixelShader> candidate;check(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&candidate),"pixel shader");if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer.Reset();classify(swstatic::is_static(code->GetBufferPointer(),code->GetBufferSize()));}
     void load_prepared(const shader_source::Loaded& shader){
@@ -55,8 +62,7 @@ struct Renderer {
         if((graph&&instrumented)||(adaptive&&!instrumented))timing=std::make_unique<GpuTiming>(dev.Get());graph.reset();ps=candidate;dateBuffer=extra;classify(swstatic::is_static(shader.bytecode.data(),shader.bytecode.size()));
     }
     void load(const fs::path& path){load_prepared(shader_source::prepare(path,stopEvent,hdr));}
-    void draw(const Constants& data,int phase=-1,double* submit=nullptr,double* present=nullptr){
-        auto start=submit?Clock::now():Clock::time_point{};
+    void render(const Constants& data,int phase=-1){
         if(graph){auto* slot=timing&&phase>=0?timing->start(ctx.Get(),data.frame,phase):nullptr;
             swgraph::Frame frameData{data.w,data.h,data.z,data.t,data.dt,data.frame,{0,0}};graph->draw(frameData,vs.Get(),rt.Get(),timing.get(),slot);if(slot)timing->end(ctx.Get(),slot);
         }else{
@@ -66,6 +72,9 @@ struct Renderer {
         D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);ID3D11RenderTargetView* view=rt.Get();ctx->OMSetRenderTargets(1,&view,nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto* slot=timing&&phase>=0?timing->start(ctx.Get(),data.frame,phase):nullptr;ctx->Draw(3,0);if(slot)timing->end(ctx.Get(),slot);
         }
+    }
+    void draw(const Constants& data,int phase=-1,double* submit=nullptr,double* present=nullptr){
+        auto start=submit?Clock::now():Clock::time_point{};render(data,phase);
         auto before=submit?Clock::now():Clock::time_point{};
         auto presented=swap->Present(1,0);check(presented,"Present");if(presented==S_OK)cadence.presented_ok();
         if(submit)*submit=std::chrono::duration<double,std::milli>(before-start).count();if(present)*present=std::chrono::duration<double,std::milli>(Clock::now()-before).count();

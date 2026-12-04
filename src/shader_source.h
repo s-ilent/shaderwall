@@ -37,7 +37,7 @@ struct TempFile {
     TempFile(){wchar_t dir[MAX_PATH+1]{},name[MAX_PATH+1]{};DWORD n=GetTempPathW(MAX_PATH,dir);if(!n||n>=MAX_PATH||!GetTempFileNameW(dir,L"swa",0,name))throw std::runtime_error("Cannot create shader compiler temporary file");path=name;}
     ~TempFile(){std::error_code ec;std::filesystem::remove(path,ec);}
 };
-inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool hdr=false){
+inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool hdr=false,bool quiet=false){
     if(k!=Kind::Glsl&&k!=Kind::Json)throw std::runtime_error("Not a GLSL input");
     auto python=python_exe();auto script=executable_dir()/L"tools"/L"compile_shader.py";
     if(!std::filesystem::is_regular_file(script))throw std::runtime_error("Missing tools/compile_shader.py next to ShaderWall.exe");
@@ -48,7 +48,7 @@ inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool h
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if(!SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&lim,sizeof lim))throw std::runtime_error("Cannot configure compiler job");
     STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
-    if(!CreateProcessW(python.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))throw std::runtime_error("Cannot launch shader compiler Python; check SHADERWALL_PYTHON");
+    if(!CreateProcessW(python.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED|(quiet?CREATE_NO_WINDOW:0),nullptr,nullptr,&si,&pi))throw std::runtime_error("Cannot launch shader compiler Python; check SHADERWALL_PYTHON");
     Handle process(pi.hProcess),thread(pi.hThread);
     if(!AssignProcessToJobObject(job.h,process.h)||ResumeThread(thread.h)==DWORD(-1)){TerminateProcess(process.h,1);throw std::runtime_error("Cannot start compiler within its cancellation job");}
     HANDLE waits[]{stop,process.h};DWORD wait=WaitForMultipleObjects(2,waits,FALSE,180000);
@@ -57,7 +57,7 @@ inline std::string translate(const std::string& source,Kind k,HANDLE stop,bool h
     auto bytes=read(output.path);if(bytes.size()<32||bytes.compare(0,4,"DXBC")!=0)throw std::runtime_error("Compiler did not return DXBC");return bytes;
 }
 struct Loaded {Kind type;std::string source,bytecode;};
-inline Loaded prepare(const Path& path,HANDLE stop,bool hdr=false){auto k=kind(path);if(k==Kind::Package){std::error_code ec;auto size=std::filesystem::file_size(path,ec);if(!ec&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");}Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop,hdr);return s;}
+inline Loaded prepare(const Path& path,HANDLE stop,bool hdr=false,bool quiet=false){auto k=kind(path);if(k==Kind::Package){std::error_code ec;auto size=std::filesystem::file_size(path,ec);if(!ec&&size>256ull*1024*1024)throw std::runtime_error("SWP package exceeds 256 MiB");}Loaded s{k,read(path),{}};if(k==Kind::Dxbc)s.bytecode=s.source;else if(k!=Kind::Hlsl&&k!=Kind::Package)s.bytecode=translate(s.source,k,stop,hdr,quiet);return s;}
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 inline bool uses_date(const std::string& bytes){

@@ -30,7 +30,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     float white=swLutWhite(), peak=swLutPeak();
     float3 q=float3(id)/(SW_LUT_SIZE-1);
     float3 c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
-    swLutOut[id]=float4(swGT7PreMap(c,white,peak)/peak,1.0);
+    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._pad0 != 0u)/peak,1.0);
 }
 )";
         Blob code, errors;
@@ -65,15 +65,17 @@ void main(uint3 id : SV_DispatchThreadID) {
     unsigned bake_count() const { return bakes; }
     void reset() { *this = DisplayLut{}; }
     static void unbind(ID3D11DeviceContext* ctx) {
-        ID3D11ShaderResourceView* v = nullptr;
-        ID3D11SamplerState* s = nullptr;
-        ctx->PSSetShaderResources(8, 1, &v);
-        ctx->PSSetSamplers(8, 1, &s);
+        ID3D11ShaderResourceView* v[2]{};
+        ID3D11SamplerState* s[2]{};
+        ctx->PSSetShaderResources(8, 2, v);
+        ctx->PSSetSamplers(8, 2, s);
     }
-    void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display) {
+    void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display, unsigned slot = 8) {
         if (!sampler) initialize(dev);
-        const auto key = lut_target(display);
-        if (!valid || !same_lut_target(last, key)) {
+        if (slot != 8 && slot != 9) throw std::runtime_error("Invalid colour LUT slot");
+        auto key = lut_target(display);
+        key.padding[0] = slot == 9 ? 1u : 0u; // private compute-baker flag
+        if (!valid || !same_lut_target(last, key) || last.padding[0] != key.padding[0]) {
             unbind(ctx);
             ctx->UpdateSubresource(constants.Get(), 0, nullptr, &key, 0, 0);
             auto* cb = constants.Get();
@@ -94,8 +96,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         auto* v = srv.Get();
         auto* s = sampler.Get();
-        ctx->PSSetShaderResources(8, 1, &v);
-        ctx->PSSetSamplers(8, 1, &s);
+        ctx->PSSetShaderResources(slot, 1, &v);
+        ctx->PSSetSamplers(slot, 1, &s);
     }
 };
 }

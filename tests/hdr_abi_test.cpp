@@ -123,6 +123,18 @@ int wmain(int argc, wchar_t** argv) {
         auto translated = shader_source::read(argv[2]);
         draw(translated.data(), translated.size(), 1);
         if (lut.bake_count() != 1) throw std::runtime_error("Unchanged display rebaked LUT");
+        auto wide = compile(swnative::wrap("// @shaderwall hdr\n// @shaderwall gamut rec2020\nvoid mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}"), "ps_5_0");
+        auto wideBindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(wide->GetBufferPointer()), wide->GetBufferSize()));
+        if (!wideBindings.lut || wideBindings.lutSlot != 9) throw std::runtime_error("Rec.2020 LUT binding missing");
+        lut.bind(dev.Get(), ctx.Get(), display, wideBindings.lutSlot);
+        swcolor::DisplayLut::unbind(ctx.Get());
+        if (lut.bake_count() != 2) throw std::runtime_error("Changed gamut must rebake LUT");
+        lut.bind(dev.Get(), ctx.Get(), display, wideBindings.lutSlot);
+        swcolor::DisplayLut::unbind(ctx.Get());
+        if (lut.bake_count() != 2) throw std::runtime_error("Unchanged gamut rebaked LUT");
+        lut.bind(dev.Get(), ctx.Get(), display, 8);
+        swcolor::DisplayLut::unbind(ctx.Get());
+        if (lut.bake_count() != 3) throw std::runtime_error("Rec.709 LUT not restored");
         auto package = swp::parse(shader_source::read(argv[3]));
         swp::require_authored_mode(package, true);
         swgraph::Graph graph(dev.Get(), ctx.Get(), W, H, package);

@@ -68,22 +68,26 @@ def lut_size():
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
     return int(re.search(r'lutSize = (\d+);', source)[1])
 
-def lut_library():
+def lut_library(gamut="rec709"):
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
     common = source.split('R"SWCOMMON(', 1)[1].split(')SWCOMMON"', 1)[0]
     size = lut_size()
-    return '\n#define SW_LUT_SIZE ' + str(size) + '\n#define float3 vec3\n' + common + '\n#undef float3\n' + r'''
-layout(set=0, binding=8) uniform sampler3D swColorLut;
+    slot = 8 if gamut == 'rec709' else 9
+    convert = 'swP3LutInput(c,10000.0/w)' if gamut == 'display-p3' else 'c'
+    return '\n#define SW_LUT_SIZE ' + str(size) + '\n#define float3 vec3\n' + common + '\n#undef float3\n' + f'\n#define SW_LUT_INPUT(c,w) {convert}\nlayout(set=0, binding={slot}) uniform sampler3D swColorLut;\n' + r'''
 vec3 swPresentHDR(vec3 c) {
     float white=swLutWhite(), peak=swLutPeak();
+    c=SW_LUT_INPUT(c,white);
     vec3 q=vec3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
     q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
     return swGT7Encode(swGT7Finish(textureLod(swColorLut,q,0.0).rgb*peak,white,peak));
 }
+#undef SW_LUT_INPUT
 '''
 
 SDR_OUTPUT = 'iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : clamp(c.rgb, 0.0, 1.0)'
 HDR_OUTPUT = 'swPresentHDR(c.rgb)'
+LINEAR_SDR_OUTPUT = 'iDisplay.hdr != 0u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0))'
 FOOTER = '''
 void main() {
     vec4 c = vec4(0,0,0,1);
@@ -203,21 +207,40 @@ def channel_expectations(declarations):
     return result
 
 
-def image_hdr(source, *, allow_channels=False):
+def image_description(source, *, allow_channels=False):
     declarations = source_declarations(source)
-    allowed = {'hdr'} | (CHANNEL_KEYS if allow_channels else set())
+    allowed = {'hdr', 'gamut', 'encoding'} | (CHANNEL_KEYS if allow_channels else set())
     if set(declarations) - allowed or declarations.get('hdr', []):
-        raise ValueError('Invalid Image declaration (hdr and bound channel expectations only)')
+        raise ValueError('Invalid Image declaration (hdr, gamut, encoding or bound channel expectations)')
     if allow_channels:
         channel_expectations(declarations)
-    return 'hdr' in declarations
+    gamut = declarations.get('gamut', ['rec709'])
+    encoding = declarations.get('encoding', ['linear'] if 'hdr' in declarations else ['srgb'])
+    if len(gamut) != 1 or gamut[0] not in ('rec709', 'rec2020', 'display-p3'):
+        raise ValueError('Expected @shaderwall gamut rec709|rec2020|display-p3')
+    if 'encoding' in declarations and encoding != ['linear']:
+        raise ValueError('Expected @shaderwall encoding linear')
+    if gamut != ['rec709'] and 'hdr' not in declarations:
+        raise ValueError('Wide gamut currently requires HDR output')
+    return 'hdr' in declarations, gamut[0], encoding[0]
+
+
+def image_hdr(source, *, allow_channels=False):
+    return image_description(source, allow_channels=allow_channels)[0]
+
+
+def image_output(source, hdr=False, *, allow_channels=False):
+    authored_hdr, gamut, encoding = image_description(source, allow_channels=allow_channels)
+    if authored_hdr or hdr:
+        return HDR_OUTPUT, lut_library(gamut)
+    return (LINEAR_SDR_OUTPUT if encoding == 'linear' else SDR_OUTPUT), ''
 
 
 def wrap(text, kind, hdr=False):
     common, image = source_parts(text, kind)
     if source_declarations(common):
         raise ValueError('ShaderWall declarations belong on individual passes, not Common')
-    authored_hdr = image_hdr(image) or hdr
+    output, library = image_output(image, hdr)
     # Strip comments for policy checks, including multiline preprocessor spelling.
     for part in (common, image):
         stripped = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', re.sub(r'\\\r?\n', '', part), flags=re.S)
@@ -225,7 +248,7 @@ def wrap(text, kind, hdr=False):
             raise ValueError('Use Shadertoy mainImage source without #include, #version or #extension')
         if re.search(r'\biChannel[0-3]\b', stripped):
             raise ValueError('Direct GLSL import has no channels; use a Shadertoy JSON package with explicit channel bindings')
-    return HEADER + COLOR_LIBRARY + (lut_library() if authored_hdr else '') + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER.replace('SW_OUTPUT', HDR_OUTPUT if authored_hdr else SDR_OUTPUT)
+    return HEADER + COLOR_LIBRARY + library + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER.replace('SW_OUTPUT', output)
 
 
 def resolve(tool, override):

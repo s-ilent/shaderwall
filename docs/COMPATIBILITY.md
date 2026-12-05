@@ -40,6 +40,8 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 
 Unmarked Image output is sRGB Rec.709 SDR. `// @shaderwall hdr` declares linear Rec.709 HDR with 1.0 at reference white. ShaderWall owns tone mapping and presentation encoding.
 
+Image passes may declare `// @shaderwall encoding linear` for linear Rec.709 SDR, or add `// @shaderwall gamut rec2020` / `// @shaderwall gamut display-p3` to an HDR declaration. The default gamut is Rec.709. Wide-gamut HDR uses a single 33³ LUT with a Rec.2020 input domain; P3 is converted into that domain. Output encoding is host-owned. Wide-gamut HDR is opt-in pending visual review, especially on SDR targets. SDR-authored wide gamut is not yet supported.
+
 The GLSL pipeline is not a full WebGL implementation. Matrix and array overloads, derivatives, GLSL precision, nonstandard extensions and API-specific sampling need per-shader verification.
 
 ## Input colour expectations

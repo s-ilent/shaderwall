@@ -5,8 +5,16 @@
 #include <cctype>
 namespace swcolor {
 enum class AuthoredColor { SDR_sRGB,
+    SDR_linear,
     HDR_linear };
-inline AuthoredColor authored_color(const std::string& source) {
+enum class Gamut { Rec709,
+    Rec2020,
+    DisplayP3 };
+struct AuthoredDescription {
+    AuthoredColor color;
+    Gamut gamut;
+};
+inline AuthoredDescription authored_description(const std::string& source) {
     std::string s;
     for (size_t i = source.compare(0, 3, "\xef\xbb\xbf") == 0 ? 3 : 0; i < source.size(); ++i) {
         if (source[i] == '\\' && i + 1 < source.size()) {
@@ -21,7 +29,8 @@ inline AuthoredColor authored_color(const std::string& source) {
         }
         s += source[i];
     }
-    bool code = false, lineContent = false, hdr = false;
+    bool code = false, lineContent = false, hdr = false, gamutSeen = false, linear = false;
+    Gamut gamut = Gamut::Rec709;
     for (size_t i = 0; i < s.size();) {
         if (s[i] == '\n') {
             lineContent = false;
@@ -45,9 +54,24 @@ inline AuthoredColor authored_color(const std::string& source) {
             std::istringstream words(s.substr(i + 2, end - i - 2));
             std::string tag, name, extra;
             if (words >> tag && tag == "@shaderwall") {
-                if (code || lineContent || hdr || !(words >> name) || name != "hdr" || words >> extra)
-                    throw std::runtime_error("Expected a single standalone // @shaderwall hdr before Image code");
-                hdr = true;
+                if (code || lineContent || !(words >> name)) throw std::runtime_error("ShaderWall declarations must precede Image code");
+                if (name == "hdr" && !hdr && !(words >> extra))
+                    hdr = true;
+                else if (name == "encoding" && !linear && words >> extra && extra == "linear" && !(words >> extra))
+                    linear = true;
+                else if (name == "gamut" && !gamutSeen && words >> extra) {
+                    if (extra == "rec709")
+                        gamut = Gamut::Rec709;
+                    else if (extra == "rec2020")
+                        gamut = Gamut::Rec2020;
+                    else if (extra == "display-p3")
+                        gamut = Gamut::DisplayP3;
+                    else
+                        throw std::runtime_error("Unknown authored gamut");
+                    if (words >> extra) throw std::runtime_error("Invalid gamut declaration");
+                    gamutSeen = true;
+                } else
+                    throw std::runtime_error("Invalid or duplicate Image declaration");
             }
             i = end;
             continue;
@@ -55,6 +79,10 @@ inline AuthoredColor authored_color(const std::string& source) {
         code = lineContent = true;
         ++i;
     }
-    return hdr ? AuthoredColor::HDR_linear : AuthoredColor::SDR_sRGB;
+    if (!hdr && gamut != Gamut::Rec709) throw std::runtime_error("Wide gamut currently requires HDR output");
+    return {hdr ? AuthoredColor::HDR_linear : (linear ? AuthoredColor::SDR_linear : AuthoredColor::SDR_sRGB), gamut};
+}
+inline AuthoredColor authored_color(const std::string& source) {
+    return authored_description(source).color;
 }
 }

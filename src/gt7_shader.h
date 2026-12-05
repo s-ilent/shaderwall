@@ -10,6 +10,11 @@ float3 swGT7To2020(float3 c) {
                   dot(c,float3(0.06909729,0.91954040,0.01136231)),
                   dot(c,float3(0.01639144,0.08801331,0.89559525)));
 }
+float3 swP3To2020(float3 c) {
+    return float3(dot(c,float3(0.75383303,0.19859737,0.04756960)),
+                  dot(c,float3(0.04574385,0.94177722,0.01247893)),
+                  dot(c,float3(-0.00121034,0.01760172,0.98360862)));
+}
 float3 swGT7To709(float3 c) {
     return float3(dot(c,float3(1.66049100,-0.58764114,-0.07284986)),
                   dot(c,float3(-0.12455047,1.13289990,-0.00834942)),
@@ -23,6 +28,9 @@ float3 swGT7Gamut(float3 c, float peak, float3 weights) {
     if (lo<0.0) t=min(t,y/max(y-lo,0.000001));
     if (hi>peak) t=min(t,(peak-y)/max(hi-y,0.000001));
     return float3(y,y,y)+(c-float3(y,y,y))*t;
+}
+float3 swP3LutInput(float3 c, float cap) {
+    return swGT7Gamut(swP3To2020(clamp(c,0.0,cap)),cap,float3(0.2627,0.6780,0.0593));
 }
 // SDR mapping uses a fixed nominal 250-nit target, even on HDR monitors.
 float swLutWhite() { return iDisplay.hdr!=0u ? iDisplay.whiteNits : 250.0; }
@@ -101,11 +109,11 @@ float swGT7Curve(float x, float peak, float white) {
     return knee + peak*k*(1.0-exp(-(x-knee)/(peak*k)));
 }
 // Expensive perceptual stage, before gamut compression.
-float3 swGT7PreMap(float3 rgb, float white, float peak) {
-    // The current authoring gamut is Rec.709. Clamp negative authored RGB;
-    // signed scRGB is a presentation encoding, not the source contract.
+float3 swGT7PreMapDomain(float3 rgb, float white, float peak, bool wide) {
+    // The LUT domain is selected by the authored gamut. Signed scRGB is
+    // a presentation encoding, not an authoring contract.
     rgb=clamp(rgb,0.0,10000.0/white);
-    float3 c=swGT7To2020(rgb)*white;
+    float3 c=(wide ? rgb : swGT7To2020(rgb))*white;
     float3 skew=float3(swGT7Curve(c.r,peak,white),swGT7Curve(c.g,peak,white),swGT7Curve(c.b,peak,white));
     // The neutral-axis fast path is exact, avoids PQ roundoff in gray ramps.
     if (max(rgb.r,max(rgb.g,rgb.b))==min(rgb.r,min(rgb.g,rgb.b)))
@@ -115,6 +123,9 @@ float3 swGT7PreMap(float3 rgb, float white, float peak) {
     float fade=1.0-smoothstep(0.98,1.16,u.x/swGT7PQ(peak));
     float3 corrected=swGT7FromICtCp(float3(v.x,u.y*fade,u.z*fade));
     return skew*0.4+corrected*0.6;
+}
+float3 swGT7PreMap(float3 rgb, float white, float peak) {
+    return swGT7PreMapDomain(rgb,white,peak,false);
 }
 // Analytic reference used for LUT generation and validation.
 float3 swMapHDR(float3 c) {

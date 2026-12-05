@@ -32,6 +32,25 @@ class HDRTests(unittest.TestCase):
         self.assertTrue(c.image_hdr('\ufeff// @shaderwall hdr\r\n'+SDR))
         for source in ('// @shaderwall hdr yes','// @shaderwall unknown','// @shaderwall hdr\n// @shaderwall hdr',SDR+'\n// @shaderwall hdr','/* note */ // @shaderwall hdr'):
             with self.subTest(source=source),self.assertRaises(ValueError): c.image_hdr(source)
+    def test_gamut_and_encoding(self):
+        linear = '// @shaderwall encoding linear\n' + SDR
+        self.assertEqual(c.image_description(linear), (False, 'rec709', 'linear'))
+        self.assertIn(c.LINEAR_SDR_OUTPUT, c.wrap(linear, 'glsl'))
+        self.assertNotIn('swColorLut', c.wrap(linear, 'glsl'))
+        for gamut in ('rec709', 'rec2020', 'display-p3'):
+            source = '// @shaderwall gamut '+gamut+'\n'+SOURCE
+            self.assertEqual(c.image_description(source), (True, gamut, 'linear'))
+            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', c.wrap(source, 'glsl'))
+            self.assertIn('swP3LutInput(c,10000.0/w)' if gamut == 'display-p3' else '#define SW_LUT_INPUT(c,w) c', c.wrap(source, 'glsl'))
+            obj=json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
+            obj['Shader']['renderpass'][-1]['code']=source
+            _, passes=p.parse(obj, {}, ROOT, {})
+            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', passes[-1][3])
+            self.assertNotIn('swColorLut', passes[0][3])
+        for source in ('// @shaderwall gamut rec2020\n'+SDR, '// @shaderwall encoding srgb\n'+SOURCE,
+                       '// @shaderwall gamut xyz\n'+SOURCE, '// @shaderwall gamut rec709 extra\n'+SOURCE,
+                       '// @shaderwall gamut rec709\n// @shaderwall gamut rec2020\n'+SOURCE):
+            with self.subTest(source=source), self.assertRaises(ValueError): c.image_description(source)
     def test_graph_image_only(self):
         obj=json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
         b,hdr=p.parse(obj,{},ROOT,{})

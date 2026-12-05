@@ -30,16 +30,22 @@ float3 swLinearToSRGB(float3 c) {
 }
 )";
 // The lookup stores the pre-gamut Rec.2020 transform, normalized by peak.
-inline std::string lut_library() {
-    return "\n#define SW_LUT_SIZE " + std::to_string(swcolor::lutSize) + "\n" + swcolor::gt7Common + R"(
-Texture3D<float4> swColorLut : register(t8);
-SamplerState swColorLutSampler : register(s8);
+inline std::string lut_library(swcolor::Gamut gamut = swcolor::Gamut::Rec709) {
+    return "\n#define SW_LUT_SIZE " + std::to_string(swcolor::lutSize) + "\n" + swcolor::gt7Common +
+        (gamut == swcolor::Gamut::Rec709 ? "\n#define SW_LUT_TEXTURE t8\n#define SW_LUT_SAMPLER s8\n" : "\n#define SW_LUT_TEXTURE t9\n#define SW_LUT_SAMPLER s9\n") +
+        (gamut == swcolor::Gamut::DisplayP3 ? "\n#define SW_LUT_INPUT(c,w) swP3LutInput(c,10000.0/w)\n" : "\n#define SW_LUT_INPUT(c,w) c\n") + R"(
+Texture3D<float4> swColorLut : register(SW_LUT_TEXTURE);
+SamplerState swColorLutSampler : register(SW_LUT_SAMPLER);
 float3 swPresentHDR(float3 c) {
     float white=swLutWhite(), peak=swLutPeak();
+    c=SW_LUT_INPUT(c,white);
     float3 q=float3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
     q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
     return swGT7Encode(swGT7Finish(swColorLut.SampleLevel(swColorLutSampler,q,0).rgb*peak,white,peak));
 }
+#undef SW_LUT_TEXTURE
+#undef SW_LUT_SAMPLER
+#undef SW_LUT_INPUT
 )";
 }
 // Windows D3D11 presentation: SDR UNORM or absolute scRGB on HDR surfaces.
@@ -49,6 +55,12 @@ float4 main(float4 p: SV_Position): SV_Target {
     mainImage(c,float2(p.x,iResolution.y-p.y));
     return float4(iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : saturate(c.rgb),1);
 })";
+static constexpr char linearFooter[] = R"(
+float4 main(float4 p: SV_Position): SV_Target {
+    float4 c=float4(0,0,0,1);
+    mainImage(c,float2(p.x,iResolution.y-p.y));
+    return float4(iDisplay.hdr != 0u ? saturate(c.rgb) * (iDisplay.whiteNits / 80.0) : swLinearToSRGB(saturate(c.rgb)),1);
+})";
 static constexpr char hdrFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
@@ -56,7 +68,9 @@ float4 main(float4 p: SV_Position): SV_Target {
     return float4(swPresentHDR(c.rgb),1);
 })";
 inline std::string wrap(const std::string& source) {
-    const auto authored = swcolor::authored_color(source);
-    return std::string(header) + colorLibrary + (authored == swcolor::AuthoredColor::HDR_linear ? lut_library() : "") + "\n#line 1\n" + source + "\n" + (authored == swcolor::AuthoredColor::HDR_linear ? hdrFooter : footer);
+    const auto authored = swcolor::authored_description(source);
+    const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;
+    const auto* output = hdr ? hdrFooter : (authored.color == swcolor::AuthoredColor::SDR_linear ? linearFooter : footer);
+    return std::string(header) + colorLibrary + (hdr ? lut_library(authored.gamut) : "") + "\n#line 1\n" + source + "\n" + output;
 }
 }

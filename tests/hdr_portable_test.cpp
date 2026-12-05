@@ -56,10 +56,21 @@ int main(int argc, char** argv) {
     assert(b.find("swGT7ToICtCp") == std::string::npos);
     assert(a.find("swColorLut") == std::string::npos);
     assert(a.find("swGT7ToICtCp") == std::string::npos);
+    using swcolor::Gamut;
+    const auto wide = std::string("// @shaderwall hdr\n// @shaderwall gamut rec2020\n") + code;
+    assert(swcolor::authored_description(wide).gamut == Gamut::Rec2020);
+    assert(swnative::wrap(wide).find("#define SW_LUT_TEXTURE t9") != std::string::npos);
+    const auto p3 = std::string("// @shaderwall gamut display-p3\n// @shaderwall hdr\n") + code;
+    assert(swcolor::authored_description(p3).gamut == Gamut::DisplayP3);
+    assert(swnative::wrap(p3).find("#define SW_LUT_INPUT(c,w) swP3LutInput") != std::string::npos);
+    const auto linear = std::string("// @shaderwall encoding linear\n") + code;
+    assert(swnative::wrap(linear).find("swLinearToSRGB(saturate(c.rgb))") != std::string::npos);
+    assert(swnative::wrap(linear).find("swColorLut") == std::string::npos);
     using swcolor::AuthoredColor;
+    assert(swcolor::authored_color(linear) == AuthoredColor::SDR_linear);
     assert(swcolor::authored_color("/* // @shaderwall hdr */\n" + code) == AuthoredColor::SDR_sRGB);
     assert(swcolor::authored_color("\xef\xbb\xbf// @shaderwall hdr\r\n" + code) == AuthoredColor::HDR_linear);
-    for (const std::string& invalid : {std::string("// @shaderwall hdr yes"), std::string("// @shaderwall unknown"), std::string("// @shaderwall hdr\n// @shaderwall hdr"), code + "\n// @shaderwall hdr", std::string("/* note */ // @shaderwall hdr")}) {
+    for (const std::string& invalid : {std::string("// @shaderwall hdr yes"), std::string("// @shaderwall unknown"), std::string("// @shaderwall hdr\n// @shaderwall hdr"), code + "\n// @shaderwall hdr", std::string("/* note */ // @shaderwall hdr"), std::string("// @shaderwall gamut rec2020"), std::string("// @shaderwall hdr\n// @shaderwall gamut xyz"), std::string("// @shaderwall encoding linear\n// @shaderwall encoding linear")}) {
         bool rejected = false;
         try {
             (void)swcolor::authored_color(invalid);

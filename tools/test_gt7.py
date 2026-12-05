@@ -50,7 +50,7 @@ static float half_round(float x) {
 static float sample_input(float q,float white) {
     return (std::exp2(q*std::log2(1.f+10000.f/(white*.01f)))-1.f)*.01f;
 }
-static void test_lut() {
+static void test_lut(bool wide) {
     constexpr int N=SW_LUT_SIZE;
     unsigned total=0;
     for(auto target:{decltype(iDisplay){80,80,0}, {200,1000,1}, {80,400,1}, {400,400,1}, {80,10000,1}}) {
@@ -59,7 +59,7 @@ static void test_lut() {
         std::vector<float3> table;
         table.reserve(N*N*N);
         for(int z=0;z<N;++z) for(int y=0;y<N;++y) for(int x=0;x<N;++x) {
-            auto c=swGT7PreMap({swLutUnshape(x/float(N-1),white),swLutUnshape(y/float(N-1),white),swLutUnshape(z/float(N-1),white)},white,peak)/peak;
+            auto c=swGT7PreMapDomain({swLutUnshape(x/float(N-1),white),swLutUnshape(y/float(N-1),white),swLutUnshape(z/float(N-1),white)},white,peak,wide)/peak;
             table.emplace_back(half_round(c.r),half_round(c.g),half_round(c.b));
         }
         auto lookup=[&](float3 c) {
@@ -77,7 +77,7 @@ static void test_lut() {
         for(int i=0;i<60000;++i) {
             float3 c{sample_input(u(rng),white),sample_input(u(rng),white),sample_input(u(rng),white)};
             if(i<2000) { float v=sample_input(i/1999.f,white); c={v,v,v}; }
-            auto out=metric(lookup(c)),ref=metric(swMapHDR(c));
+            auto out=metric(lookup(c)),ref=metric(wide ? swGT7Finish(swGT7PreMapDomain(c,white,peak,true),white,peak) : swMapHDR(c));
             bounds(out,1.f);
             errors.push_back(std::max({std::abs(out.r-ref.r),std::abs(out.g-ref.g),std::abs(out.b-ref.b)}));
         }
@@ -87,12 +87,14 @@ static void test_lut() {
         // Compact-LUT regression budget, not a visual acceptance threshold.
         // Retain the tighter high-resolution comparison above to make the
         // approximation cost visible rather than hiding it.
-        assert(errors.back()<.035f && p99<.015f);
+        if (!wide) assert(errors.back()<.035f && p99<.015f);
+        else if (target.hdr) assert(errors.back()<.04f && p99<.012f);
+        else assert(errors.back()<.11f && p99<.02f); // provisional wide-gamut SDR regression bound, not visual acceptance
         auto black=lookup({0,0,0});assert(near(black.r,0,.000001f)&&near(black.g,0,.000001f)&&near(black.b,0,.000001f));
         if(target.hdr && target.peakNits/target.whiteNits>=2.5f) {
             auto w=lookup({1,1,1});assert(near(w.r,1,.004f)&&near(w.g,1,.004f)&&near(w.b,1,.004f));
         }
-        std::cout<<"LUT "<<white<<"/"<<peak<<" nits: max="<<errors.back()<<" p99="<<p99<<"\n";
+        std::cout<<(wide?"Rec.2020":"Rec.709")<<" LUT "<<white<<"/"<<peak<<" nits: max="<<errors.back()<<" p99="<<p99<<"\n";
         total+=static_cast<unsigned>(errors.size());
     }
     std::cout<<"PASS: "<<total<<" LUT comparisons (FP16 storage model)\n";
@@ -102,6 +104,14 @@ int main(){
     assert(near(swGT7PQ(100),.508078f, .00001f));
     assert(near(swGT7PQ(1000),.751827f,.00001f));
     assert(near(swGT7InversePQ(swGT7PQ(100)),100,.015f));
+    auto p3White=swP3To2020({1,1,1});
+    assert(near(p3White.r,1)&&near(p3White.g,1)&&near(p3White.b,1));
+    auto p3Red=swP3LutInput({1,0,0},1); bounds(p3Red,1);
+    assert(near(p3Red.r,.753833f,.005f));
+    // A saturated Rec.2020 primary must not be interpreted as Rec.709.
+    iDisplay={200,1000,1};
+    auto wideRed=swGT7Finish(swGT7PreMapDomain({1,0,0},200,1000,true),200,1000);
+    assert(wideRed.r>1.5f && wideRed.g<0 && wideRed.b<0);
     auto rt=swGT7To709(swGT7To2020({.1f,1.f,.3f}));
     assert(near(rt.r,.1f)&&near(rt.g,1.f)&&near(rt.b,.3f));
     unsigned count=0;
@@ -150,7 +160,8 @@ int main(){
         float grid=swLutShape(1,w)*(SW_LUT_SIZE-1);
         assert(near(grid,std::round(grid),.0001f));
     }
-    test_lut();
+    test_lut(false);
+    test_lut(true);
     std::cout<<"PASS: "<<count<<" neutral/colour cases; PQ, matrices, peak, reference white, virtual SDR\n";
 }
 '''

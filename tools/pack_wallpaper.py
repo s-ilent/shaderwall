@@ -172,9 +172,12 @@ layout(location=0) out vec4 sw_color;
     # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
     # and texelFetch() work without rewriting user source. Image is top-down.
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
-    output=('vec4(' + (c.HDR_OUTPUT if c.image_hdr(source, allow_channels=True) or hdr else c.SDR_OUTPUT) + ',1.0)') if idx==4 else 'c'
     header += c.COLOR_LIBRARY
-    if idx == 4 and (c.image_hdr(source, allow_channels=True) or hdr): header += c.lut_library()
+    output = 'c'
+    if idx == 4:
+        expression, library = c.image_output(source, hdr, allow_channels=True)
+        output = 'vec4(' + expression + ',1.0)'
+        header += library
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
 
 def image_hdr(obj):

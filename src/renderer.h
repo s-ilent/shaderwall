@@ -39,6 +39,7 @@ struct Renderer {
     ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
     bool displayBound = false, lutBound = false;
+    unsigned lutSlot = 0;
     swcolor::DisplayLut colorLut;
     ComPtr<ID3D11RenderTargetView> rt;
     HANDLE ready = nullptr;
@@ -156,6 +157,7 @@ struct Renderer {
             dateBuffer.Swap(staged->dateBuffer);
             displayBound = staged->displayBound;
             lutBound = staged->lutBound;
+            lutSlot = staged->lutSlot;
             if (!lutBound) colorLut.reset();
             graph.swap(staged->graph);
             shaderLease.swap(staged->shaderLease);
@@ -305,6 +307,7 @@ struct Renderer {
         dateBuffer.Reset();
         displayBound = bindings.display;
         lutBound = bindings.lut;
+        lutSlot = bindings.lutSlot;
         if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize()));
     }
@@ -329,6 +332,7 @@ struct Renderer {
             dateBuffer.Reset();
             displayBound = false;
             lutBound = false;
+            lutSlot = 0;
             colorLut.reset();
             classify(isStatic);
             return;
@@ -357,6 +361,7 @@ struct Renderer {
         dateBuffer = extra;
         displayBound = bindings.display;
         lutBound = bindings.lut;
+        lutSlot = bindings.lutSlot;
         if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
@@ -391,7 +396,7 @@ struct Renderer {
             ctx->OMSetRenderTargets(1, &view, nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
-            if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo);
+            if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo, lutSlot);
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);

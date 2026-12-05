@@ -10,7 +10,7 @@ import unittest
 import tomllib
 import json
 
-EXE = Path(__file__).resolve().parents[1] / 'ShaderWall.exe'
+EXE = Path(__file__).resolve().parents[1] / 'build' / 'bin' / 'ShaderWall.exe'
 
 @unittest.skipUnless(os.name == 'nt', 'Windows-only integration')
 class SettingsCLI(unittest.TestCase):

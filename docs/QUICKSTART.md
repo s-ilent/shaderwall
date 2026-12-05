@@ -15,14 +15,17 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 2. Optional: `python tools\imgui_dependency.py fetch` to prepare the settings editor build.
 3. `build.cmd`.
 
-The build writes `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe` into the repository root. Keep the `shaders` directory beside them.
+The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe`. `build.cmd` copies `shaders` and `fixtures` beside them, so `build\bin` runs directly.
+
+Stage a portable tree with `python tools\stage.py --variant runtime`. This writes `dist\ShaderWall-<version>-win-x64\`.
 
 ## First wallpaper
 
-1. Run `ShaderWall.exe --all --list`. Note the `device=` path printed for each display.
-2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
-3. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. Set this explicitly in your new TOML profile if desired. `--hdr` allows HDR when active; `--sdr` forces SDR.
-4. Run `ShaderWall.exe --multi`.
+1. Change to `dist\ShaderWall-<version>-win-x64`.
+2. Run `ShaderWall.exe --all --list`. Note the `device=` path printed for each display.
+3. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
+4. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. `--hdr` allows HDR when active; `--sdr` forces SDR.
+5. Run `ShaderWall.exe --multi`.
 
 For high-precision SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. Advanced Color SDR/WCG uses FP16 linear; conventional SDR uses packed 10-bit. This is ignored while HDR presentation is active; use `--standard-sdr` to restore the 8-bit SDR path.
 
@@ -58,3 +61,4 @@ Right-click `ShaderWall.scr` and choose Install, then select it in Windows Scree
 - [docs/RELEASE-GATES.md](RELEASE-GATES.md)
 
 Configuration files now use TOML. Recreate old INI profiles in the editor or with `--save-settings`; the old files are not deleted. `--print-settings` emits TOML. Quote text values and use `[[monitors]]` entries with `name` and `device`.
+

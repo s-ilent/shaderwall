@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Create/verify a clean, deterministic Windows candidate ZIP from existing builds.
-No downloads, startup registration, installation or executable launch. Python 3.9+.
+"""Create/verify a deterministic Windows ZIP from a staged ShaderWall tree.
+
+No downloads, startup registration, installation or executable launch.
 """
 import argparse
 import hashlib
@@ -20,17 +21,21 @@ EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'S
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
 LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
 DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
-        'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md')
+        'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md',
+        'GT7-LICENSE.txt', 'TOMLPLUSPLUS-LICENSE.txt')
 # ABI fixtures stay in the source validation tree, not the distribution.
 TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))
 TOOLS = ('src/gt7_shader.h', 'tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
+
 def digest(b): return hashlib.sha256(b).hexdigest()
+
 
 def version(root):
     m = re.search(r'^#define SW_VERSION_LABEL "([0-9]+\.[0-9]+\.[0-9]+(?:-rc[0-9]+)?)"$', (root/'src'/'version.h').read_text(), re.M)
     if not m: raise ValueError('Missing candidate version')
     return m.group(1)
+
 
 def pe_info(b, expected):
     """Read PE headers/import directory; no claim that binary is runnable or safe."""
@@ -75,74 +80,120 @@ def pe_info(b, expected):
         return {'machine':'x64','subsystem':subsystem,'normal_imports':sorted(set(imports))}
     except (struct.error,UnicodeError,IndexError) as e:raise ValueError('Malformed PE headers') from e
 
+
 def safe_name(name):
     p=PurePosixPath(name)
     return bool(name and p.parts and str(p)==name and not p.is_absolute() and all(x not in ('.','..') and ':' not in x and '\\' not in x and not x.endswith((' ','.')) for x in p.parts))
+
 
 def read_file(p):
     if p.is_symlink() or not p.is_file() or not 0<p.stat().st_size<=MAX_FILE: raise ValueError('Missing or invalid release file: '+str(p))
     return p.read_bytes()
 
-def create(root,build,out,include_tools=False):
-    label=version(root); files={}; infos={}
-    for name,subsystem in EXES.items():
-        b=read_file(build/name);infos[name]=pe_info(b,subsystem);files[name]=b
-    for name in NOTICES: files[name]=read_file(build/name)
-    for name in DOCS+('GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt')+(TOOLS if include_tools else ()):
-        files[name]=read_file(root/name)
-    for path in sorted((root/'shaders').glob('*')):
-        if path.name not in TEST_SHADERS and path.suffix.lower() in (('.hlsl','.glsl','.json') if include_tools else ('.hlsl',)):files['shaders/'+path.name]=read_file(path)
-    for name in ('shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'):
-        if name not in files:raise ValueError('Missing default shader: '+name)
-    meta={'schema':2,'version':label,'status':'candidate-unverified','variant':'with-import-tools' if include_tools else 'runtime','pe':infos,'files':{n:{'bytes':len(b),'sha256':digest(b)} for n,b in sorted(files.items())}}
-    files['manifest.json']=(json.dumps(meta,sort_keys=True,indent=2)+'\n').encode()
-    if out.exists():raise ValueError('Output already exists; use a new path')
+
+def staged_files(stage):
+    files={}
+    for path in sorted(stage.rglob('*')):
+        if path.is_dir():
+            continue
+        rel=path.relative_to(stage).as_posix()
+        if rel=='manifest.json':
+            raise ValueError('Stage must not contain manifest.json')
+        files[rel]=read_file(path)
+    return files
+
+
+def allowed_shader(rel, variant, allow_test=False):
+    p=PurePosixPath(rel)
+    if len(p.parts)!=2 or p.parts[0]!='shaders' or (p.name in TEST_SHADERS and not allow_test):
+        return False
+    return p.suffix.lower() in (('.hlsl','.glsl','.json') if variant=='with-import-tools' else ('.hlsl',))
+
+
+def create(stage, out, variant=None):
+    stage=Path(stage)
+    if not stage.is_dir(): raise ValueError('Stage directory does not exist: '+str(stage))
+    label=version(ROOT)
+    suffix='-import' if variant=='import' else ''
+    inferred='import' if (stage/'tools').is_dir() else 'runtime'
+    if variant is not None and variant!=inferred:
+        raise ValueError('Stage variant does not match its contents')
+    variant=inferred
+    expected=f'ShaderWall-{label}-win-x64'+('-import' if variant=='import' else '')
+    if stage.name!=expected:
+        raise ValueError(f'Stage directory must be named {expected}')
+    files=staged_files(stage)
+    required=set(EXES)|set(DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if variant=='import' else set())
+    missing=required-set(files)
+    if missing: raise ValueError('Missing required files: '+', '.join(sorted(missing)))
+    unexpected=[n for n in files if n not in required and not allowed_shader(n,'with-import-tools' if variant=='import' else 'runtime')]
+    if unexpected: raise ValueError('Unexpected distribution file: '+unexpected[0])
     if sum(map(len,files.values()))>MAX_TOTAL:raise ValueError('Archive size limit')
-    # Deterministic ordering and timestamps, not a claim of reproducible MSVC binaries.
+    infos={name:pe_info(files[name],subsystem) for name,subsystem in EXES.items()}
+    meta={'schema':2,'version':label,'status':'candidate-unverified','variant':'with-import-tools' if variant=='import' else 'runtime','root':stage.name,'pe':infos,'files':{n:{'bytes':len(b),'sha256':digest(b)} for n,b in sorted(files.items())}}
+    manifest=(json.dumps(meta,sort_keys=True,indent=2)+'\n').encode()
+    if out.exists():raise ValueError('Output already exists; use a new path')
     buffer=io.BytesIO()
     with zipfile.ZipFile(buffer,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for n,b in sorted(files.items()):
-            if not safe_name(n):raise ValueError('Unsafe release name')
-            zi=zipfile.ZipInfo(n,(1980,1,1,0,0,0));zi.compress_type=zipfile.ZIP_DEFLATED;zi.create_system=3;zi.external_attr=(stat.S_IFREG|0o644)<<16;z.writestr(zi,b)
+            name=stage.name+'/'+n
+            if not safe_name(n) or not safe_name(stage.name):raise ValueError('Unsafe release name')
+            zi=zipfile.ZipInfo(name,(1980,1,1,0,0,0));zi.compress_type=zipfile.ZIP_DEFLATED;zi.create_system=3;zi.external_attr=(stat.S_IFREG|0o644)<<16;z.writestr(zi,b)
+        zi=zipfile.ZipInfo(stage.name+'/manifest.json',(1980,1,1,0,0,0));zi.compress_type=zipfile.ZIP_DEFLATED;zi.create_system=3;zi.external_attr=(stat.S_IFREG|0o644)<<16;z.writestr(zi,manifest)
     out.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive creation prevents accidentally overwriting an existing candidate.
     with out.open('xb') as f:f.write(buffer.getvalue())
     return meta
+
 
 def verify(path):
     with zipfile.ZipFile(path) as z:
         entries=z.infolist(); names=[i.filename for i in entries]
         if len(names)>128 or len({n.casefold() for n in names})!=len(names) or not all(safe_name(n) for n in names):raise ValueError('Unsafe or duplicate archive paths')
         if sum(i.file_size for i in entries)>MAX_TOTAL or any(i.file_size>MAX_FILE or i.is_dir() or stat.S_ISLNK(i.external_attr>>16) for i in entries):raise ValueError('Archive size/type limit')
-        m=json.loads(z.read('manifest.json'))
-        if m['schema'] not in (1,2) or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
-        if set(names)!=set(m['files'])|{'manifest.json'}:raise ValueError('Unexpected or missing files')
-        # Both schema-1 inventories stay verifiable; a partial mix does not.
-        actual_docs = {n for n in names if n in ('README.md', 'LICENSE') or n.startswith('docs/')}
-        legacy = actual_docs == set(LEGACY_DOCS)
-        if not legacy and actual_docs != set(DOCS):raise ValueError('Unexpected or missing documentation')
+        if 'manifest.json' in names:
+            root='';logical={n:n for n in names if n!='manifest.json'}
+        else:
+            roots={n.split('/',1)[0] for n in names}
+            if len(roots)!=1:raise ValueError('Archive must have one top-level folder')
+            root=roots.pop();logical={n[len(root)+1:]:n for n in names if n!=root+'/manifest.json'}
+            if root+'/manifest.json' not in names:raise ValueError('Missing package manifest')
+        manifest_name=(root+'/' if root else '')+'manifest.json'
+        m=json.loads(z.read(manifest_name))
+        if m.get('schema')==1:
+            if root:raise ValueError('Schema 1 archive must be flat')
+        elif m.get('schema')==2:
+            if root and m.get('root')!=root:raise ValueError('Manifest root does not match archive')
+            if not root and m.get('root') not in (None,''):raise ValueError('Manifest root does not match archive')
+        else:raise ValueError('Unknown release manifest')
+        if m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
+        if set(logical)!=set(m['files']):raise ValueError('Unexpected or missing files')
+        actual_docs={n for n in logical if n in ('README.md','LICENSE','GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt') or n.startswith('docs/')}
+        legacy=actual_docs==set(LEGACY_DOCS)
+        if not legacy and actual_docs!=set(DOCS):raise ValueError('Unexpected or missing documentation')
         required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
-        if not required<=set(names):raise ValueError('Missing required files')
-        for n in m['files']:
+        if not required<=set(logical):raise ValueError('Missing required files')
+        for n in logical:
             if n in required:continue
-            # The GT7 shader licence ships with the payload but is not required.
-            if n in ('GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt'):continue
-            q=PurePosixPath(n)
-            if len(q.parts)!=2 or q.parts[0]!='shaders' or (not legacy and q.name in TEST_SHADERS) or q.suffix.lower() not in (('.hlsl','.glsl','.json') if m['variant']=='with-import-tools' else ('.hlsl',)):raise ValueError('Unexpected distribution file: '+n)
+            if not allowed_shader(n,m['variant'],allow_test=legacy):raise ValueError('Unexpected distribution file: '+n)
         for n,info in m['files'].items():
-            b=z.read(n)
+            b=z.read(logical[n])
             if len(b)!=info['bytes'] or digest(b)!=info['sha256']:raise ValueError('Hash or size mismatch: '+n)
             if n in EXES and pe_info(b,EXES[n])!=m['pe'][n]:raise ValueError('PE metadata mismatch: '+n)
         return m
 
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
-    c=sub.add_parser('create');c.add_argument('--build',type=Path,default=ROOT);c.add_argument('--out',type=Path,required=True);c.add_argument('--with-import-tools',action='store_true')
+    c=sub.add_parser('create');c.add_argument('--stage',type=Path,required=True);c.add_argument('--out',type=Path,required=True);c.add_argument('--variant',choices=('runtime','import'))
     v=sub.add_parser('verify');v.add_argument('archive',type=Path)
     a=p.parse_args()
     try:
-        if a.cmd=='create':create(ROOT,a.build,a.out,a.with_import_tools);path=a.out
+        if a.cmd=='create':create(a.stage,a.out,a.variant);path=a.out
         else:path=a.archive
         m=verify(path);print(m['version'],m['variant'],len(m['files']),'files; archive SHA256',digest(path.read_bytes()));return 0
     except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile) as e:print('Release pack:',e,file=sys.stderr);return 1
-if __name__=='__main__':sys.exit(main())
+
+
+if __name__=='__main__':
+    sys.exit(main())

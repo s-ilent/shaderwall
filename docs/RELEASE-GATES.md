@@ -34,15 +34,17 @@ The gate creates no visible wallpaper windows, captures no desktop, changes no d
 
 ## Packaging
 
-Manual packaging from a successful x64 build:
+Stage the portable trees from a successful x64 build, then archive them:
 
 ```bat
-python tools\release_pack.py create --out ..\ShaderWall-<version>-win-x64.zip
-python tools\release_pack.py create --with-import-tools --out ..\ShaderWall-<version>-win-x64-import.zip
-python tools\release_pack.py verify ..\ShaderWall-<version>-win-x64.zip
+python tools\stage.py --variant runtime
+python tools\stage.py --variant import
+python tools\release_pack.py create --stage dist\ShaderWall-<version>-win-x64 --out dist\ShaderWall-<version>-win-x64.zip
+python tools\release_pack.py create --stage dist\ShaderWall-<version>-win-x64-import --out dist\ShaderWall-<version>-win-x64-import.zip
+python tools\release_pack.py verify dist\ShaderWall-<version>-win-x64.zip
 ```
 
-Packaging checks PE32+ x64 and the console/GUI subsystem, a normal import table, and rejects obvious mandatory compiler, vendor or dynamic CRT DLLs. It uses an allowlist, fixed archive member ordering and timestamps, SHA-256 member digests and a version manifest. It is not an Authenticode check, a complete dependency scan (delay-loaded and system-transitive imports are not covered), a security audit or proof that the binaries were built from the matching sources. Identical inputs produce deterministic ZIPs with the same Python/zlib implementation; the MSVC binaries are not claimed bit-reproducible.
+Each archive carries one top-level `ShaderWall-<version>-win-x64[-import]` folder. The verifier still accepts the older flat schema-1 archives. Packaging checks PE32+ x64 and the console/GUI subsystem, a normal import table, and rejects obvious mandatory compiler, vendor or dynamic CRT DLLs. It uses an allowlist, fixed archive member ordering and timestamps, SHA-256 member digests and a version manifest. It is not an Authenticode check, a complete dependency scan (delay-loaded and system-transitive imports are not covered), a security audit or proof that the binaries were built from the matching sources. Identical inputs produce deterministic ZIPs with the same Python/zlib implementation; the MSVC binaries are not claimed bit-reproducible.
 
 ## Supervised desktop gates
 

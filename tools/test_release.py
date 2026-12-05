@@ -23,6 +23,22 @@ def fake_pe(subsystem=3,machine=0x8664,dll=b'kernel32.dll'):
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.d=Path(self.t.name)
+    def make_stage(self,variant='runtime'):
+        suffix='-import' if variant=='import' else ''
+        s=self.d/f"ShaderWall-{r.version(ROOT)}-win-x64{suffix}"
+        (s/'shaders').mkdir(parents=True)
+        for name,sub in r.EXES.items():(s/name).write_bytes(fake_pe(sub))
+        for name in r.NOTICES:(s/name).write_text("Synthetic notice for packaging test only")
+        for name in r.DOCS:
+            p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("Synthetic document")
+        (s/'shaders'/'aurora.hlsl').write_text('void mainImage(out float4 c,float2 p){c=1;}')
+        (s/'shaders'/'hdr-aurora.hlsl').write_text('void mainImage(out float4 c,float2 p){c=1;}')
+        if variant=='import':
+            for name in r.TOOLS:
+                p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("# synthetic tool")
+            (s/'shaders'/'gradient.glsl').write_text('void mainImage(out vec4 c,vec2 p){c=vec4(1);}')
+            (s/'shaders'/'aurora.json').write_text('{}')
+        return s
     def test_pe(self):self.assertEqual(r.pe_info(fake_pe(),3)['normal_imports'],['kernel32.dll'])
     def test_machine(self):
         with self.assertRaises(ValueError):r.pe_info(fake_pe(machine=0x14c),3)
@@ -38,18 +54,33 @@ class ReleaseTests(unittest.TestCase):
         for n in ('../a','/a','C:/a','a\\b','a//b','a/./b','a.','a '):self.assertFalse(r.safe_name(n),n)
         self.assertTrue(r.safe_name('shaders/aurora.hlsl'))
     def test_pack(self):
-        for name,sub in r.EXES.items():(self.d/name).write_bytes(fake_pe(sub))
-        for name in r.NOTICES:(self.d/name).write_text("Synthetic notice for packaging test only")
-        a=self.d/'a.zip';b=self.d/'b.zip';r.create(ROOT,self.d,a);r.create(ROOT,self.d,b)
-        self.assertEqual(a.read_bytes(),b.read_bytes());m=r.verify(a);self.assertEqual(m['status'],'candidate-unverified');self.assertNotIn('tools/compile_shader.py',m['files'])
-        with self.assertRaises(ValueError):r.create(ROOT,self.d,a)
-        r.create(ROOT,self.d,self.d/'tools.zip',True);self.assertIn('tools/compile_shader.py',r.verify(self.d/'tools.zip')['files'])
+        stage=self.make_stage()
+        a=self.d/'a.zip';b=self.d/'b.zip';r.create(stage,a);r.create(stage,b)
+        self.assertEqual(a.read_bytes(),b.read_bytes());m=r.verify(a);self.assertEqual(m['status'],'candidate-unverified')
+        self.assertEqual(m['root'],stage.name);self.assertNotIn('tools/compile_shader.py',m['files'])
+        with self.assertRaises(ValueError):r.create(stage,a)
+        tools=self.make_stage('import');r.create(tools,self.d/'tools.zip');self.assertIn('tools/compile_shader.py',r.verify(self.d/'tools.zip')['files'])
     def test_tamper(self):
-        for name,sub in r.EXES.items():(self.d/name).write_bytes(fake_pe(sub))
-        for name in r.NOTICES:(self.d/name).write_text("Synthetic notice for packaging test only")
-        a=self.d/'a.zip';r.create(ROOT,self.d,a)
+        stage=self.make_stage()
+        a=self.d/'a.zip';r.create(stage,a)
         with zipfile.ZipFile(a,'a') as z:z.writestr('unexpected.txt','bad')
         with self.assertRaises(ValueError):r.verify(a)
+    def test_legacy_flat_archive(self):
+        files={}
+        for name,sub in r.EXES.items():files[name]=fake_pe(sub)
+        for name in r.NOTICES:files[name]=b"Synthetic notice for packaging test only"
+        for name in r.LEGACY_DOCS:
+            if name=='README.md' or name.startswith('docs/'):files[name]=b"Synthetic document"
+        files['shaders/aurora.hlsl']=b'void mainImage(out float4 c,float2 p){c=1;}'
+        files['shaders/hdr-aurora.hlsl']=b'void mainImage(out float4 c,float2 p){c=1;}'
+        meta={'schema':1,'version':r.version(ROOT),'status':'candidate-unverified','variant':'runtime',
+              'pe':{n:r.pe_info(b,r.EXES[n]) for n,b in files.items() if n in r.EXES},
+              'files':{n:{'bytes':len(b),'sha256':r.digest(b)} for n,b in files.items()}}
+        path=self.d/'legacy.zip'
+        with zipfile.ZipFile(path,'w') as z:
+            for n,b in files.items():z.writestr(n,b)
+            z.writestr('manifest.json',json.dumps(meta))
+        self.assertEqual(r.verify(path)['schema'],1)
     def test_corpus(self):
         report=cc.run(ROOT/'compatibility',self.d/'out');rows={x['path']:x for x in report['rows']}
         self.assertEqual(rows['unsupported-audio.json']['status'],'unsupported');self.assertEqual(rows['graph.json']['kind'],'graph');self.assertEqual(rows['graph.json']['passes'],5)

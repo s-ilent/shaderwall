@@ -41,14 +41,22 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 3. Optional, for the settings editor: run `python tools\imgui_dependency.py fetch`. This needs Git and network access and pins Dear ImGui 1.92.5.
 4. Run `build.cmd`.
 
-The build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`. With the ImGui dependency present it also produces `ShaderWallSettings.exe`. Keep the executables and the `shaders` directory together.
+The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`, plus `ShaderWallSettings.exe` when the ImGui dependency is present. `build.cmd` copies `shaders` and `fixtures` beside them, so `build\bin` runs directly. Package a portable tree with:
+
+```bat
+python tools\stage.py --variant runtime
+```
+
+This writes `dist\ShaderWall-<version>-win-x64\`. Use `--variant import` to add the offline compiler tools and the GLSL/JSON shader sources.
 
 ## First run
 
-1. Run `ShaderWall.exe --all --list`. Each connected display is printed with its index, name, resolution and `device=` path.
-2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
-3. Edit the profile. The default `hdr=true` follows Windows HDR; set `hdr=false` to force SDR. Use the `device=` paths printed in step 1.
-4. Run `ShaderWall.exe --multi`. With a saved default profile, `ShaderWall.exe` without arguments selects the same controller.
+1. Stage a portable tree with `python tools\stage.py --variant runtime`.
+2. Change to `dist\ShaderWall-<version>-win-x64`.
+3. Run `ShaderWall.exe --all --list`. Each connected display is printed with its index, name, resolution and `device=` path.
+4. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
+5. Edit the profile. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. Use the `device=` paths printed in step 3.
+6. Run `ShaderWall.exe --multi`. With a saved default profile, `ShaderWall.exe` without arguments selects the same controller.
 
 A profile is a UTF-8 TOML document. Quote strings; single quotes preserve literal Windows backslashes. `#` introduces a comment outside strings. This excerpt shows the shape written by `--all --save-settings`:
 
@@ -149,3 +157,4 @@ The settings editor uses Dear ImGui, which is licensed under the MIT Licence. It
 | [src/multi_settings.h](src/multi_settings.h) | Profile format and monitor-section limits. |
 | [src/display_controls.h](src/display_controls.h) | Per-display controls exposed by the editor. |
 | [LICENSE](LICENSE) | GNU General Public License version 3. |
+

@@ -122,6 +122,17 @@ inline DisplayDescription presentation_display(DisplayDescription d, bool hdrOut
     }
     return d;
 }
+// User preferences and the physical display determine the actual output surface.
+// Preview always describes a virtual SDR target, regardless of the monitor.
+struct Presentation {
+    DisplayDescription display;
+    bool highPrecisionSDR = false;
+};
+inline Presentation select_presentation(DisplayDescription physical, bool allowHDR, bool highPrecisionSDR, bool preview = false) {
+    if (preview) return {preview_display(), false};
+    auto target = presentation_display(physical, allowHDR);
+    return {target, !target.hdr() && highPrecisionSDR};
+}
 inline bool same_info(const DisplayInfo& a, const DisplayInfo& b) {
     return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview;
 }

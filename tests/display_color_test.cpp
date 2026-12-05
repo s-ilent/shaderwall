@@ -14,6 +14,19 @@ int main() {
     auto forcedSDR = shader_info(presentation_display(d, false));
     assert(forcedSDR.whiteNits == 200 && forcedSDR.peakNits == 200 && forcedSDR.headroom == 1 && !forcedSDR.hdr && !forcedSDR.preview);
     assert(!same_info(i, forcedSDR) && same_info(i, shader_info(presentation_display(d, true))));
+    for (auto mode : {Mode::UnknownSDR, Mode::SDR, Mode::WCG, Mode::HDR})
+        for (bool allowHDR : {false, true})
+            for (bool precision : {false, true}) {
+                const auto physical = describe({mode, 200, 1000});
+                const auto target = select_presentation(physical, allowHDR, precision);
+                const bool wantHDR = mode == Mode::HDR && allowHDR;
+                assert(target.display.hdr() == wantHDR);
+                assert(target.highPrecisionSDR == (!wantHDR && precision));
+                assert(!target.display.preview);
+                const auto preview = select_presentation(physical, allowHDR, precision, true);
+                assert(preview.display.preview && !preview.display.hdr() && !preview.highPrecisionSDR);
+                assert(shader_info(preview.display).headroom == 1);
+            }
     Report edr;
     edr.mode = Mode::HDR;
     edr.relativeHeadroom = 4;

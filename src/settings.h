@@ -18,7 +18,7 @@ inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
     std::string shader, monitor = "primary"; // monitor is primary or an OS monitor interface path.
     double fps = 20, scale = .5;
-    bool hdr = false, pause = true, recovery = true;
+    bool hdr = true, pause = true, recovery = true; // Allow HDR when the OS enables it.
     bool highPrecisionSDR = false;
     bool adaptiveResolution = false;
     bool pauseFullscreen = false, pauseGpu = true;

@@ -131,6 +131,46 @@ int main() {
         first.reconfigure(64, 32, 64, 32, false, nullptr, false);
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_B8G8R8A8_UNORM);
         assert(!first.hdr && first.ps.Get() == third.ps.Get());
+        // Surface mode changes must not reload the shader or reset its graph.
+        const auto* retained = first.ps.Get();
+        const auto physical = swcolor::describe({swcolor::Mode::HDR, 200, 1000});
+        const auto automatic = swcolor::select_presentation(physical, true, true);
+        assert(first.apply_presentation(automatic, 64, 32));
+        assert(first.hdr && !first.highPrecisionSDR && first.ps.Get() == retained && first.displayInfo.hdr);
+        assert(!first.apply_presentation(automatic, 64, 32));
+        assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
+        assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == retained && !first.displayInfo.hdr);
+        swp::Package feedback;
+        auto pass = [](uint32_t id, const char* source) {
+            swp::Pass p;
+            p.id = id;
+            p.channels[0] = {1, 0, 0, 0};
+            auto blob = compile(source, "ps_5_0");
+            p.code.assign(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize());
+            return p;
+        };
+        feedback.passes.push_back(pass(0, "Texture2D<float4> buf:register(t3); float4 main(float4 p:SV_Position):SV_Target {return buf.Load(int3(0,0,0))+float4(.125,0,0,0);}"));
+        feedback.passes.push_back(pass(4, "Texture2D<float4> buf:register(t3); float4 main(float4 p:SV_Position):SV_Target {return float4(buf.Load(int3(0,0,0)).r,0,0,1);}"));
+        first.graph = std::make_unique<swgraph::Graph>(first.dev.Get(), first.ctx.Get(), first.w, first.h, feedback);
+        first.render({64, 32, 1, 0, 0, 0, {0, 0}});
+        auto* retainedGraph = first.graph.get();
+        assert(first.apply_presentation(automatic, 64, 32) && first.graph.get() == retainedGraph);
+        first.render({64, 32, 1, 1, 1, 1, {0, 0}});
+        // The second feedback iteration must contain .25, not the reset value .125.
+        ComPtr<ID3D11Texture2D> graphBack, graphStaging;
+        assert(SUCCEEDED(first.swap->GetBuffer(0, IID_PPV_ARGS(&graphBack))));
+        D3D11_TEXTURE2D_DESC graphDesc{};
+        graphBack->GetDesc(&graphDesc);
+        graphDesc.Usage = D3D11_USAGE_STAGING;
+        graphDesc.BindFlags = 0;
+        graphDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        graphDesc.MiscFlags = 0;
+        assert(SUCCEEDED(first.dev->CreateTexture2D(&graphDesc, nullptr, &graphStaging)));
+        first.ctx->CopyResource(graphStaging.Get(), graphBack.Get());
+        D3D11_MAPPED_SUBRESOURCE graphMapped{};
+        assert(SUCCEEDED(first.ctx->Map(graphStaging.Get(), 0, D3D11_MAP_READ, 0, &graphMapped)));
+        assert(*static_cast<const uint16_t*>(graphMapped.pData) == 0x3400);
+        first.ctx->Unmap(graphStaging.Get(), 0);
     }
     assert(DestroyWindow(a) && DestroyWindow(b));
     // Wait for just the ready output; another output's event is not consumed.

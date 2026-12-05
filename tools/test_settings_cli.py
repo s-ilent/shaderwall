@@ -53,6 +53,13 @@ class SettingsCLI(unittest.TestCase):
         profile=self.root/'multi.ini';self.run_cli('--multi','--config',profile,'--pause-apps','Game.exe','--gpu-budget','25','--save-settings')
         result=self.run_cli('--multi','--config',profile,'--print-settings').stdout.decode('utf-8');self.assertIn('gpu_budget=25',result);self.assertIn('pause_apps=Game.exe',result)
 
+    def test_hdr_preference(self):
+        for mode in ((), ('--multi',)):
+            for flags, expected in (((), 'true'), (('--sdr',), 'false'), (('--hdr',), 'true')):
+                text = self.run_cli(*mode, '--no-config', '--print-settings', *flags).stdout.decode('utf-8')
+                # The CLI writes through stdout, which translates to CRLF on Windows.
+                self.assertIn('hdr=' + expected + '\n', text.replace('\r\n', '\n'))
+
     def test_sdr_precision(self):
         for mode in ((), ('--multi',)):
             for flag, value in (('--high-precision-sdr', 'true'), ('--standard-sdr', 'false')):

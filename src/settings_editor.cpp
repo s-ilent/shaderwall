@@ -652,9 +652,7 @@ struct Editor {
         swui::section("Display");
         swui::display_controls(s);
         if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
-            ImGui::PushStyleColor(ImGuiCol_Text, swtheme::color(appearance.colors().warning));
-            ImGui::TextWrapped("Windows HDR is not active.");
-            ImGui::PopStyleColor();
+            swui::caption("Windows HDR is off; using SDR until it is enabled.");
         }
         if (s.adaptiveResolution && s.gpuBudget <= 0 && draft.adapterBudget <= 0) swui::caption("Adaptive resolution needs a GPU budget.");
     }

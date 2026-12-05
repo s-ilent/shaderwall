@@ -19,10 +19,10 @@ int main(int argc, char** argv) {
     check(c.outputs.size() == 1);
     check(add(c, id2) == 1);
     check(c.outputs[1].name != c.outputs[0].name);
-    c.outputs[0].settings.hdr = true;
+    c.outputs[0].settings.hdr = false;
     c.outputs[0].settings.fps = 30;
     reset_override(c, 0);
-    check(!c.outputs[0].settings.hdr && c.outputs[0].settings.fps == 17 && c.outputs[0].settings.monitor == id);
+    check(c.outputs[0].settings.hdr && c.outputs[0].settings.fps == 17 && c.outputs[0].settings.monitor == id);
     auto original = c;
     auto changed = c;
     changed.outputs[0].settings.fps = 22;
@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     changed.outputs[0].settings.scale = .25;
     check(live_compatible(original, changed));
     changed = original;
-    changed.outputs[0].settings.hdr = true;
+    changed.outputs[0].settings.hdr = false;
     check(live_compatible(original, changed));
     changed = original;
     changed.defaults.gpuBudget = 0;

@@ -150,6 +150,12 @@ class MonitorProbe {
         if (hdrOutput && !hdr_active(raw.ColorSpace)) throw std::runtime_error("Windows HDR is not active on the selected monitor; enable it or omit --hdr");
         return swcolor::presentation_display(swcolor::describe(color_report(raw, name)), hdrOutput);
     }
+    // Unlike read_target(), an HDR preference does not require an HDR display.
+    // A failed HDR-capable probe is not evidence that Windows disabled HDR.
+    swcolor::Presentation read_presentation(bool allowHDR, bool highPrecisionSDR, bool preview = false) {
+        if (preview) return swcolor::select_presentation({}, false, false, true);
+        return swcolor::select_presentation(allowHDR ? read_color() : read_target(false), allowHDR, highPrecisionSDR);
+    }
     void print_color() {
         const auto raw = read();
         print(raw);

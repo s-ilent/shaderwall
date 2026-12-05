@@ -20,7 +20,7 @@ The editor opens with one tab per connected display, plus General and Library.
 | Page | Contents |
 |---|---|
 | General | Launch ShaderWall, open the screensaver dialog, open the session log, enable or disable start at sign-in, refresh displays, profile mode and disconnected-profile removal, workload suspension, shared adapter budget, defaults for new displays, appearance, system diagnostics. |
-| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, HDR, 10-bit SDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
+| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, Allow HDR, 10-bit SDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
 | Library | Local wallpaper collection, import, search, filters and thumbnail capture. See [wallpaper library](WALLPAPER-LIBRARY.md). |
 
 Displays are named from their EDID description. A display with no saved section uses the General defaults in all mode; editing it creates an override tied to its device interface path. Monitor identity is never guessed from enumeration order.
@@ -38,15 +38,17 @@ A compatible save notifies the running multi-output engine, which independently 
 | Change | Applied |
 |---|---|
 | Shader path | Queued per output, loaded transactionally. A failed load keeps the previous shader, animation and feedback state. |
-| Render scale, HDR mode, 10-bit SDR | Queued as one surface request. Failure before the composition commit leaves the current output untouched. A transient blank frame is possible. |
+| Render scale, Allow HDR, 10-bit SDR | Queued as one surface request. Failure before the composition commit leaves the current output untouched. A transient blank frame is possible. |
 | Frame rate, per-output GPU budget, pause, recovery, adaptive resolution | Applied to the running output. |
 | Monitor sections, section names, shared adapter budget, global workload policy | Require a restart. |
+
+**Allow HDR** is enabled for new profiles and follows the OS mode per display. Disabling it forces SDR. A presentation-only change preserves the shader and graph state when the output dimensions and desktop host are unchanged. A full attachment recovery can still reset animation and feedback. The runtime rechecks display metadata every two seconds.
 
 An accepted save starts a new animation and feedback simulation for a shader change and re-arms static presentation. Invalid replacements retain the known-good source; the saved profile still contains the requested path. Outputs apply independently, so a live update is not an all-monitor atomic commit. Loading is deferred during global pause, manual pause, lock and display-off. Shader compilation remains synchronous on the render thread, so an expensive import can delay other outputs.
 
 ## Preview
 
-Preview is explicit, uses the product renderer and graph implementation, and renders to a 320 x 180 application-owned target at most five times per second for 15 seconds. A static shader is drawn once and retained. Animated previews keep their final image. HDR previews render to FP16 and apply an SDR Reinhard mapping and sRGB encoding for display; that is not a physical HDR preview. No shader executes merely by selecting it.
+Preview is explicit, uses the product renderer and graph implementation, and renders to a 320 x 180 application-owned target at most five times per second for 15 seconds. A static shader is drawn once and retained. Animated previews keep their final image. All previews render directly to the virtual SDR target; the generated shader wrapper maps HDR-authored colour to SDR using the common display transform. No shader executes merely by selecting it.
 
 ## Validation
 

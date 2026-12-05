@@ -202,23 +202,20 @@ struct Output {
         pendingPath.reset();
         auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR});
         pendingMode.reset();
-        const bool pathChanged = candidatePath != path, hdrChanged = mode.hdr != settings.hdr;
-        const bool surfaceChanged = renderer->swap && (hdrChanged || (!mode.hdr && mode.highPrecisionSDR != renderer->highPrecisionSDR) || width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        // A bare Output (tests, editor preview) has no probe; the shader still
-        // needs a display description, so fall back to the neutral one.
-        const auto display = hdr ? hdr->read_target(mode.hdr) : swcolor::describe({});
+        const bool pathChanged = candidatePath != path;
+        // A bare Output (tests, editor preview) has no probe; use neutral SDR.
+        const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR) : swcolor::select_presentation({}, false, false);
+        const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
+        const bool surfaceChanged = renderer->swap && (resized || target.display.hdr() != renderer->hdr || target.highPrecisionSDR != renderer->highPrecisionSDR);
         std::unique_ptr<shader_source::Loaded> candidate;
-        if (pathChanged || hdrChanged || !lastGood) {
-            candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
-            if (hdrChanged && candidate->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata; select HLSL, GLSL or a mode-tagged SWP");
-        }
-        const bool resetShader = bool(candidate) || (surfaceChanged && bool(renderer->graph));
+        if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
+        const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), mode.hdr, resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, mode.highPrecisionSDR);
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR);
         } else if (candidate)
             renderer->load_prepared(*candidate);
         if (candidate) lastGood = std::move(candidate);
-        renderer->set_display(display);
+        renderer->set_display(target.display);
         path = std::move(candidatePath);
         settings.shader = std::move(requestedShader);
         settings.scale = mode.scale;
@@ -242,7 +239,7 @@ struct Output {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), settings.hdr, nullptr, settings.highPrecisionSDR);
+        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();
@@ -251,14 +248,14 @@ struct Output {
     }
     void attach(HINSTANCE instance, GpuPool& pool) {
         hdr = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-        const auto display = hdr->read_target(settings.hdr);
+        const auto target = hdr->read_presentation(settings.hdr, settings.highPrecisionSDR);
         host = desktop();
         if (!host.parent) throw std::runtime_error("No safe desktop host available");
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, settings.hdr, pool.get(monitor), initial_budget() > 0, settings.highPrecisionSDR);
-        renderer->set_display(display);
+        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR);
+        renderer->set_display(target.display);
         if (!lastGood)
             reload();
         else
@@ -286,7 +283,7 @@ struct Output {
         resolution.reset(settings.scale, attached);
         paused = true;
         reserved = false;
-        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (settings.hdr ? L"HDR" : L"SDR") << L")\n";
+        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (renderer->hdr ? L"HDR" : L"SDR") << L")\n";
     }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
@@ -302,11 +299,10 @@ struct Output {
         auto oldSettings = settings;
         auto oldPath = path;
         auto oldGood = std::move(lastGood);
-        const bool replace = newPath != oldPath || mode.hdr != oldSettings.hdr || !oldGood;
+        const bool replace = newPath != oldPath || !oldGood;
         try {
             if (replace) {
                 lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent));
-                if (mode.hdr != oldSettings.hdr && lastGood->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata");
             } else
                 lastGood = std::move(oldGood);
             path = std::move(newPath);
@@ -658,8 +654,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                 std::cerr << "Live profile rejected: " << e.what() << '\n';
             }
         }
-        if (changed || now >= nextTopology) {
-            changed = false;
+        if (changed || displayChanged || now >= nextTopology) {
+            changed = displayChanged = false;
             nextTopology = now + std::chrono::seconds(2);
             // A failed enumeration is not a disconnected desktop. Keep the
             // last complete topology and retry on the next normal poll.
@@ -739,7 +735,11 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (p->renderer && p->hdr && displayOn && !locked && now >= p->hdrCheck) {
                 p->hdrCheck = now + std::chrono::seconds(2);
                 try {
-                    p->renderer->set_display(p->hdr->read_target(p->settings.hdr));
+                    const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR);
+                    if (p->renderer->apply_presentation(target, static_cast<UINT>(p->monitor.area.right - p->monitor.area.left), static_cast<UINT>(p->monitor.area.bottom - p->monitor.area.top))) {
+                        p->reset_timing_after_surface();
+                        std::wcout << p->label << L": presentation changed to " << (p->renderer->hdr ? L"HDR" : L"SDR") << L'\n';
+                    }
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
                     p->defer(now);
@@ -937,7 +937,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                                                                                                                                                                                                                                        : "enabled")
                                                                                                                                                     : "off")
                                       << "\n"
-                                      << p->renderer->w << " x " << p->renderer->h << (p->settings.hdr ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
+                                      << p->renderer->w << " x " << p->renderer->h << (p->renderer->hdr ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
                 text << "State: " << (!p->available ? "disconnected" : !p->renderer       ? "recovering/unavailable"
                                              : global                                     ? "global pause"
                                              : locked                                     ? "session locked"

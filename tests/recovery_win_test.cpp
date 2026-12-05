@@ -23,10 +23,16 @@ int main() {
     assert(PostMessageW(control, taskbarCreated, 0, 0));
     assert(recovery_wait(Clock::now() + std::chrono::milliseconds(50)));
     assert(changed);
-    changed = false;
+    // A display change raises its own signal. Reattachment follows only when the
+    // monitor inventory actually differs, so the same display sets nothing else.
+    // recovery_wait pumps messages; it does not run the loop that clears the flag.
+    changed = displayChanged = false;
+    proc(control, WM_DISPLAYCHANGE, 0, 0);
+    assert(displayChanged && !changed);
+    displayChanged = false;
     assert(PostMessageW(control, WM_DISPLAYCHANGE, 0, 0));
     assert(recovery_wait(Clock::now() + std::chrono::milliseconds(50)));
-    assert(changed);
+    assert(displayChanged && !changed);
     auto icons = CreateWindowExW(0, wc.lpszClassName, L"Mock icons", WS_CHILD, 0, 0, 16, 16, control, nullptr, instance, nullptr);
     assert(icons);
     auto wall = CreateWindowExW(0, wc.lpszClassName, L"Mock wallpaper", WS_CHILD, 0, 0, 16, 16, control, nullptr, instance, nullptr);

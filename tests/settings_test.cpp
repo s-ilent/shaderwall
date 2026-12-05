@@ -10,7 +10,7 @@ int main() {
     auto test = [&](bool ok) {assert(ok);++passed; };
     auto bad = [&](const std::string& value) {try{(void)parse(value);return false;}catch(const std::runtime_error&){return true;} };
     const auto d = parse("version=1\n");
-    test(d.fps == 20 && d.scale == .5 && !d.hdr && d.pause && d.recovery && d.shader.empty() && d.monitor == "primary");
+    test(d.fps == 20 && d.scale == .5 && d.hdr && d.pause && d.recovery && d.shader.empty() && d.monitor == "primary");
     auto s = parse(u8"\uFEFF# comment\r\nversion=1\r\nshader=shader folder/星=abc #.glsl\r\nfps=23.75\r\nscale=0.375\r\nhdr=true\r\npause=false\r\nrecovery=false\r\nmonitor=\\\\?\\DISPLAY#DELL#1\r\n");
     test(s.shader == u8"shader folder/星=abc #.glsl");
     test(s.fps == 23.75 && s.scale == .375 && s.hdr && !s.pause && !s.recovery);
@@ -19,7 +19,7 @@ int main() {
     test(resolve_shader(s, "config/settings.ini", "app") == std::filesystem::u8path(u8"config/shader folder/星=abc #.glsl"));
     test(resolve_shader(d, "config/settings.ini", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
     auto h = d;
-    h.hdr = true;
+    h.hdr = false;
     test(resolve_shader(h, "config/settings.ini", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
     for (const auto* suffix : {"fps=nan", "fps=inf", "fps=60.01", "fps=0", "fps=20x", "fps= 20", "fps=20 ", "scale=0.01", "scale=1.1", "pause=1", "recovery=yes", "hdr=TRUE", "version=1", "monitor=DISPLAY1", "monitor=", "unknown=x", "shader=a\tb", "shader=\xc0\x80", "shader=\xed\xa0\x80", "shader=\xf4\x90\x80\x80", "shader=\xf0\x9f", "fps=20\nfps=21", "bad"}) test(bad(std::string("version=1\n") + suffix + "\n"));
     test(bad("version=2\n"));
@@ -36,7 +36,7 @@ int main() {
     different(&Settings::monitor, std::string("\\\\?\\DISPLAY#OTHER"));
     different(&Settings::fps, 21.);
     different(&Settings::scale, .25);
-    different(&Settings::hdr, true);
+    different(&Settings::hdr, false);
     different(&Settings::highPrecisionSDR, true);
     test(parse("version=1\nhigh_precision_sdr=true\n").highPrecisionSDR);
     test(!d.highPrecisionSDR && bad("version=1\nhigh_precision_sdr=1\n"));
@@ -48,7 +48,7 @@ int main() {
     different(&Settings::pauseApps, std::string("test.exe"));
     different(&Settings::gpuBudget, 25.);
     different(&Settings::fps, std::numeric_limits<double>::quiet_NaN());
-    test(serialize(d) == "version=1\nshader=\nmonitor=primary\nfps=20\nscale=0.5\nhdr=false\nhigh_precision_sdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
+    test(serialize(d) == "version=1\nshader=\nmonitor=primary\nfps=20\nscale=0.5\nhdr=true\nhigh_precision_sdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
     test(bad("version=1\ndevice=primary\n"));
     auto rejects_cli = [&](auto f) {bool rejected=false;try{f();}catch(const std::runtime_error&){rejected=true;}test(rejected); };
     test(swcli::number(L"17.5") == 17.5);

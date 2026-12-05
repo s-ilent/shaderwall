@@ -112,8 +112,7 @@ struct Renderer {
     }
     void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, bool mode, const shader_source::Loaded* replacement, bool precision = false) {
         if (!swap || !visual || !comp || !width || !height) throw std::runtime_error("Invalid live output reconfiguration");
-        if (mode != hdr && replacement && replacement->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC cannot establish HDR mode");
-        if ((mode != hdr || graph) && !replacement) throw std::runtime_error("Replacement shader required for HDR or graph reconfiguration");
+        if (graph && (width != w || height != h) && !replacement) throw std::runtime_error("Replacement shader required for graph resize");
         std::unique_ptr<Renderer> staged;
         if (replacement) {
             staged = std::make_unique<Renderer>(dev.Get(), ctx.Get(), width, height, mode, true, shared);
@@ -172,6 +171,14 @@ struct Renderer {
         displayInfo = next;
         if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
         cadence.presented = false;
+    }
+    // A presentation-only change keeps the pixel shader and graph feedback.
+    // The caller must discard any reservation on the old frame-latency handle.
+    bool apply_presentation(const swcolor::Presentation& target, UINT outputW, UINT outputH) {
+        const bool changed = target.display.hdr() != hdr || target.highPrecisionSDR != highPrecisionSDR;
+        if (changed) reconfigure(w, h, outputW, outputH, target.display.hdr(), nullptr, target.highPrecisionSDR);
+        set_display(target.display);
+        return changed;
     }
     void create_display_buffer() {
         D3D11_BUFFER_DESC bd{};

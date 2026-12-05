@@ -46,7 +46,7 @@ namespace fs = std::filesystem;
 static HANDLE stopEvent;
 static UINT taskbarCreated = 0;
 static swtray::Tray* activeTray = nullptr;
-static bool displayOn = true, locked = false, changed = false;
+static bool displayOn = true, locked = false, changed = false, displayChanged = false;
 static const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
 struct HrError : std::runtime_error {
     HRESULT code;
@@ -98,7 +98,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         EndPaint(w, &p);
         return 0;
     }
-    case WM_DISPLAYCHANGE: changed = true; return 0;
+    case WM_DISPLAYCHANGE: displayChanged = true; return 0;
     case WM_POWERBROADCAST:
         if (a == PBT_POWERSETTINGCHANGE) {
             auto* p = reinterpret_cast<POWERBROADCAST_SETTING*>(b);
@@ -405,7 +405,6 @@ int wmain(int argc, wchar_t** argv) {
             hdrProbe->print_color();
             return 0;
         }
-        if (hdr) hdrProbe->verify(true);
         stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!stopEvent) throw std::runtime_error("CreateEvent failed");
         SetConsoleCtrlHandler(ctrl, TRUE);
@@ -452,9 +451,9 @@ int wmain(int argc, wchar_t** argv) {
             swperf::GamePause gamePause;
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
-                auto display = preview && !hdr ? swcolor::preview_display() : hdrProbe->read_target(hdr);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, hdr, std::shared_ptr<SharedGpu>{}, adaptive, !preview && settings.highPrecisionSDR);
-                result->set_display(display);
+                const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview);
+                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.display.hdr(), std::shared_ptr<SharedGpu>{}, adaptive, target.highPrecisionSDR);
+                result->set_display(target.display);
                 return result;
             };
             auto show = [&]() {if(!preview&&!valid_host(host,hwnd))throw std::runtime_error("Desktop host disappeared before show");if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,preview?SW_SHOW:SW_SHOWNOACTIVATE);if(!preview&&!safe_order(host,hwnd)){if(owned_window(hwnd))ShowWindow(hwnd,SW_HIDE);throw std::runtime_error("Wallpaper is not below desktop icons");} };
@@ -493,7 +492,8 @@ int wmain(int argc, wchar_t** argv) {
             results.outputHeight = outH;
             results.shaderPath = fs::absolute(path).u8string();
             results.foregroundPause = pause;
-            results.hdrOutput = hdr;
+            results.hdrOutput = r->hdr;
+            results.highPrecisionSDR = r->highPrecisionSDR;
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
             int phase = -1, generation = 0;
@@ -546,7 +546,7 @@ int wmain(int argc, wchar_t** argv) {
                     retry.attempted();
                     std::cout << "Recovery attempt " << retry.attempts << '/' << swrecovery::Retry::max_attempts << '\n';
                     try {
-                        changed = false;
+                        changed = displayChanged = false;
                         auto available = monitors();
                         int selected = select_monitor(available, targetName);
                         if (selected < 0) throw std::runtime_error("Selected monitor unavailable or ambiguous");
@@ -558,6 +558,8 @@ int wmain(int argc, wchar_t** argv) {
                         outH = monitor.area.bottom - monitor.area.top;
                         hwnd = wallpaper_window(instance, host, monitor, false, outW, outH);
                         r = makeRenderer(scale);
+                        results.hdrOutput = r->hdr;
+                        results.highPrecisionSDR = r->highPrecisionSDR;
                         r->load_prepared(*lastGood);
                         desc = r->desc;
                         if (stats) nv = std::make_unique<Nvml>(telemetry, desc);
@@ -605,6 +607,7 @@ int wmain(int argc, wchar_t** argv) {
                 phase = results.add(p);
                 if (p.kind != "idle") {
                     r = makeRenderer(p.scale);
+                    if (r->hdr != results.hdrOutput || r->highPrecisionSDR != results.highPrecisionSDR) throw std::runtime_error("Display presentation changed during benchmark");
                     if (std::memcmp(&r->desc.AdapterLuid, &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
                     if (p.kind == "solid")
                         r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
@@ -655,6 +658,19 @@ int wmain(int argc, wchar_t** argv) {
                     hostCheck = now + std::chrono::milliseconds(250);
                     hostInvalid = hostInvalid || !valid_host(host, hwnd) || !safe_order(host, hwnd);
                 }
+                if (displayChanged) {
+                    displayChanged = false;
+                    hdrCheck = now;
+                    if (!preview) {
+                        try {
+                            const auto inventory = monitors();
+                            const int selected = select_monitor(inventory, targetName);
+                            changed = changed || selected < 0 || !swmulti_win::same(inventory[static_cast<size_t>(selected)], monitor);
+                        } catch (const MonitorEnumerationError&) {
+                            changed = true;
+                        }
+                    }
+                }
                 if (changed || hostInvalid) {
                     if (recover("desktop/display topology changed")) continue;
                     break;
@@ -662,8 +678,18 @@ int wmain(int argc, wchar_t** argv) {
                 if (hdrProbe && displayOn && !locked && now >= hdrCheck) {
                     hdrCheck = now + std::chrono::seconds(2);
                     try {
-                        auto display = preview && !hdr ? swcolor::preview_display() : hdrProbe->read_target(hdr);
-                        if (r) r->set_display(display);
+                        const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview);
+                        if (benchmark && (target.display.hdr() != results.hdrOutput || target.highPrecisionSDR != results.highPrecisionSDR)) throw std::runtime_error("Display presentation changed during benchmark");
+                        if (r) {
+                            if (r->apply_presentation(target, outW, outH)) {
+                                reservedReady = false;
+                                budget.reset(fps, adaptive ? settings.gpuBudget : 0, frame);
+                                period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
+                                due = last = now;
+                                results.hdrOutput = r->hdr;
+                                results.highPrecisionSDR = r->highPrecisionSDR;
+                            }
+                        }
                     } catch (const std::exception& e) {
                         std::cerr << e.what() << '\n';
                         if (recover("HDR output unavailable")) continue;

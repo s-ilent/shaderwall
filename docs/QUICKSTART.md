@@ -16,7 +16,7 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 2. Optional: `python tools\imgui_dependency.py fetch` to prepare the settings editor build.
 3. `build.cmd`.
 
-The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe`. `build.cmd` copies `shaders` and `fixtures` beside them, so `build\bin` runs directly.
+The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe`. `build.cmd` installs `shaders` and `fixtures` beside them, so `build\bin` runs directly.
 
 Stage a portable tree with `python tools\stage.py --variant runtime`. This writes `dist\ShaderWall-<version>-win-x64\`.
 
@@ -62,4 +62,5 @@ Right-click `ShaderWall.scr` and choose Install, then select it in Windows Scree
 - [docs/RELEASE-GATES.md](RELEASE-GATES.md)
 
 Configuration files now use TOML. Recreate old INI profiles in the editor or with `--save-settings`; the old files are not deleted. `--print-settings` emits TOML. Quote text values and use `[[monitors]]` entries with `name` and `device`.
+
 

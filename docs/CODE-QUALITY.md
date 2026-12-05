@@ -32,8 +32,8 @@ UNAVAILABLE and never counts as a pass. Any FAIL exits non-zero.
 | dxc, fxc, glslang | Vulkan SDK 1.4.363.0 | shader checks stay in the gate |
 
 `tools/verify.py` emits `build/compile_commands.json` through clang-cl using the
-same defines and include paths as the build, so tidy analyses the real
-configuration rather than an approximation.
+same defines and include paths as `build.zig`, so tidy analyses the source
+configuration rather than an approximation. The product and test build uses Zig.
 
 ## Configuration
 
@@ -61,7 +61,7 @@ number changing.
 |---|---|---|
 | `misc-include-cleaner` | 576 | Accepted. Header-only design; declarations arrive transitively. |
 | `bugprone-signed-bitwise` | 114 | Accepted. Win32 flag arithmetic. |
-| `portability-avoid-pragma-once` | 97 | False positive. MSVC-only project. |
+| `portability-avoid-pragma-once` | 97 | False positive for the Zig and MSVC Windows targets. |
 | `bugprone-invalid-enum-default-initialization` | 16 | Accepted. D3D structs filled before use. |
 | `bugprone-empty-catch` | 12 | Accepted. Malformed-metadata paths, documented per site. |
 | `performance-no-int-to-ptr` | 11 | Inapplicable. LPARAM callback contract. |
@@ -115,4 +115,5 @@ Static analysis cannot establish visual or runtime correctness.
 
 Warnings are recorded and classified, never silenced with `NOLINT` to obtain a
 green report. New errors fail the quick stage.
+
 

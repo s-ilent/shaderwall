@@ -42,7 +42,7 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 3. Optional, for the settings editor: run `python tools\imgui_dependency.py fetch`. This needs Git and network access and pins Dear ImGui 1.92.5.
 4. Run `build.cmd`.
 
-The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`, plus `ShaderWallSettings.exe` when the ImGui dependency is present. `build.cmd` copies `shaders` and `fixtures` beside them, so `build\bin` runs directly. Package a portable tree with:
+The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr`, plus `ShaderWallSettings.exe` when the ImGui dependency is present. `build.cmd` installs `shaders` and `fixtures` beside them, so `build\bin` runs directly. Package a portable tree with:
 
 ```bat
 python tools\stage.py --variant runtime
@@ -158,4 +158,5 @@ The settings editor uses Dear ImGui, which is licensed under the MIT Licence. It
 | [src/multi_settings.h](src/multi_settings.h) | Profile format and monitor-section limits. |
 | [src/display_controls.h](src/display_controls.h) | Per-display controls exposed by the editor. |
 | [LICENSE](LICENSE) | GNU General Public License version 3. |
+
 

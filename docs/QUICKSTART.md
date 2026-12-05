@@ -24,6 +24,8 @@ The build writes `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and
 3. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. Set `hdr=true` only on a monitor whose Windows HDR mode is active.
 4. Run `ShaderWall.exe --multi`.
 
+For 10-bit SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. This is ignored for HDR output; use `--standard-sdr` to restore the 8-bit SDR path.
+
 A bounded run is the safer first test: `ShaderWall.exe --all --seconds 15` exits on its own. Pressing Escape closes a `--preview` window.
 
 With a saved default profile, `ShaderWall.exe` without arguments starts the multi-output controller. `ShaderWall.exe --help` lists the single-output options, including benchmarks and diagnostics.

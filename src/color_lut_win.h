@@ -37,7 +37,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
         if (FAILED(hr) && errors) throw std::runtime_error("Colour LUT baker: " + std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()));
         require(hr, "Colour LUT compilation");
-        require(dev->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&baker), "Colour LUT compute shader");
+        require(dev->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &baker), "Colour LUT compute shader");
         D3D11_TEXTURE3D_DESC tex{};
         tex.Width = tex.Height = tex.Depth = lutSize;
         tex.MipLevels = 1;
@@ -45,56 +45,57 @@ void main(uint3 id : SV_DispatchThreadID) {
         tex.Usage = D3D11_USAGE_DEFAULT;
         tex.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
         Microsoft::WRL::ComPtr<ID3D11Texture3D> texture;
-        require(dev->CreateTexture3D(&tex,nullptr,&texture), "Colour LUT texture");
-        require(dev->CreateUnorderedAccessView(texture.Get(),nullptr,&uav), "Colour LUT UAV");
-        require(dev->CreateShaderResourceView(texture.Get(),nullptr,&srv), "Colour LUT SRV");
+        require(dev->CreateTexture3D(&tex, nullptr, &texture), "Colour LUT texture");
+        require(dev->CreateUnorderedAccessView(texture.Get(), nullptr, &uav), "Colour LUT UAV");
+        require(dev->CreateShaderResourceView(texture.Get(), nullptr, &srv), "Colour LUT SRV");
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(DisplayInfo);
         bd.Usage = D3D11_USAGE_DEFAULT;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        require(dev->CreateBuffer(&bd,nullptr,&constants), "Colour LUT constants");
+        require(dev->CreateBuffer(&bd, nullptr, &constants), "Colour LUT constants");
         D3D11_SAMPLER_DESC sd{};
         sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
         sd.MaxAnisotropy = 1;
-        require(dev->CreateSamplerState(&sd,&sampler), "Colour LUT sampler");
+        require(dev->CreateSamplerState(&sd, &sampler), "Colour LUT sampler");
     }
-public:
+
+  public:
     unsigned bake_count() const { return bakes; }
     void reset() { *this = DisplayLut{}; }
     static void unbind(ID3D11DeviceContext* ctx) {
         ID3D11ShaderResourceView* v = nullptr;
         ID3D11SamplerState* s = nullptr;
-        ctx->PSSetShaderResources(8,1,&v);
-        ctx->PSSetSamplers(8,1,&s);
+        ctx->PSSetShaderResources(8, 1, &v);
+        ctx->PSSetSamplers(8, 1, &s);
     }
     void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display) {
         if (!sampler) initialize(dev);
         const auto key = lut_target(display);
-        if (!valid || !same_lut_target(last,key)) {
+        if (!valid || !same_lut_target(last, key)) {
             unbind(ctx);
-            ctx->UpdateSubresource(constants.Get(),0,nullptr,&key,0,0);
+            ctx->UpdateSubresource(constants.Get(), 0, nullptr, &key, 0, 0);
             auto* cb = constants.Get();
             auto* output = uav.Get();
-            ctx->CSSetConstantBuffers(7,1,&cb);
-            ctx->CSSetUnorderedAccessViews(0,1,&output,nullptr);
-            ctx->CSSetShader(baker.Get(),nullptr,0);
-            constexpr UINT groups = (lutSize+3)/4;
-            ctx->Dispatch(groups,groups,groups);
+            ctx->CSSetConstantBuffers(7, 1, &cb);
+            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+            ctx->CSSetShader(baker.Get(), nullptr, 0);
+            constexpr UINT groups = (lutSize + 3) / 4;
+            ctx->Dispatch(groups, groups, groups);
             output = nullptr;
             cb = nullptr;
-            ctx->CSSetUnorderedAccessViews(0,1,&output,nullptr);
-            ctx->CSSetConstantBuffers(7,1,&cb);
-            ctx->CSSetShader(nullptr,nullptr,0);
+            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+            ctx->CSSetConstantBuffers(7, 1, &cb);
+            ctx->CSSetShader(nullptr, nullptr, 0);
             last = key;
             valid = true;
             ++bakes;
         }
         auto* v = srv.Get();
         auto* s = sampler.Get();
-        ctx->PSSetShaderResources(8,1,&v);
-        ctx->PSSetSamplers(8,1,&s);
+        ctx->PSSetShaderResources(8, 1, &v);
+        ctx->PSSetSamplers(8, 1, &s);
     }
 };
 }

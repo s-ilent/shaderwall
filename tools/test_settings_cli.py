@@ -53,6 +53,12 @@ class SettingsCLI(unittest.TestCase):
         profile=self.root/'multi.ini';self.run_cli('--multi','--config',profile,'--pause-apps','Game.exe','--gpu-budget','25','--save-settings')
         result=self.run_cli('--multi','--config',profile,'--print-settings').stdout.decode('utf-8');self.assertIn('gpu_budget=25',result);self.assertIn('pause_apps=Game.exe',result)
 
+    def test_sdr_precision(self):
+        for mode in ((), ('--multi',)):
+            for flag, value in (('--high-precision-sdr', 'true'), ('--standard-sdr', 'false')):
+                text = self.run_cli(*mode, '--no-config', '--print-settings', flag).stdout.decode('utf-8')
+                self.assertIn('high_precision_sdr=' + value, text)
+
     def test_relative_shader(self):
         folder=self.root/'settings';folder.mkdir();self.config=folder/'profile.ini'
         self.config.write_text('version=1\nshader=../'+self.shader.name+'\n',encoding='utf-8')

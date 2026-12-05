@@ -20,7 +20,7 @@ The editor opens with one tab per connected display, plus General and Library.
 | Page | Contents |
 |---|---|
 | General | Launch ShaderWall, open the screensaver dialog, open the session log, enable or disable start at sign-in, refresh displays, profile mode and disconnected-profile removal, workload suspension, shared adapter budget, defaults for new displays, appearance, system diagnostics. |
-| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, HDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
+| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, HDR, 10-bit SDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
 | Library | Local wallpaper collection, import, search, filters and thumbnail capture. See [wallpaper library](WALLPAPER-LIBRARY.md). |
 
 Displays are named from their EDID description. A display with no saved section uses the General defaults in all mode; editing it creates an override tied to its device interface path. Monitor identity is never guessed from enumeration order.
@@ -38,7 +38,7 @@ A compatible save notifies the running multi-output engine, which independently 
 | Change | Applied |
 |---|---|
 | Shader path | Queued per output, loaded transactionally. A failed load keeps the previous shader, animation and feedback state. |
-| Render scale, HDR mode | Queued as one surface request. Failure before the composition commit leaves the current output untouched. A transient blank frame is possible. |
+| Render scale, HDR mode, 10-bit SDR | Queued as one surface request. Failure before the composition commit leaves the current output untouched. A transient blank frame is possible. |
 | Frame rate, per-output GPU budget, pause, recovery, adaptive resolution | Applied to the running output. |
 | Monitor sections, section names, shared adapter budget, global workload policy | Require a restart. |
 

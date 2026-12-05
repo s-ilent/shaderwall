@@ -234,7 +234,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 1; i < argc; ++i) {
             std::wstring a = argv[i];
             if (a == L"--help") {
-                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
+                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
                 return 0;
             }
             if (a == L"--config") {
@@ -332,6 +332,8 @@ int wmain(int argc, wchar_t** argv) {
                 hdr = true;
             else if (a == L"--sdr")
                 hdr = false;
+            else if (a == L"--high-precision-sdr" || a == L"--standard-sdr")
+                settings.highPrecisionSDR = a == L"--high-precision-sdr";
             else if (a == L"--recover")
                 recovery = true;
             else if (a == L"--no-recovery")
@@ -451,7 +453,7 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 auto display = preview && !hdr ? swcolor::preview_display() : hdrProbe->read_target(hdr);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, hdr, std::shared_ptr<SharedGpu>{}, adaptive);
+                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, hdr, std::shared_ptr<SharedGpu>{}, adaptive, !preview && settings.highPrecisionSDR);
                 result->set_display(display);
                 return result;
             };

@@ -50,6 +50,7 @@ struct Renderer {
     bool instrumented = false;
     bool adaptive = false;
     bool hdr = false;
+    bool highPrecisionSDR = false;
     std::shared_ptr<SharedGpu> shared;
     swstatic::Latch cadence;
     std::shared_ptr<ComPtr<ID3D11PixelShader>> shaderLease;
@@ -68,20 +69,31 @@ struct Renderer {
             if (ready) CloseHandle(ready);
         }
     };
-    void prepare_surface(SurfaceCandidate& out, IDXGIFactory2* factory, UINT width, UINT height, bool mode) {
+    void prepare_surface(SurfaceCandidate& out, IDXGIFactory2* factory, UINT width, UINT height, bool mode, bool precision = false) {
         DXGI_SWAP_CHAIN_DESC1 sc{};
         sc.Width = width;
         sc.Height = height;
-        sc.Format = mode ? swhdr::format : DXGI_FORMAT_B8G8R8A8_UNORM;
+        const bool packed = !mode && precision;
+        sc.Format = mode ? swhdr::format : packed ? DXGI_FORMAT_R10G10B10A2_UNORM
+                                                  : DXGI_FORMAT_B8G8R8A8_UNORM;
         sc.SampleDesc.Count = 1;
         sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         sc.BufferCount = 2;
         sc.Scaling = DXGI_SCALING_STRETCH;
         sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        sc.AlphaMode = packed ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
         sc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         check(factory->CreateSwapChainForComposition(dev.Get(), &sc, nullptr, &out.swap), "Composition swapchain");
         if (mode) swhdr::configure(out.swap.Get());
+        if (packed) {
+            ComPtr<IDXGISwapChain3> chain;
+            check(out.swap.As(&chain), "10-bit SDR swapchain interface");
+            constexpr auto space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+            UINT support = 0;
+            check(chain->CheckColorSpaceSupport(space, &support), "10-bit SDR colour-space support");
+            if (!(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) throw std::runtime_error("10-bit SDR presentation unsupported; disable 10-bit SDR");
+            check(chain->SetColorSpace1(space), "10-bit SDR colour space");
+        }
         ComPtr<IDXGISwapChain2> s2;
         check(out.swap.As(&s2), "Composition swapchain2");
         check(s2->SetMaximumFrameLatency(1), "Composition frame latency");
@@ -97,7 +109,7 @@ struct Renderer {
         m._22 = float(outputH) / height;
         return m;
     }
-    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, bool mode, const shader_source::Loaded* replacement) {
+    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, bool mode, const shader_source::Loaded* replacement, bool precision = false) {
         if (!swap || !visual || !comp || !width || !height) throw std::runtime_error("Invalid live output reconfiguration");
         if (mode != hdr && replacement && replacement->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC cannot establish HDR mode");
         if ((mode != hdr || graph) && !replacement) throw std::runtime_error("Replacement shader required for HDR or graph reconfiguration");
@@ -118,7 +130,7 @@ struct Renderer {
         check(dx->GetAdapter(&adapter), "Resize adapter");
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "Resize factory");
-        prepare_surface(next, factory.Get(), width, height, mode);
+        prepare_surface(next, factory.Get(), width, height, mode, precision);
         // Both visual properties are submitted in one DirectComposition transaction.
         try {
             check(visual->SetContent(next.swap.Get()), "Replacement visual content");
@@ -138,6 +150,7 @@ struct Renderer {
         w = width;
         h = height;
         hdr = mode;
+        highPrecisionSDR = precision;
         if (staged) {
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
@@ -177,7 +190,7 @@ struct Renderer {
         DXGI_QUERY_VIDEO_MEMORY_INFO i{};
         return memoryAdapter && SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) ? double(i.CurrentUsage) / 1048576. : na();
     }
-    Renderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument = false, bool hdrMode = false, std::shared_ptr<SharedGpu> gpu = {}, bool adaptiveMode = false) : w(width), h(height), instrumented(instrument), adaptive(adaptiveMode), hdr(hdrMode), shared(std::move(gpu)) {
+    Renderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument = false, bool hdrMode = false, std::shared_ptr<SharedGpu> gpu = {}, bool adaptiveMode = false, bool precision = false) : w(width), h(height), instrumented(instrument), adaptive(adaptiveMode), hdr(hdrMode), highPrecisionSDR(precision), shared(std::move(gpu)) {
         if (shared) {
             dev = shared->dev;
             ctx = shared->ctx;
@@ -193,8 +206,11 @@ struct Renderer {
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
         SurfaceCandidate initial;
-        prepare_surface(initial, factory.Get(), w, h, hdr);
-        if (hdr) std::cout << "Output: FP16 linear scRGB (1.0 white = 80 nits)\n";
+        prepare_surface(initial, factory.Get(), w, h, hdr, highPrecisionSDR);
+        if (hdr)
+            std::cout << "Output: FP16 linear scRGB (1.0 white = 80 nits)\n";
+        else if (highPrecisionSDR)
+            std::cout << "Output: packed 10-bit SDR Rec.709\n";
         check(DCompositionCreateDevice(dx.Get(), IID_PPV_ARGS(&comp)), "DirectComposition");
         check(comp->CreateTargetForHwnd(hwnd, TRUE, &target), "composition target");
         check(comp->CreateVisual(&visual), "visual");

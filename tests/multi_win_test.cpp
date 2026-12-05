@@ -95,7 +95,41 @@ int main() {
         assert(first.hdr && first.w == 32 && first.visual.Get() == oldVisual && second.swap.Get() == otherSwap);
         DXGI_SWAP_CHAIN_DESC1 changed{};
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
-        first.reconfigure(64, 32, 64, 32, false, &hdrCode);
+        first.reconfigure(64, 32, 64, 32, false, &hdrCode, true);
+        assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == third.ps.Get());
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R10G10B10A2_UNORM && changed.AlphaMode == DXGI_ALPHA_MODE_IGNORE);
+        {
+            first.load_text("void mainImage(out float4 c,float2 p){c=float4((512+floor(p.x))/1023.0,0.25,0.75,1);}");
+            first.render({64, 32, 1, 0, 0, 0, {0, 0}});
+            first.ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ComPtr<ID3D11Texture2D> back, staging;
+            assert(SUCCEEDED(first.swap->GetBuffer(0, IID_PPV_ARGS(&back))));
+            D3D11_TEXTURE2D_DESC td{};
+            back->GetDesc(&td);
+            td.Usage = D3D11_USAGE_STAGING;
+            td.BindFlags = 0;
+            td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            td.MiscFlags = 0;
+            assert(SUCCEEDED(first.dev->CreateTexture2D(&td, nullptr, &staging)));
+            first.ctx->CopyResource(staging.Get(), back.Get());
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            assert(SUCCEEDED(first.ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)));
+            const auto* pixels = static_cast<const uint32_t*>(mapped.pData);
+            for (unsigned x = 0; x < 64; ++x) {
+                const auto value = pixels[x];
+                assert((value & 1023u) == 512 + x);
+                assert(((value >> 10) & 1023u) == 256);
+                assert(((value >> 20) & 1023u) == 767);
+                assert((value >> 30) == 3);
+            }
+            first.ctx->Unmap(staging.Get(), 0);
+            first.load_text(sameSource);
+        }
+        first.reconfigure(48, 24, 64, 32, false, nullptr, true);
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R10G10B10A2_UNORM);
+        assert(first.ps.Get() == third.ps.Get());
+        first.reconfigure(64, 32, 64, 32, false, nullptr, false);
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_B8G8R8A8_UNORM);
         assert(!first.hdr && first.ps.Get() == third.ps.Get());
     }
     assert(DestroyWindow(a) && DestroyWindow(b));

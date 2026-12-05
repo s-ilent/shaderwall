@@ -22,19 +22,18 @@ Launching `/s` manually is not a lock test; Windows owns locking, authentication
 
 ## Settings
 
-Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.ini` and are written atomically only when OK is chosen. Fields:
+Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.ini` and are written atomically only when OK is chosen. Version 2 fields:
 
 | Field | Meaning |
 |---|---|
-| `sdr` | Shader used on SDR outputs. Blank selects the embedded moving shader. |
-| `hdr` | Shader used on HDR outputs. |
+| `shader` | One shader for all outputs and the preview. Blank selects the embedded moving shader. |
 | `fps` | 1–60, default 20. |
 | `scale` | 0.1–1, default 0.5. |
-| `advanced` | Enables HDR output where the monitor reports HDR active. |
+| `hdr` | Allow HDR when Windows HDR is active (default true). |
 
 Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl`, `.dxbc` or `.swp`; compile GLSL and JSON with the offline tools before use. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
 
-HDR output is explicit FP16 scRGB and only activates on outputs that report HDR. Preview is SDR. Invalid settings fall back to defaults in memory; the file is untouched until the dialog is saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
+Presentation uses the same display policy as wallpapers: SDR on ordinary displays, FP16 scRGB when HDR is allowed and active. If display metadata cannot be queried, the saver uses the nominal SDR target. The preview always uses the virtual SDR target. Source-declared HDR shaders are mapped by the host for either destination. Older version-1 profiles with separate SDR/HDR paths are intentionally not migrated; reopen `/c` and select the shader once. Invalid settings fall back to defaults in memory; the file is untouched until the dialog is saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
 
 ## Coordination and exit
 

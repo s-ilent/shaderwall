@@ -171,7 +171,7 @@ struct Output {
     HPOWERNOTIFY power = nullptr;
     std::unique_ptr<Renderer> renderer;
     std::shared_ptr<SharedGpu> gpu;
-    bool hdr = false, reserved = false;
+    bool reserved = false;
     std::unique_ptr<swhdr::MonitorProbe> colorProbe;
     int width = 0, height = 0;
     uint32_t frame = 0;
@@ -192,14 +192,25 @@ swsaver::Config load_config() {
     return swsaver::parse(swfile::read(p, swsettings::max_bytes, "screensaver settings"));
 #endif
 }
+swcolor::Presentation saver_presentation(Output& o, const swsaver::Config& cfg) {
+    if (!o.colorProbe) return swcolor::select_presentation({}, false, false, true);
+    try {
+        return o.colorProbe->read_presentation(cfg.allowHDR, false);
+    } catch (const std::runtime_error& e) {
+        diagnostic(e);
+        // Missing display metadata must not prevent the ordinary SDR saver.
+        return swcolor::select_presentation({}, false, false);
+    }
+}
 void initialize(Output& o, const swsaver::Config& cfg) {
     o.renderer.reset();
     o.reserved = false;
     o.frame = 0;
     const auto w = static_cast<UINT>(std::max(1., std::round(o.width * cfg.scale))), h = static_cast<UINT>(std::max(1., std::round(o.height * cfg.scale)));
-    auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, o.hdr, o.gpu);
-    r->set_display(o.colorProbe ? o.colorProbe->read_target(o.hdr) : swcolor::preview_display());
-    const auto& path = o.hdr ? cfg.hdr : cfg.sdr;
+    const auto target = saver_presentation(o, cfg);
+    auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.display.hdr(), o.gpu);
+    r->set_display(target.display);
+    const auto& path = cfg.shader;
     if (path.empty())
         r->load_text(swsaver::default_shader);
     else {
@@ -265,13 +276,6 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         if (full) {
             o->power = RegisterPowerSettingNotification(o->window, &displayState, DEVICE_NOTIFY_WINDOW_HANDLE);
             o->colorProbe = std::make_unique<swhdr::MonitorProbe>(d.name);
-            if (cfg.advanced) {
-                try {
-                    o->hdr = swhdr::hdr_active(o->colorProbe->read().ColorSpace);
-                } catch (const std::exception& e) {
-                    diagnostic(e);
-                }
-            }
         }
         try {
             if (full) o->gpu = adapters.get(d.name);
@@ -333,7 +337,12 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
             for (auto& o : outputs) {
                 if (!o->renderer) continue;
                 try {
-                    o->renderer->set_display(o->colorProbe->read_target(o->hdr));
+                    const auto target = saver_presentation(*o, cfg);
+                    if (o->renderer->apply_presentation(target, static_cast<UINT>(o->width), static_cast<UINT>(o->height))) {
+                        // The replacement swapchain has a different frame-latency handle.
+                        o->reserved = false;
+                        o->due = now;
+                    }
                 } catch (const std::exception& e) {
                     diagnostic(e);
                     stop();
@@ -401,11 +410,10 @@ std::wstring edit(HWND w, int id) {
     return s;
 }
 void populate(HWND w, const swsaver::Config& c) {
-    SetDlgItemTextW(w, IDC_SDR, fs::u8path(c.sdr).c_str());
-    SetDlgItemTextW(w, IDC_HDR, fs::u8path(c.hdr).c_str());
+    SetDlgItemTextW(w, IDC_SHADER, fs::u8path(c.shader).c_str());
     SetDlgItemTextW(w, IDC_FPS, std::to_wstring(c.fps).c_str());
     SetDlgItemTextW(w, IDC_SCALE, std::to_wstring(c.scale).c_str());
-    CheckDlgButton(w, IDC_ENABLE_HDR, c.advanced ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(w, IDC_ENABLE_HDR, c.allowHDR ? BST_CHECKED : BST_UNCHECKED);
 }
 void browse(HWND w, int id) {
     std::wstring path(32768, L'\0');
@@ -429,18 +437,15 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             switch (LOWORD(a)) {
             case IDCANCEL: EndDialog(w, 0); return TRUE;
             case IDC_RESET: populate(w, {}); return TRUE;
-            case IDC_BROWSE_SDR: browse(w, IDC_SDR); return TRUE;
-            case IDC_BROWSE_HDR: browse(w, IDC_HDR); return TRUE;
+            case IDC_BROWSE_SHADER: browse(w, IDC_SHADER); return TRUE;
             case IDOK: {
                 swsaver::Config c;
-                c.sdr = fs::path(edit(w, IDC_SDR)).u8string();
-                c.hdr = fs::path(edit(w, IDC_HDR)).u8string();
+                c.shader = fs::path(edit(w, IDC_SHADER)).u8string();
                 c.fps = swcli::number(edit(w, IDC_FPS));
                 c.scale = swcli::number(edit(w, IDC_SCALE));
-                c.advanced = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
+                c.allowHDR = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
                 swsaver::validate(c);
-                for (auto* p : {&c.sdr, &c.hdr})
-                    if (!p->empty() && !fs::is_regular_file(fs::u8path(*p))) throw std::runtime_error("Selected shader file does not exist");
+                if (!c.shader.empty() && !fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected shader file does not exist");
                 swsettings::atomic_save_bytes(config_path(), swsaver::serialize(c));
                 EndDialog(w, 0);
                 return TRUE;

@@ -48,22 +48,20 @@ inline Invocation parse_args(std::vector<std::wstring> a) {
     throw std::runtime_error("Invalid screensaver arguments");
 }
 struct Config {
-    std::string sdr, hdr;
+    std::string shader;
     double fps = 20, scale = .5;
-    bool advanced = false;
+    bool allowHDR = true;
 };
 inline void validate(const Config& c) {
     if (!std::isfinite(c.fps) || c.fps < 1 || c.fps > 60 || !std::isfinite(c.scale) || c.scale < .1 || c.scale > 1) throw std::runtime_error("FPS must be 1..60 and scale 0.1..1");
-    for (const auto* p : {&c.sdr, &c.hdr}) {
-        if (!swsettings::utf8(*p)) throw std::runtime_error("Invalid shader path");
-        if (p->empty()) continue;
-        auto path = std::filesystem::u8path(*p);
-        auto ext = path.extension().string();
-        for (auto& ch : ext)
-            if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
-        if (ext != ".hlsl" && ext != ".dxbc" && ext != ".swp") throw std::runtime_error("Screensaver requires HLSL, DXBC or SWP (precompile GLSL first)");
-        if (!path.is_absolute()) throw std::runtime_error("Screensaver shader path must be absolute");
-    }
+    if (!swsettings::utf8(c.shader)) throw std::runtime_error("Invalid shader path");
+    if (c.shader.empty()) return;
+    auto path = std::filesystem::u8path(c.shader);
+    auto ext = path.extension().string();
+    for (auto& ch : ext)
+        if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    if (ext != ".hlsl" && ext != ".dxbc" && ext != ".swp") throw std::runtime_error("Screensaver requires HLSL, DXBC or SWP (precompile GLSL first)");
+    if (!path.is_absolute()) throw std::runtime_error("Screensaver shader path must be absolute");
 }
 inline Config parse(std::string text) {
     if (text.size() > swsettings::max_bytes) throw std::runtime_error("Screensaver settings too large");
@@ -81,17 +79,15 @@ inline Config parse(std::string text) {
         auto k = line.substr(0, eq), v = line.substr(eq + 1);
         if (!seen.insert(k).second) throw std::runtime_error("Duplicate screensaver setting");
         if (k == "version") {
-            if (v != "1") throw std::runtime_error("Unsupported screensaver settings version");
-        } else if (k == "sdr_shader")
-            c.sdr = v;
-        else if (k == "hdr_shader")
-            c.hdr = v;
+            if (v != "2") throw std::runtime_error("Unsupported screensaver settings version; reselect the shader in /c");
+        } else if (k == "shader")
+            c.shader = v;
         else if (k == "fps")
             c.fps = swsettings::number(v);
         else if (k == "scale")
             c.scale = swsettings::number(v);
         else if (k == "hdr")
-            c.advanced = swsettings::boolean(v);
+            c.allowHDR = swsettings::boolean(v);
         else
             throw std::runtime_error("Unknown screensaver setting: " + k);
     }
@@ -103,7 +99,7 @@ inline std::string serialize(const Config& c) {
     validate(c);
     std::ostringstream o;
     o.imbue(std::locale::classic());
-    o << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha << "version=1\nsdr_shader=" << c.sdr << "\nhdr_shader=" << c.hdr << "\nfps=" << c.fps << "\nscale=" << c.scale << "\nhdr=" << c.advanced << '\n';
+    o << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha << "version=2\nshader=" << c.shader << "\nfps=" << c.fps << "\nscale=" << c.scale << "\nhdr=" << c.allowHDR << '\n';
     auto s = o.str();
     if (s.size() > swsettings::max_bytes) throw std::runtime_error("Screensaver settings too large");
     return s;

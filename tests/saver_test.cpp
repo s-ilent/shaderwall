@@ -16,22 +16,25 @@ int main() {
     ok(parse_args({L"/P:0xAb"}).parent == 171);
     ok(parse_args({L"/p:3"}).mode == Mode::Preview);
     for (auto a : std::vector<std::vector<std::wstring>>{{L"/p"}, {L"/p:0"}, {L"/p:-1"}, {L"/p:0x"}, {L"/p:xyz"}, {L"/s", L"1"}, {L"/a"}, {L"/c:"}, {L"/p:1", L"2"}, {L"/p:99999999999999999999999999999999"}}) rejects([&] { parse_args(a); });
-    auto c = parse("version=1\n");
-    ok(c.fps == 20 && c.scale == .5 && !c.advanced && c.sdr.empty());
+    auto c = parse("version=2\n");
+    ok(c.fps == 20 && c.scale == .5 && c.allowHDR && c.shader.empty());
     c = parse("\xef\xbb\xbf"
-              "version=1\r\nfps=30\r\nscale=0.25\r\nhdr=true\r\n");
-    ok(c.fps == 30 && c.scale == .25 && c.advanced);
+              "version=2\r\nfps=30\r\nscale=0.25\r\nhdr=false\r\n");
+    ok(c.fps == 30 && c.scale == .25 && !c.allowHDR);
     ok(serialize(parse(serialize(c))) == serialize(c));
 #ifdef _WIN32
-    c.sdr = u8"C:\\shaders\\\u65e5\u672c.hlsl";
-    c.hdr = "C:\\a.swp";
+    c.shader = u8"C:\\shaders\\\u65e5\u672c.hlsl";
 #else
-    c.sdr = u8"/shaders/\u65e5\u672c.hlsl";
-    c.hdr = "/a.swp";
+    c.shader = u8"/shaders/\u65e5\u672c.hlsl";
 #endif
-    ok(parse(serialize(c)).sdr == c.sdr);
-    ok(parse(serialize(c)).hdr == c.hdr);
-    for (const std::string s : {"", "version=2\n", "version=1\nfps=0\n", "version=1\nfps=nan\n", "version=1\nscale=2\n", "version=1\nhdr=yes\n", "version=1\nhdr=true\nhdr=false\n", "version=1\nunknown=x\n", "version=1\nsdr_shader=relative.hlsl\n", "version=1\nsdr_shader=a.glsl\n", "version=1\nsdr_shader=bad\tpath\n"}) rejects([&] { parse(s); });
+    ok(parse(serialize(c)).shader == c.shader);
+    ok(!parse(serialize(c)).allowHDR);
+    c.shader = std::filesystem::u8path(c.shader).replace_extension(".swp").u8string();
+    ok(parse(serialize(c)).shader == c.shader);
+    c.shader = std::filesystem::u8path(c.shader).replace_extension(".glsl").u8string();
+    rejects([&] { serialize(c); });
+    ok(serialize(Config{}) == "version=2\nshader=\nfps=20\nscale=0.5\nhdr=true\n");
+    for (const std::string s : {"", "version=1\n", "version=3\n", "version=2\nfps=0\n", "version=2\nfps=nan\n", "version=2\nscale=2\n", "version=2\nhdr=yes\n", "version=2\nhdr=true\nhdr=false\n", "version=2\nunknown=x\n", "version=2\nshader=relative.hlsl\n", "version=2\nshader=a.glsl\n", "version=2\nshader=bad\tpath\n", "version=2\nsdr_shader=\n", "version=2\nhdr_shader=\n", "version=2\nshader=\nshader=\n"}) rejects([&] { parse(s); });
     rejects([] { parse(std::string(swsettings::max_bytes + 1, 'x')); });
     ok(!moved(0, 0, 3, -3));
     ok(moved(0, 0, 4, 0));

@@ -29,6 +29,7 @@ def main():
     try:imgui.verify(dependency)
     except (OSError,ValueError) as e:p.error('Settings editor dependency required: python tools/imgui_dependency.py fetch ('+str(e)+')')
     out.mkdir(parents=True);rows=[];build=out/'source';manifest={}
+    bin_dir=build/'build'/'bin';val_dir=build/'build'/'validation'
     # Allowlisted source files; no old .exe/.obj/report/config artifacts or caches.
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
@@ -57,8 +58,8 @@ def main():
             cmd(name,'validate_'+name+'.cmd',*(['--already-built'] if name in ('settings','multi') else []))
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
-            binary=build/'validation'/(name+'_test.exe')
-            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/I','src','tests/'+name+'_test.cpp','/Fe:'+str(binary)])
+            binary=val_dir/(name+'_test.exe')
+            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/I','src','/Fo:'+str(val_dir)+os.sep,'tests/'+name+'_test.cpp','/Fe:'+str(binary)])
             args=[binary] if name in ('pacing','metrics') else [binary,out/(name+'-synthetic')]
             step('run-'+name,args)
         step('check-report',[py,'tests/check_report.py',out/'report-synthetic'])
@@ -68,24 +69,30 @@ def main():
         r=json.loads((corpus/'corpus.json').read_text(encoding='utf-8'));cases={x['path']:x for x in r['rows']}
         expected={'arrays.glsl','common.json','derivatives.glsl','graph.json','integer.glsl','math.glsl'}
         if set(cases)!=expected|{'unsupported-audio.json'} or any(cases[n]['status']!='compiled' for n in expected) or cases['unsupported-audio.json']['status']!='unsupported':raise RuntimeError('Fixture classification mismatch')
-        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','tests/corpus_probe.cpp','/Fe:corpus_probe.exe','/link','d3d11.lib'])
-        step('corpus-warp-create',[build/'corpus_probe.exe',*[corpus/b['file'] for n in sorted(expected) for b in cases[n]['bytecode']]])
-        step('version',[build/'ShaderWall.exe','--version']);expected_version='ShaderWall '+rp.version(ROOT)
+        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/Fo:'+str(val_dir)+os.sep,'tests/corpus_probe.cpp','/Fe:'+str(val_dir/'corpus_probe.exe'),'/link','d3d11.lib'])
+        step('corpus-warp-create',[val_dir/'corpus_probe.exe',*[corpus/b['file'] for n in sorted(expected) for b in cases[n]['bytecode']]])
+        step('version',[bin_dir/'ShaderWall.exe','--version']);expected_version='ShaderWall '+rp.version(ROOT)
         if (out/'version.log').read_text().strip()!=expected_version:raise RuntimeError('Binary version mismatch')
-        archive=out/('ShaderWall-'+rp.version(ROOT)+'-win-x64.zip');step('package',[py,'tools/release_pack.py','create','--out',archive])
-        imports=out/('ShaderWall-'+rp.version(ROOT)+'-win-x64-import.zip');step('package-import-tools',[py,'tools/release_pack.py','create','--out',imports,'--with-import-tools'])
-        step('verify-import-package',[py,'tools/release_pack.py','verify',imports])
+        dist=out/'dist'
+        for variant in ('runtime','import'):
+            step('stage-'+variant,[py,build/'tools'/'stage.py','--variant',variant,'--build',bin_dir,'--out',dist])
+        runtime_stage=dist/('ShaderWall-'+rp.version(ROOT)+'-win-x64')
+        import_stage=dist/('ShaderWall-'+rp.version(ROOT)+'-win-x64-import')
+        archive=out/(runtime_stage.name+'.zip');step('package',[py,build/'tools'/'release_pack.py','create','--stage',runtime_stage,'--out',archive])
+        imports=out/(import_stage.name+'.zip');step('package-import-tools',[py,build/'tools'/'release_pack.py','create','--stage',import_stage,'--out',imports])
+        step('verify-import-package',[py,build/'tools'/'release_pack.py','verify',imports])
         # Test the actual extracted distribution in a new working directory, not source tree.
         import zipfile
         rp.verify(archive);stage=out/'extracted';stage.mkdir()
         with zipfile.ZipFile(archive) as z:z.extractall(stage)
-        step('staged-version',[stage/'ShaderWall.exe','--version'],cwd=out)
-        step('staged-editor-self-test',[stage/'ShaderWallSettings.exe','--self-test'],cwd=out)
-        step('staged-list',[stage/'ShaderWall.exe','--no-config','--list'],cwd=out)
-        step('staged-multi-list',[stage/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
-        step('staged-default-shader',[stage/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)
+        package=stage/runtime_stage.name
+        step('staged-version',[package/'ShaderWall.exe','--version'],cwd=out)
+        step('staged-editor-self-test',[package/'ShaderWallSettings.exe','--self-test'],cwd=out)
+        step('staged-list',[package/'ShaderWall.exe','--no-config','--list'],cwd=out)
+        step('staged-multi-list',[package/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
+        step('staged-default-shader',[package/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)
         settings=dict(line.split('=',1) for line in (out/'staged-default-shader.log').read_text(encoding='utf-8').splitlines())
-        if Path(settings['shader']).resolve()!=(stage/'shaders'/'aurora.hlsl').resolve():raise RuntimeError('Default shader does not resolve relative to executable')
-        step('verify-package',[py,'tools/release_pack.py','verify',archive]);return 0
+        if Path(settings['shader']).resolve()!=(package/'shaders'/'aurora.hlsl').resolve():raise RuntimeError('Default shader does not resolve relative to executable')
+        step('verify-package',[py,build/'tools'/'release_pack.py','verify',archive]);return 0
     except (OSError,RuntimeError,ValueError,KeyError) as e:print('Gate:',e,file=sys.stderr);save();return 1
 if __name__=='__main__':sys.exit(main())

@@ -13,6 +13,17 @@ verify.cmd --full
 
 Without ImGui, the build produces only the renderer, startup launcher and screensaver. The full verification/release gate requires the dependency and glslangValidator, SPIRV-Cross and FXC. See [code quality](CODE-QUALITY.md) and [release gates](RELEASE-GATES.md). Keep generated artifacts out of Git. Follow `AGENTS.md` for verification and formatting conventions.
 
+## Build layout
+
+| Path | Contents |
+|---|---|
+| `build\obj` | Object and resource intermediates. |
+| `build\bin` | Executables, the ImGui notice, and copies of `shaders` and `fixtures` so the directory runs directly. |
+| `build\validation` | Test executables and generated fixtures. |
+| `dist\ShaderWall-<version>-win-x64` | Staged portable tree; add `-import` for the compiler-tool variant. |
+
+`build.cmd` writes only under `build`. Stage a portable tree with `python tools\stage.py --variant runtime` or `--variant import`, then package it with `tools\release_pack.py create --stage <tree> --out <zip>`. `clean.cmd` removes `build`, `dist` and the legacy `validation` directory.
+
 For automated validation, use private off-screen targets and explicit isolated profiles. Do not capture the desktop, change display settings, register startup, restart Explorer or manipulate focus without separate approval. A clean release gate is an off-screen result, not approval to publish.
 
 ## Current documentation

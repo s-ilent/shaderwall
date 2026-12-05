@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Stage a runnable ShaderWall tree for packaging or local use.
+
+Copies existing build products and source assets into
+dist/ShaderWall-<version>-win-x64[-import]/. No downloads or code signing.
+"""
+import argparse
+from pathlib import Path
+import shutil
+import sys
+
+import release_pack as rp
+
+
+def copy(source, target):
+    if not source.is_file():
+        raise ValueError(f'Missing file: {source}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def stage(variant, build, out):
+    version = rp.version(rp.ROOT)
+    suffix = '-import' if variant == 'import' else ''
+    name = f'ShaderWall-{version}-win-x64{suffix}'
+    target = out / name
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+
+    for exe in rp.EXES:
+        copy(build / exe, target / exe)
+    for notice in rp.NOTICES:
+        copy(build / notice, target / notice)
+    for doc in rp.DOCS:
+        copy(rp.ROOT / doc, target / doc)
+
+    shader_dir = rp.ROOT / 'shaders'
+    allowed = ('.hlsl', '.glsl', '.json') if variant == 'import' else ('.hlsl',)
+    for source in sorted(shader_dir.iterdir()):
+        if source.is_file() and source.name not in rp.TEST_SHADERS and source.suffix.lower() in allowed:
+            copy(source, target / 'shaders' / source.name)
+    for required in ('aurora.hlsl', 'hdr-aurora.hlsl'):
+        if not (target / 'shaders' / required).is_file():
+            raise ValueError(f'Missing default shader: shaders/{required}')
+
+    if variant == 'import':
+        for tool in rp.TOOLS:
+            copy(rp.ROOT / tool, target / tool)
+    return target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--variant', choices=('runtime', 'import'), default='runtime')
+    parser.add_argument('--build', type=Path, default=rp.ROOT / 'build' / 'bin')
+    parser.add_argument('--out', type=Path, default=rp.ROOT / 'dist')
+    args = parser.parse_args()
+    try:
+        target = stage(args.variant, args.build, args.out)
+    except (OSError, ValueError) as exc:
+        print(f'Stage: {exc}', file=sys.stderr)
+        return 1
+    print(target)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

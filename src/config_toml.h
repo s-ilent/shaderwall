@@ -23,14 +23,17 @@ inline std::string serialize(const toml::table& table, size_t limit) {
     if (bytes.size() > limit) throw std::runtime_error("Configuration exceeds size limit");
     return bytes;
 }
-template<class T> inline T exact(const toml::node& n, std::string_view key) {
+template <class T>
+inline T exact(const toml::node& n, std::string_view key) {
     if (auto v = n.value_exact<T>()) return *v;
     throw std::runtime_error("Invalid TOML type for " + std::string(key));
 }
 inline double number(const toml::node& n, std::string_view key) {
     double x;
-    if (n.is_integer()) x = static_cast<double>(exact<int64_t>(n, key));
-    else x = exact<double>(n, key);
+    if (n.is_integer())
+        x = static_cast<double>(exact<int64_t>(n, key));
+    else
+        x = exact<double>(n, key);
     if (!std::isfinite(x)) throw std::runtime_error("Non-finite number for " + std::string(key));
     return x;
 }

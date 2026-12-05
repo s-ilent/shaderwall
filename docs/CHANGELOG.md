@@ -127,4 +127,4 @@ Multi-monitor profiles, shared adapter device, independent SDR/HDR outputs, tray
 
 ## Earlier
 0.5 settings/recovery; 0.4-HDR native scRGB; 0.4 graphs/textures; 0.3 GLSL; 0.2 measurement; 0.1 renderer.
-Detailed 0.2–0.6 notes remain in the repository history.
+Detailed 0.2–0.6 notes were removed during the 0.17 documentation cleanup.

@@ -29,4 +29,4 @@ The implementation notes in `docs/` remain source-only. For specific subsystems,
 
 ## Historical records
 
-`CHANGELOG.md` is the maintained version history. The earlier per-version READMEs and baseline, maintenance and UI-refinement notes were removed during the 0.17 documentation cleanup; their content remains in Git history.
+`CHANGELOG.md` is the maintained version history. The earlier per-version READMEs and baseline, maintenance and UI-refinement notes were removed during the 0.17 documentation cleanup.

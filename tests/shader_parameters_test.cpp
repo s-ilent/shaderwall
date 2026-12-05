@@ -7,7 +7,11 @@ int main() {
     auto ok = [&](bool b) { assert(b); ++count; };
     auto rejects = [&](auto f) {
         bool rejected = false;
-        try { f(); } catch (const std::runtime_error&) { rejected = true; }
+        try {
+            f();
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
         ok(rejected);
     };
     const std::string body = "void mainImage(out float4 c, float2 p) { c = 1; }\n";
@@ -19,7 +23,8 @@ int main() {
         "// @shaderwall param bool glints true \"Glints\"\n"
         "// @shaderwall param enum film 1 \"Film\" \"Pure\" \"Oil\" \"Soap\" \"Dichroic\"\n"
         "// @shaderwall param color tint 0.05 0.35 0.5 \"Tint\"\n"
-        "// @shaderwall cursor\n" + body);
+        "// @shaderwall cursor\n" +
+        body);
     const auto& s = metadata.schema;
     ok(metadata.description.color == swcolor::AuthoredColor::HDR_linear);
     ok(metadata.description.gamut == swcolor::Gamut::Rec2020);
@@ -72,23 +77,23 @@ int main() {
     rejects([&] { (void)swcolor::authored_description("// @shaderwall cursor\n" + body); });
     rejects([&] { (void)swcolor::authored_description("// @shaderwall param bool a true \"A\"\n" + body); });
     for (const std::string invalid : {
-        "// @shaderwall param", "// @shaderwall cursor yes", "// @shaderwall cursor\n// @shaderwall cursor",
-        "// @shaderwall param float 1a 0 0 1 \"A\"", "// @shaderwall param float a-b 0 0 1 \"A\"",
-        "// @shaderwall param float a 0 1 -1 \"A\"", "// @shaderwall param float a 2 0 1 \"A\"",
-        "// @shaderwall param float a nan 0 1 \"A\"", "// @shaderwall param float a inf 0 1 \"A\"",
-        "// @shaderwall param float a 1e99 0 1 \"A\"", "// @shaderwall param float a 1x 0 1 \"A\"",
-        "// @shaderwall param float a 0x1p0 0 1 \"A\"", "// @shaderwall param float a 1,0 0 1 \"A\"",
-        "// @shaderwall param float a 0 0 1 A", "// @shaderwall param float a 0 0 1 \"\"",
-        "// @shaderwall param float a 0 0 1 \"A", "// @shaderwall param float a 0 0 1 \"A\"x",
-        "// @shaderwall param float a 0 0 1 \"A\\q\"", "// @shaderwall param float a 0 0 1 \"A\tB\"",
-        "// @shaderwall param float a 0 0 1 \"\xc0\x80\"", "// @shaderwall param float a 0 0 1 \"\xed\xa0\x80\"",
-        "// @shaderwall param int a 1.5 0 2 \"A\"", "// @shaderwall param int a 2147483648 0 2 \"A\"",
-        "// @shaderwall param bool a 1 \"A\"", "// @shaderwall param enum a 1 \"A\" \"Only\"",
-        "// @shaderwall param enum a 0 \"A\" \"X\" \"X\"", "// @shaderwall param color a 0 0 1.1 \"A\"",
-        "// @shaderwall param bool a true \"A\"\n// @shaderwall param bool a false \"B\"",
-        "/* note */ // @shaderwall cursor", "// @shaderwall unknown", "// @shaderwall hdr yes",
-        "// @shaderwall hdr\n// @shaderwall hdr", "// @shaderwall gamut rec2020",
-        "// @shaderwall encoding linear\n// @shaderwall encoding linear", "/* unterminated"}) {
+             "// @shaderwall param", "// @shaderwall cursor yes", "// @shaderwall cursor\n// @shaderwall cursor",
+             "// @shaderwall param float 1a 0 0 1 \"A\"", "// @shaderwall param float a-b 0 0 1 \"A\"",
+             "// @shaderwall param float a 0 1 -1 \"A\"", "// @shaderwall param float a 2 0 1 \"A\"",
+             "// @shaderwall param float a nan 0 1 \"A\"", "// @shaderwall param float a inf 0 1 \"A\"",
+             "// @shaderwall param float a 1e99 0 1 \"A\"", "// @shaderwall param float a 1x 0 1 \"A\"",
+             "// @shaderwall param float a 0x1p0 0 1 \"A\"", "// @shaderwall param float a 1,0 0 1 \"A\"",
+             "// @shaderwall param float a 0 0 1 A", "// @shaderwall param float a 0 0 1 \"\"",
+             "// @shaderwall param float a 0 0 1 \"A", "// @shaderwall param float a 0 0 1 \"A\"x",
+             "// @shaderwall param float a 0 0 1 \"A\\q\"", "// @shaderwall param float a 0 0 1 \"A\tB\"",
+             "// @shaderwall param float a 0 0 1 \"\xc0\x80\"", "// @shaderwall param float a 0 0 1 \"\xed\xa0\x80\"",
+             "// @shaderwall param int a 1.5 0 2 \"A\"", "// @shaderwall param int a 2147483648 0 2 \"A\"",
+             "// @shaderwall param bool a 1 \"A\"", "// @shaderwall param enum a 1 \"A\" \"Only\"",
+             "// @shaderwall param enum a 0 \"A\" \"X\" \"X\"", "// @shaderwall param color a 0 0 1.1 \"A\"",
+             "// @shaderwall param bool a true \"A\"\n// @shaderwall param bool a false \"B\"",
+             "/* note */ // @shaderwall cursor", "// @shaderwall unknown", "// @shaderwall hdr yes",
+             "// @shaderwall hdr\n// @shaderwall hdr", "// @shaderwall gamut rec2020",
+             "// @shaderwall encoding linear\n// @shaderwall encoding linear", "/* unterminated"}) {
         rejects([&] { (void)swcolor::authored_metadata(invalid); });
     }
     rejects([&] { (void)swcolor::authored_metadata(body + "// @shaderwall cursor\n"); });

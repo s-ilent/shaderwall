@@ -15,7 +15,11 @@
 namespace swparam {
 inline constexpr size_t maxParams = 16, maxMetadataBytes = 4096, maxLabelBytes = 96, maxEnumOptions = 16;
 inline constexpr unsigned parameterSlot = 3, cursorSlot = 4;
-enum class Kind { Float, Int, Bool, Enum, Color };
+enum class Kind { Float,
+    Int,
+    Bool,
+    Enum,
+    Color };
 using Color = std::array<float, 3>;
 using Value = std::variant<float, int32_t, bool, Color>;
 struct Parameter {
@@ -44,10 +48,17 @@ inline bool label_valid(const std::string& s) noexcept {
         const auto first = static_cast<unsigned char>(s[i++]);
         uint32_t cp = first;
         unsigned n = 0;
-        if (first >= 0xc2 && first <= 0xdf) { cp = first & 31; n = 1; }
-        else if (first >= 0xe0 && first <= 0xef) { cp = first & 15; n = 2; }
-        else if (first >= 0xf0 && first <= 0xf4) { cp = first & 7; n = 3; }
-        else if (first >= 0x80) return false;
+        if (first >= 0xc2 && first <= 0xdf) {
+            cp = first & 31;
+            n = 1;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            cp = first & 15;
+            n = 2;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            cp = first & 7;
+            n = 3;
+        } else if (first >= 0x80)
+            return false;
         if (i + n > s.size()) return false;
         for (unsigned k = 0; k < n; ++k) {
             auto b = static_cast<unsigned char>(s[i++]);
@@ -75,7 +86,10 @@ inline std::vector<Token> tokenize(const std::string& line) {
             bool closed = false;
             while (i < line.size()) {
                 char c = line[i++];
-                if (c == '"') { closed = true; break; }
+                if (c == '"') {
+                    closed = true;
+                    break;
+                }
                 if (c == '\\') {
                     if (i == line.size() || (line[i] != '\\' && line[i] != '"')) throw std::runtime_error("Invalid shader parameter label escape");
                     c = line[i++];
@@ -134,7 +148,8 @@ inline void require_decimal(const std::string& v) {
     }
     if (i != n) throw std::runtime_error("Invalid shader parameter number");
 }
-template <typename T> inline T number(const Token& token) {
+template <typename T>
+inline T number(const Token& token) {
     auto s = word(token);
     require_decimal(s);
     std::istringstream in(s);
@@ -186,32 +201,48 @@ inline void declaration(Schema& s, const std::string& name, const std::string& r
             if (old.key == p.key) throw std::runtime_error("Duplicate shader parameter identifier");
         if (type == "float" && t.size() == 6) {
             p.kind = Kind::Float;
-            p.initial = real(t[2]); p.minimum = real(t[3]); p.maximum = real(t[4]); p.label = label(t[5]);
+            p.initial = real(t[2]);
+            p.minimum = real(t[3]);
+            p.maximum = real(t[4]);
+            p.label = label(t[5]);
         } else if (type == "int" && t.size() == 6) {
             p.kind = Kind::Int;
-            p.initial = number<int32_t>(t[2]); p.minimum = number<int32_t>(t[3]); p.maximum = number<int32_t>(t[4]); p.label = label(t[5]);
+            p.initial = number<int32_t>(t[2]);
+            p.minimum = number<int32_t>(t[3]);
+            p.maximum = number<int32_t>(t[4]);
+            p.label = label(t[5]);
         } else if (type == "bool" && t.size() == 4) {
             p.kind = Kind::Bool;
             const auto b = word(t[2]);
             if (b != "true" && b != "false") throw std::runtime_error("Invalid boolean shader parameter");
-            p.initial = b == "true"; p.minimum = false; p.maximum = true; p.label = label(t[3]);
+            p.initial = b == "true";
+            p.minimum = false;
+            p.maximum = true;
+            p.label = label(t[3]);
         } else if (type == "enum" && t.size() >= 5 && t.size() <= 4 + maxEnumOptions) {
             p.kind = Kind::Enum;
-            p.initial = number<int32_t>(t[2]); p.label = label(t[3]);
+            p.initial = number<int32_t>(t[2]);
+            p.label = label(t[3]);
             for (size_t i = 4; i < t.size(); ++i) {
                 auto option = label(t[i]);
                 for (const auto& old : p.options)
                     if (old == option) throw std::runtime_error("Duplicate shader enum option");
                 p.options.push_back(std::move(option));
             }
-            p.minimum = int32_t(0); p.maximum = static_cast<int32_t>(p.options.size() - 1);
+            p.minimum = int32_t(0);
+            p.maximum = static_cast<int32_t>(p.options.size() - 1);
         } else if (type == "color" && t.size() == 6) {
             p.kind = Kind::Color;
-            p.initial = Color{real(t[2]), real(t[3]), real(t[4])}; p.minimum = Color{}; p.maximum = Color{1, 1, 1}; p.label = label(t[5]);
-        } else throw std::runtime_error("Invalid shader parameter type or field count");
+            p.initial = Color{real(t[2]), real(t[3]), real(t[4])};
+            p.minimum = Color{};
+            p.maximum = Color{1, 1, 1};
+            p.label = label(t[5]);
+        } else
+            throw std::runtime_error("Invalid shader parameter type or field count");
         if (!valid(p, p.initial)) throw std::runtime_error("Shader parameter default outside range");
         s.parameters.push_back(std::move(p));
-    } else throw std::runtime_error("Unknown shader parameter declaration");
+    } else
+        throw std::runtime_error("Unknown shader parameter declaration");
     s.metadataBytes += name.size() + rest.size() + 14;
 }
 struct alignas(16) Slot {
@@ -266,7 +297,9 @@ inline std::string hlsl(const Schema& schema) {
         result = "cbuffer SWParameters : register(b3) {\n";
         for (size_t i = 0; i < schema.parameters.size(); ++i) {
             const auto& p = schema.parameters[i];
-            const char* type = p.kind == Kind::Float ? "float" : p.kind == Kind::Color ? "float3" : p.kind == Kind::Bool ? "uint" : "int";
+            const char* type = p.kind == Kind::Float ? "float" : p.kind == Kind::Color ? "float3"
+                : p.kind == Kind::Bool                                                 ? "uint"
+                                                                                       : "int";
             result += std::string("    ") + type + " swParam_" + p.key + " : packoffset(c" + std::to_string(i) + ".x);\n";
         }
         result += "};\n";

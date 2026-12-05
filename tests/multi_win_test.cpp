@@ -140,6 +140,32 @@ int main() {
         assert(!first.apply_presentation(automatic, 64, 32));
         assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
         assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == retained && !first.displayInfo.hdr);
+        const auto wcgTarget = swcolor::select_presentation(swcolor::describe({swcolor::Mode::WCG}), true, true);
+        assert(first.apply_presentation(wcgTarget, 64, 32));
+        assert(!first.hdr && first.linearSDR && first.displayInfo.encoding == swcolor::SurfaceEncoding::RelativeLinear && first.ps.Get() == retained);
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+        assert(!first.apply_presentation(wcgTarget, 64, 32));
+        // sRGB 0.5 decodes to ~0.214041, not encoded 0.5 or absolute HDR white.
+        first.load_text("void mainImage(out float4 c,float2 p){c=float4(.5,1,0,1);}");
+        first.render({64, 32, 1, 0, 0, 0, {0, 0}});
+        first.ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ComPtr<ID3D11Texture2D> wcgBack, wcgStaging;
+        assert(SUCCEEDED(first.swap->GetBuffer(0, IID_PPV_ARGS(&wcgBack))));
+        D3D11_TEXTURE2D_DESC wcgDesc{};
+        wcgBack->GetDesc(&wcgDesc);
+        wcgDesc.Usage = D3D11_USAGE_STAGING;
+        wcgDesc.BindFlags = 0;
+        wcgDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        wcgDesc.MiscFlags = 0;
+        assert(SUCCEEDED(first.dev->CreateTexture2D(&wcgDesc, nullptr, &wcgStaging)));
+        first.ctx->CopyResource(wcgStaging.Get(), wcgBack.Get());
+        D3D11_MAPPED_SUBRESOURCE wcgMapped{};
+        assert(SUCCEEDED(first.ctx->Map(wcgStaging.Get(), 0, D3D11_MAP_READ, 0, &wcgMapped)));
+        const auto* wcgPixel = static_cast<const uint16_t*>(wcgMapped.pData);
+        assert(std::abs(int(wcgPixel[0]) - 0x32d9) <= 1 && wcgPixel[1] == 0x3c00 && wcgPixel[2] == 0 && wcgPixel[3] == 0x3c00);
+        first.ctx->Unmap(wcgStaging.Get(), 0);
+        assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
+        assert(!first.linearSDR && first.highPrecisionSDR && first.displayInfo.encoding == swcolor::SurfaceEncoding::SRGB);
         swp::Package feedback;
         auto pass = [](uint32_t id, const char* source) {
             swp::Pass p;

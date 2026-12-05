@@ -15,7 +15,7 @@ cbuffer ShaderWall : register(b0) {
 };
 struct DisplayInfo {
     float whiteNits; float peakNits; float headroom; uint hdr;
-    uint preview; uint _pad0; uint _pad1; uint _pad2;
+    uint preview; uint _encoding; uint _lutDomain; uint _pad2;
 };
 cbuffer SWDisplay : register(b7) { DisplayInfo iDisplay; };
 )";
@@ -48,18 +48,18 @@ float3 swPresentHDR(float3 c) {
 #undef SW_LUT_INPUT
 )";
 }
-// Windows D3D11 presentation: SDR UNORM or absolute scRGB on HDR surfaces.
+// Windows D3D11 presentation: encoded SDR, relative linear SDR or absolute scRGB HDR.
 static constexpr char footer[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    return float4(iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : saturate(c.rgb),1);
+    return float4(iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : saturate(c.rgb)),1);
 })";
 static constexpr char linearFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    return float4(iDisplay.hdr != 0u ? saturate(c.rgb) * (iDisplay.whiteNits / 80.0) : swLinearToSRGB(saturate(c.rgb)),1);
+    return float4(iDisplay._encoding == 2u ? saturate(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? saturate(c.rgb) : swLinearToSRGB(saturate(c.rgb))),1);
 })";
 static constexpr char hdrFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {

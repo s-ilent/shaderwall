@@ -22,6 +22,11 @@ int main() {
                 const bool wantHDR = mode == Mode::HDR && allowHDR;
                 assert(target.display.hdr() == wantHDR);
                 assert(target.highPrecisionSDR == (!wantHDR && precision));
+                assert(target.display.linearSDR == (mode == Mode::WCG && precision));
+                const auto targetInfo = shader_info(target.display);
+                assert(targetInfo.encoding == (wantHDR ? SurfaceEncoding::AbsoluteScRGB : target.display.linearSDR ? SurfaceEncoding::RelativeLinear
+                                                                                                                   : SurfaceEncoding::SRGB));
+                if (target.display.linearSDR) assert(!targetInfo.hdr && targetInfo.headroom == 1.f);
                 assert(!target.display.preview);
                 const auto preview = select_presentation(physical, allowHDR, precision, true);
                 assert(preview.display.preview && !preview.display.hdr() && !preview.highPrecisionSDR);
@@ -84,7 +89,11 @@ int main() {
     d = preview_display();
     i = shader_info(d);
     assert(i.preview == 1 && !i.hdr && i.whiteNits == 80 && i.peakNits == 80 && i.headroom == 1);
-    assert(i.padding[0] == 0 && i.padding[1] == 0 && i.padding[2] == 0);
+    assert(i.encoding == SurfaceEncoding::SRGB && i.padding[0] == 0 && i.padding[1] == 0);
+    auto wide = shader_info(select_presentation(describe({Mode::WCG}), true, true).display);
+    assert(wide.encoding == SurfaceEncoding::RelativeLinear && !wide.hdr && wide.headroom == 1.f);
+    assert(!same_info(wide, shader_info(select_presentation(describe({Mode::WCG}), true, false).display)));
+    assert(same_lut_target(lut_target(wide), lut_target(i)));
     auto previewKey = lut_target(i);
     assert(same_lut_target(previewKey, lut_target(forcedSDR)));
     auto hdrKey = lut_target(shader_info(describe({Mode::HDR, 200, 1000})));

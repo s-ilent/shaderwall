@@ -30,7 +30,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     float white=swLutWhite(), peak=swLutPeak();
     float3 q=float3(id)/(SW_LUT_SIZE-1);
     float3 c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
-    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._pad0 != 0u)/peak,1.0);
+    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._lutDomain != 0u)/peak,1.0);
 }
 )";
         Blob code, errors;

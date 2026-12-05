@@ -28,7 +28,11 @@ float3 clamp(float3 a,float lo,float hi){return {clamp(a.r,lo,hi),clamp(a.g,lo,h
 float smoothstep(float a,float b,float x){float t=clamp((x-a)/(b-a),0.f,1.f);return t*t*(3.f-2.f*t);}
 float srgb(float x){return x<=.0031308f?12.92f*x:1.055f*pow(x,1.f/2.4f)-.055f;}
 float3 swLinearToSRGB(float3 c){return {srgb(c.r),srgb(c.g),srgb(c.b)};}
-struct {float whiteNits,peakNits;unsigned hdr;} iDisplay;
+struct TestDisplay {
+    float whiteNits=0,peakNits=0; unsigned hdr=0, _encoding=0;
+    TestDisplay()=default;
+    TestDisplay(float w,float p,unsigned h,unsigned encoding=0):whiteNits(w),peakNits(p),hdr(h),_encoding(h?2u:encoding){}
+} iDisplay;
 '''
 TEST = r'''
 static bool near(float a,float b,float e=.002f){return std::abs(a-b)<=e;}
@@ -133,7 +137,17 @@ int main(){
             auto m=swGT7To2020(swMapHDR({r,g,b}));bounds(m,h);++count;
         }
     }
+    // WCG maps to SDR luminance, but keeps signed Rec.709 components for DWM.
+    iDisplay={80,80,0,1};
+    assert(swLutWhite()==250.f && swLutPeak()==250.f);
+    auto wcg=swGT7Finish(swGT7PreMapDomain({1,0,0},250,250,true),250,250);
+    auto enc=swGT7Encode(wcg);
+    assert(enc.r>1 && enc.g<0 && enc.b<0);
+    bounds(swGT7To2020(enc),1.f);
+    check_pixel(swGT7Encode({.214041f,.5f,.0f}),{.214041f,.5f,.0f});
     iDisplay={80,80,0};
+    auto narrow=swGT7Encode(swGT7Finish(swGT7PreMapDomain({1,0,0},250,250,true),250,250));
+    bounds(narrow,1.f);
     for(float r:{-1.f,0.f,.01f,.2f,1.f,4.f,16.f,100.f})
     for(float g:{-1.f,0.f,.01f,.2f,1.f,4.f,16.f,100.f})
     for(float b:{-1.f,0.f,.01f,.2f,1.f,4.f,16.f,100.f}){

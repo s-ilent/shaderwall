@@ -27,9 +27,9 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 | HLSL SM5 `mainImage` | Native. Host-generated Image colour transform. |
 | GLSL `mainImage` | Offline glslang/SPIRV-Cross/fxc translation. No standalone channel bindings. |
 | Shadertoy JSON | Direct for Image plus optional Common; no channels. |
-| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP5. |
+| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP6. |
 | Precompiled DXBC | ShaderWall ABI with reflection required. Authored colour cannot be inferred from raw bytecode. |
-| SWP5 | Self-contained compiled graph. Authored colour is independent of display mode. |
+| SWP6 | Self-contained compiled graph. Authored colour is independent of display mode. |
 | Common, Buffer A–D, Image | Supported and covered by the graph validator. |
 | Texture inputs | WIC-decoded assets with declared filtering, wrap, flip and sRGB. |
 | Feedback and mipmaps | Supported, with allocated history where required. |
@@ -62,7 +62,7 @@ In a Shadertoy JSON export, put optional declarations at the top of the pass sou
 
 These declarations describe the sampled representation, not a texture storage format. An explicit declaration overrides the Shadertoy sampler's `srgb` flag for images and cubemaps. The asset map, filter, wrap and vertical flip are unchanged. A file used with different decoding expectations gets separate asset views/resources under the existing asset cache rules. Images are assumed to contain sRGB/Rec.709 colour when decoding; arbitrary embedded ICC profiles, linear HDR file formats and colour conversion of numeric buffers are not supported by this declaration. Buffer channels accept only `data` or no declaration. Common source, absent channels and standalone source without channel bindings cannot declare a channel expectation. Intermediate pass output is never automatically colour converted.
 
-The SWP5 asset flags already carry this decoding choice, so no package format change is required. Repack a shader after adding or changing its header.
+The package asset flags carry this decoding choice. Repack a shader after adding or changing its header.
 
 ## Corpus workflow
 

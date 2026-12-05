@@ -27,7 +27,7 @@ layout(std140, set=0, binding=1) uniform SWDate {
 } sw_date;
 struct DisplayInfo {
     float whiteNits; float peakNits; float headroom; uint hdr;
-    uint preview; uint _pad0; uint _pad1; uint _pad2;
+    uint preview; uint _encoding; uint _lutDomain; uint _pad2;
 };
 layout(std140, set=0, binding=7) uniform SWDisplay {
     DisplayInfo info;
@@ -85,9 +85,9 @@ vec3 swPresentHDR(vec3 c) {
 #undef SW_LUT_INPUT
 '''
 
-SDR_OUTPUT = 'iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : clamp(c.rgb, 0.0, 1.0)'
+SDR_OUTPUT = 'iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : clamp(c.rgb, 0.0, 1.0))'
 HDR_OUTPUT = 'swPresentHDR(c.rgb)'
-LINEAR_SDR_OUTPUT = 'iDisplay.hdr != 0u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0))'
+LINEAR_SDR_OUTPUT = 'iDisplay._encoding == 2u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? clamp(c.rgb,0.0,1.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0)))'
 FOOTER = '''
 void main() {
     vec4 c = vec4(0,0,0,1);

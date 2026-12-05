@@ -64,11 +64,11 @@ float swLutUnshape(float x, float white) {
 // conspicuous errors in saturated highlights even with a large LUT.
 float3 swGT7Finish(float3 c, float white, float peak) {
     float3 mapped=swGT7To709(swGT7Gamut(c,peak,float3(0.2627,0.6780,0.0593)));
-    if (iDisplay.hdr==0u) mapped=swGT7Gamut(mapped,peak,float3(0.2126,0.7152,0.0722));
+    if (iDisplay.hdr==0u && iDisplay._encoding==0u) mapped=swGT7Gamut(mapped,peak,float3(0.2126,0.7152,0.0722));
     return mapped/white;
 }
 float3 swGT7Encode(float3 mapped) {
-    return iDisplay.hdr!=0u ? mapped*(iDisplay.whiteNits/80.0) : swLinearToSRGB(clamp(mapped,0.0,1.0));
+    return iDisplay._encoding==2u ? mapped*(iDisplay.whiteNits/80.0) : (iDisplay._encoding==1u ? mapped : swLinearToSRGB(clamp(mapped,0.0,1.0)));
 }
 )SWCOMMON";
 inline constexpr char gt7Library[] = R"SWGT7(

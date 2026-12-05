@@ -43,6 +43,7 @@ struct DisplayDescription {
     uint32_t bitDepth = 0, validFields = 0;
     float relativeHeadroom = 0;
     bool preview = false;
+    bool linearSDR = false; // selected scRGB SDR/WCG surface, not a physical capability
     bool hdr() const { return mode == Mode::HDR; }
     float effective_peak() const {
         if (!hdr()) return whiteNits;
@@ -102,15 +103,24 @@ inline DisplayDescription preview_display() {
     return d;
 }
 // Shader ABI: b7 / set 0 binding 7, independent of presentation backend.
+enum class SurfaceEncoding : uint32_t { SRGB = 0,
+    RelativeLinear = 1,
+    AbsoluteScRGB = 2 };
 struct alignas(16) DisplayInfo {
     float whiteNits, peakNits, headroom;
     uint32_t hdr;
-    uint32_t preview, padding[3];
+    uint32_t preview;
+    SurfaceEncoding encoding;
+    uint32_t padding[2];
 };
-static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 32 && alignof(DisplayInfo) == 16 && offsetof(DisplayInfo, hdr) == 12 && offsetof(DisplayInfo, preview) == 16);
+static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 32 && alignof(DisplayInfo) == 16 && offsetof(DisplayInfo, hdr) == 12 && offsetof(DisplayInfo, preview) == 16 && offsetof(DisplayInfo, encoding) == 20 && offsetof(DisplayInfo, padding) == 24);
 inline DisplayInfo shader_info(const DisplayDescription& d) {
     const float peak = d.effective_peak();
-    return {d.whiteNits, peak, peak / d.whiteNits, d.hdr() ? 1u : 0u, d.preview ? 1u : 0u, {0, 0, 0}};
+    return {d.whiteNits, peak, peak / d.whiteNits, d.hdr() ? 1u : 0u, d.preview ? 1u : 0u,
+        d.hdr()           ? SurfaceEncoding::AbsoluteScRGB
+            : d.linearSDR ? SurfaceEncoding::RelativeLinear
+                          : SurfaceEncoding::SRGB,
+        {0, 0}};
 }
 // A display capable of HDR may still be receiving SDR content. Keep the OS white,
 // but expose only the headroom available to the actual presentation target.
@@ -131,15 +141,17 @@ struct Presentation {
 inline Presentation select_presentation(DisplayDescription physical, bool allowHDR, bool highPrecisionSDR, bool preview = false) {
     if (preview) return {preview_display(), false};
     auto target = presentation_display(physical, allowHDR);
+    target.linearSDR = target.mode == Mode::WCG && highPrecisionSDR;
     return {target, !target.hdr() && highPrecisionSDR};
 }
 inline bool same_info(const DisplayInfo& a, const DisplayInfo& b) {
-    return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview;
+    return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview && a.encoding == b.encoding;
 }
 // Only the destination white/peak affect the baked transform. All SDR targets
 // share the same nominal mapping; preview and presentation flags are not keys.
 inline DisplayInfo lut_target(DisplayInfo info) {
-    return info.hdr ? DisplayInfo{info.whiteNits, info.peakNits, info.headroom, 1, 0, {0, 0, 0}} : DisplayInfo{250, 250, 1, 0, 0, {0, 0, 0}};
+    return info.hdr ? DisplayInfo{info.whiteNits, info.peakNits, info.headroom, 1, 0, SurfaceEncoding::SRGB, {0, 0}}
+                    : DisplayInfo{250, 250, 1, 0, 0, SurfaceEncoding::SRGB, {0, 0}};
 }
 inline bool same_lut_target(const DisplayInfo& a, const DisplayInfo& b) {
     return a.hdr == b.hdr && a.whiteNits == b.whiteNits && a.peakNits == b.peakNits;

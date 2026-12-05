@@ -206,12 +206,12 @@ struct Output {
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR) : swcolor::select_presentation({}, false, false);
         const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        const bool surfaceChanged = renderer->swap && (resized || target.display.hdr() != renderer->hdr || target.highPrecisionSDR != renderer->highPrecisionSDR);
+        const bool surfaceChanged = renderer->swap && (resized || target.display.hdr() != renderer->hdr || target.highPrecisionSDR != renderer->highPrecisionSDR || target.display.linearSDR != renderer->linearSDR);
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR);
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR, target.display.linearSDR);
         } else if (candidate)
             renderer->load_prepared(*candidate);
         if (candidate) lastGood = std::move(candidate);
@@ -239,7 +239,7 @@ struct Output {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR);
+        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR, renderer->linearSDR);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();
@@ -254,7 +254,7 @@ struct Output {
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR);
+        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR, target.display.linearSDR);
         renderer->set_display(target.display);
         if (!lastGood)
             reload();

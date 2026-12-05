@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP5.
+"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP6.
 No downloads. All source and textures are supplied locally.
 """
 import argparse
@@ -188,7 +188,7 @@ def image_hdr(obj):
 
 def encode(assets,passes,hdr=False):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
-    b=bytearray(b'SWP5')
+    b=bytearray(b'SWP6')
     def append(v):
         if len(v) > MAX_PACKAGE - len(b):
             raise ValueError('Package exceeds 256 MiB')

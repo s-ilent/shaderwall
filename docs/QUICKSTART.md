@@ -24,7 +24,7 @@ The build writes `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and
 3. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. Existing saved `hdr=false` preferences are retained. `--hdr` allows HDR when active; `--sdr` forces SDR.
 4. Run `ShaderWall.exe --multi`.
 
-For 10-bit SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. This is ignored while HDR presentation is active; use `--standard-sdr` to restore the 8-bit SDR path.
+For high-precision SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. Advanced Color SDR/WCG uses FP16 linear; conventional SDR uses packed 10-bit. This is ignored while HDR presentation is active; use `--standard-sdr` to restore the 8-bit SDR path.
 
 A bounded run is the safer first test: `ShaderWall.exe --all --seconds 15` exits on its own. Pressing Escape closes a `--preview` window, which always presents in SDR.
 

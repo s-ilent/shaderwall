@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
     assert(invalid("SWP2" + bytes.substr(4)));
     assert(invalid("SWP3" + bytes.substr(4)));
     assert(invalid("SWP4" + bytes.substr(4)));
+    assert(invalid("SWP5" + bytes.substr(4)));
     assert(invalid("SWPH" + bytes.substr(4)));
     auto bad = bytes;
     bad[12] = 2;

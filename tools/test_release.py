@@ -126,5 +126,5 @@ class ReleaseTests(unittest.TestCase):
     def test_bad_graph_inputs(self):
         for invalid in (None,{},[None]):
             obj={'renderpass':[{'type':'image','code':'x','inputs':invalid}]}
-            with self.assertRaises(ValueError):p.parse(obj,{},ROOT,{},False)
+            with self.assertRaises(ValueError):p.parse(obj,{},ROOT,{})
 if __name__=='__main__':unittest.main(verbosity=2)

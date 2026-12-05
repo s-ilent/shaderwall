@@ -83,7 +83,7 @@ Report statuses have fixed meanings:
 | `input-error` | Malformed input or a missing asset. |
 | `compile-failed` | A real toolchain or packaging failure. |
 
-Logs and asset hashes are kept per input. Use `--hdr` only on a corpus authored for HDR. The corpus probe creates pixel shader objects on WARP and submits no untrusted draws; visual and ABI checks belong to the validators.
+Logs and asset hashes are kept per input. Authored HDR is declared in each Image source, not via a compiler or corpus flag. Corpus report schema 2 records `authored_hdr` per accepted input. The corpus probe creates pixel shader objects on WARP and submits no untrusted draws; visual and ABI checks belong to the validators.
 
 For a local Strata library, `tools/strata_audit.py` imports and audits single-pass entries:
 

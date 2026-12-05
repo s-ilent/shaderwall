@@ -244,20 +244,20 @@ def image_hdr(source, *, allow_channels=False):
     return image_description(source, allow_channels=allow_channels)[0]
 
 
-def image_output(source, hdr=False, *, allow_channels=False):
+def image_output(source, *, allow_channels=False):
     authored_hdr, gamut, encoding = image_description(source, allow_channels=allow_channels)
-    if authored_hdr or hdr:
+    if authored_hdr:
         return HDR_OUTPUT, pq_library() + lut_library(gamut)
     if encoding == 'linear':
         return LINEAR_SDR_OUTPUT, pq_library() + LINEAR_SDR_PRESENT_LIBRARY
     return SDR_OUTPUT, pq_library() + SDR_PRESENT_LIBRARY
 
 
-def wrap(text, kind, hdr=False):
+def wrap(text, kind):
     common, image = source_parts(text, kind)
     if source_declarations(common):
         raise ValueError('ShaderWall declarations belong on individual passes, not Common')
-    output, library = image_output(image, hdr)
+    output, library = image_output(image)
     # Strip comments for policy checks, including multiline preprocessor spelling.
     for part in (common, image):
         stripped = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', re.sub(r'\\\r?\n', '', part), flags=re.S)
@@ -427,7 +427,6 @@ def main():
     p.add_argument('--spirv-cross', default=os.environ.get('SHADERWALL_SPIRV_CROSS'))
     p.add_argument('--fxc', default=os.environ.get('SHADERWALL_FXC'))
     p.add_argument('--cache-dir', type=Path, default=default_cache())
-    p.add_argument('--hdr', action='store_true', help='Explicit authored-HDR metadata override (linear, 1.0 = reference white)')
     p.add_argument('--no-cache', action='store_true')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--translate-only', action='store_true', help='Emit generated HLSL without FXC')
@@ -439,7 +438,7 @@ def main():
         kind = a.format or a.input.suffix.lower().lstrip('.')
         if kind not in ('glsl','json'):
             raise ValueError('Expected .glsl or .json')
-        wrapped = wrap(read_source(a.input), kind, a.hdr)
+        wrapped = wrap(read_source(a.input), kind)
         if a.wrap_only:
             atomic_write(a.output, wrapped.encode())
             return 0

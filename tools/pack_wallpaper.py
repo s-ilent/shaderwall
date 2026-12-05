@@ -66,7 +66,7 @@ def flag(v):
     if v is False or v == 'false' or v is None: return 0
     raise ValueError('Invalid Boolean sampler flag')
 
-def parse(obj, asset_map, root, scales, hdr=False):
+def parse(obj, asset_map, root, scales):
     if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
     if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
     if not isinstance(obj, dict) or not isinstance(obj.get('renderpass'), list): raise ValueError('Expected Shadertoy renderpass array')
@@ -151,10 +151,10 @@ def parse(obj, asset_map, root, scales, hdr=False):
             else: raise ValueError('Unsupported channel type: '+str(typ))
         if any(not channels[ch][0] for ch in expectations):
             raise ValueError('ShaderWall channel expectation has no input binding')
-        passes.append((idx,desc,channels,wrap_pass(common or '',p['code'],idx,channels,hdr)))
+        passes.append((idx,desc,channels,wrap_pass(common or '',p['code'],idx,channels)))
     return assets,passes
 
-def wrap_pass(common,source,idx,channels,hdr=False):
+def wrap_pass(common,source,idx,channels):
     for part in (common,source):
         stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',re.sub(r'\\\r?\n','',part),flags=re.S)
         if re.search(r'^\s*#\s*(include|version|extension)\b',stripped,re.M): raise ValueError('Unsupported shader directive')
@@ -175,7 +175,7 @@ layout(location=0) out vec4 sw_color;
     header += c.COLOR_LIBRARY
     output = 'c'
     if idx == 4:
-        expression, library = c.image_output(source, hdr, allow_channels=True)
+        expression, library = c.image_output(source, allow_channels=True)
         output = 'vec4(' + expression + ',1.0)'
         header += library
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
@@ -212,7 +212,7 @@ def encode(assets,passes,hdr=False):
     return b
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--hdr',action='store_true',help='Explicit authored-HDR metadata override');p.add_argument('--no-cache',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--no-cache',action='store_true');a=p.parse_args()
     try:
         if a.output.suffix.lower()!='.swp' or a.output.resolve()==a.input.resolve(): raise ValueError('Output must be a distinct .swp file')
         scales={}
@@ -222,8 +222,8 @@ def main():
             scales[k]=float(v)
         source = c.read_source(a.input)
         obj = {'renderpass':[{'type':'image','code':source}]} if a.input.suffix.lower() == '.glsl' else c.parse_json(source)
-        assets,passes=parse(obj,c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
-        authored_hdr = image_hdr(obj) or a.hdr
+        assets,passes=parse(obj,c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales)
+        authored_hdr = image_hdr(obj)
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
         cache = None if a.no_cache else c.default_cache()

@@ -108,6 +108,27 @@ enum class SurfaceEncoding : uint32_t { SRGB = 0,
     RelativeLinear = 1,
     AbsoluteScRGB = 2,
     PQ2020 = 3 };
+// Storage and transport are resolved together, independently of authored colour.
+enum class SurfaceFormat { SDR8,
+    SDR10,
+    LinearSDR16,
+    ScRGB16,
+    PQ10 };
+inline constexpr bool hdr_surface(SurfaceFormat f) { return f == SurfaceFormat::ScRGB16 || f == SurfaceFormat::PQ10; }
+inline constexpr bool fp16_surface(SurfaceFormat f) { return f == SurfaceFormat::ScRGB16 || f == SurfaceFormat::LinearSDR16; }
+inline constexpr bool packed_surface(SurfaceFormat f) { return f == SurfaceFormat::SDR10 || f == SurfaceFormat::PQ10; }
+inline constexpr SurfaceEncoding surface_encoding(SurfaceFormat f) {
+    switch (f) {
+    case SurfaceFormat::LinearSDR16: return SurfaceEncoding::RelativeLinear;
+    case SurfaceFormat::ScRGB16: return SurfaceEncoding::AbsoluteScRGB;
+    case SurfaceFormat::PQ10: return SurfaceEncoding::PQ2020;
+    default: return SurfaceEncoding::SRGB;
+    }
+}
+// An unsupported PQ request is not retried by an unrelated resize.
+inline constexpr SurfaceFormat surface_attempt(SurfaceFormat requested, SurfaceFormat effective, SurfaceFormat next) {
+    return next == requested ? effective : next;
+}
 struct alignas(16) DisplayInfo {
     float whiteNits, peakNits, headroom;
     uint32_t hdr;
@@ -140,6 +161,11 @@ inline DisplayDescription presentation_display(DisplayDescription d, bool hdrOut
 struct Presentation {
     DisplayDescription display;
     bool highPrecisionSDR = false;
+    SurfaceFormat format() const {
+        if (display.hdr()) return display.packedHDR ? SurfaceFormat::PQ10 : SurfaceFormat::ScRGB16;
+        if (display.linearSDR) return SurfaceFormat::LinearSDR16;
+        return highPrecisionSDR ? SurfaceFormat::SDR10 : SurfaceFormat::SDR8;
+    }
 };
 inline Presentation select_presentation(DisplayDescription physical, bool allowHDR, bool highPrecisionSDR, bool preview = false, bool preferPackedHDR = false) {
     if (preview) return {preview_display(), false};

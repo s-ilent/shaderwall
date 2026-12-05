@@ -1,5 +1,10 @@
 """Portable HDR wrapper, package and cache tests (not real GPU execution)."""
 import json
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+import corpus_check as cc
 from pathlib import Path
 import unittest
 import compile_shader as c
@@ -22,7 +27,6 @@ class HDRTests(unittest.TestCase):
         self.assertIn(c.SDR_OUTPUT,s)
         self.assertNotIn('swGT7ToICtCp',s)
         self.assertIn('clamp(c.rgb, 0.0, 1.0)',s)
-        self.assertEqual(s,c.wrap(SDR,'glsl',False))
     def test_surface_encoding_independent_of_hdr(self):
         for source in (SDR, '// @shaderwall encoding linear\n' + SDR, SOURCE):
             wrapped = c.wrap(source, 'glsl')
@@ -95,6 +99,41 @@ class HDRTests(unittest.TestCase):
             self.assertEqual(b,fixture.compile(c.wrap(SOURCE,'glsl')))
             self.assertEqual(len(fixture.calls),6)
         finally: fixture.doCleanups()
+    def test_removed_cli_override(self):
+        for script in ('compile_shader.py', 'pack_wallpaper.py', 'corpus_check.py'):
+            args = [str(ROOT/'shaders/hdr-abi.glsl'), '-o', 'unused'] if script != 'corpus_check.py' else [str(ROOT/'shaders'), '--out', 'unused']
+            result = subprocess.run([sys.executable, str(ROOT/'tools'/script), *args, '--hdr'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('unrecognized arguments: --hdr', result.stderr)
+
+    def test_mixed_corpus_uses_source_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'src'
+            root.mkdir()
+            (root/'sdr.glsl').write_text(SDR, encoding='utf-8')
+            (root/'hdr.glsl').write_text(SOURCE, encoding='utf-8')
+            graph = json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
+            graph_path = root/'hdr.json'
+            graph_path.write_text(json.dumps(graph), encoding='utf-8')
+            changed = json.loads(json.dumps(graph))
+            changed['Shader']['renderpass'][-1]['code'] = changed['Shader']['renderpass'][-1]['code'].split('\n', 1)[1]
+            def compile_graph(wrapped, *args, **kwargs):
+                # Only graph wrappers declare the channel block at binding 2.
+                if 'binding=2)' in wrapped.replace(' ', ''):
+                    graph_path.write_text(json.dumps(changed), encoding='utf-8')
+                return 'mock', fake_dxbc()
+            out = Path(tmp)/'out'
+            with patch.object(c, 'compiler_metadata', return_value={'tools': []}), patch.object(c, 'compile_bytes', side_effect=compile_graph):
+                report = cc.run(root, out, ['mock'])
+            self.assertEqual(report['schema'], 2)
+            self.assertNotIn('hdr', report)
+            rows = {r['path']: r for r in report['rows']}
+            self.assertEqual({k: r['authored_hdr'] for k,r in rows.items()}, {'hdr.glsl': True, 'hdr.json': True, 'sdr.glsl': False})
+            self.assertTrue(all(r['status'] == 'compiled' for r in rows.values()))
+            self.assertFalse(p.image_hdr(json.loads(graph_path.read_text())))
+            folder = out/Path(rows['hdr.json']['bytecode'][0]['file']).parent
+            self.assertEqual((folder/'wallpaper.swp').read_bytes()[12:16], b'\x01\x00\x00\x00')
+
 if __name__=='__main__':
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(HDRTests))
     raise SystemExit(not result.wasSuccessful())

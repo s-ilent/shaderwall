@@ -1,6 +1,7 @@
 #pragma once
 #include "version.h"
 #include "metrics.h"
+#include "display_color.h"
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
@@ -64,7 +65,8 @@ struct Report {
     bool exportFiles;
     int outputWidth = 0, outputHeight = 0;
     std::string shaderPath;
-    bool foregroundPause = true, hdrOutput = false, highPrecisionSDR = false, linearSDR = false, packedHDR = false;
+    bool foregroundPause = true;
+    swcolor::SurfaceFormat surface = swcolor::SurfaceFormat::SDR8;
     Report(bool files, const std::filesystem::path& p) : prefix(p), exportFiles(files) {
         if (files) {
             auto f = p;
@@ -138,12 +140,11 @@ struct Report {
         f += L"-summary.json";
         std::ofstream o(f);
         if (!o) throw std::runtime_error("Cannot open summary");
-        o << "{\n\"version\":\"" SW_VERSION_LABEL "\",\"complete\":" << (complete ? "true" : "false") << ",\"telemetry_status\":" << jsonstr(status) << ",\"pci\":" << jsonstr(pci) << ",\"output_width\":" << outputWidth << ",\"output_height\":" << outputHeight << ",\"shader_path\":" << jsonstr(shaderPath) << ",\"foreground_pause\":" << (foregroundPause ? "true" : "false") << ",\"output_color_space\":" << jsonstr(packedHDR ? "PQ-Rec2020-ST2084" : hdrOutput ? "scRGB-linear-Rec709-80nit"
-                                                                                                                                                                                                                                                                                                                                                                                                                               : linearSDR                                 ? "scRGB-linear-relative-white-SDR"
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                           : "sRGB-SDR")
-          << ",\"swapchain_format\":" << jsonstr(packedHDR ? "R10G10B10A2_UNORM" : (hdrOutput || linearSDR) ? "R16G16B16A16_FLOAT"
-                                                 : highPrecisionSDR                                         ? "R10G10B10A2_UNORM"
-                                                                                                            : "B8G8R8A8_UNORM")
+        o << "{\n\"version\":\"" SW_VERSION_LABEL "\",\"complete\":" << (complete ? "true" : "false") << ",\"telemetry_status\":" << jsonstr(status) << ",\"pci\":" << jsonstr(pci) << ",\"output_width\":" << outputWidth << ",\"output_height\":" << outputHeight << ",\"shader_path\":" << jsonstr(shaderPath) << ",\"foreground_pause\":" << (foregroundPause ? "true" : "false") << ",\"output_color_space\":" << jsonstr(surface == swcolor::SurfaceFormat::PQ10 ? "PQ-Rec2020-ST2084" : surface == swcolor::SurfaceFormat::ScRGB16 ? "scRGB-linear-Rec709-80nit"
+                                                                                                                                                                                                                                                                                                                                                                                                                               : surface == swcolor::SurfaceFormat::LinearSDR16                                                           ? "scRGB-linear-relative-white-SDR"
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          : "sRGB-SDR")
+          << ",\"swapchain_format\":" << jsonstr(swcolor::fp16_surface(surface) ? "R16G16B16A16_FLOAT" : swcolor::packed_surface(surface) ? "R10G10B10A2_UNORM"
+                                                                                                                                          : "B8G8R8A8_UNORM")
           << ",\"warmup_s\":" << warmup << ",\"phase_s\":" << phaseSeconds << ",\"phases\":[\n";
         for (size_t i = 0; i < phases.size(); ++i) o << (i ? ",\n" : "") << phases[i].json();
         o << "\n],\"bracketed_power_deltas\":[";

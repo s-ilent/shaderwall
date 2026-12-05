@@ -50,9 +50,8 @@ struct Renderer {
     std::unique_ptr<swgraph::Graph> graph;
     bool instrumented = false;
     bool adaptive = false;
-    bool hdr = false;
-    bool highPrecisionSDR = false, linearSDR = false;
-    bool packedHDR = false, packedHDRRequested = false;
+    using SurfaceFormat = swcolor::SurfaceFormat;
+    SurfaceFormat surface = SurfaceFormat::SDR8, requestedSurface = SurfaceFormat::SDR8;
     std::shared_ptr<SharedGpu> shared;
     swstatic::Latch cadence;
     std::shared_ptr<ComPtr<ID3D11PixelShader>> shaderLease;
@@ -71,21 +70,19 @@ struct Renderer {
             if (ready) CloseHandle(ready);
         }
     };
-    bool prepare_surface(SurfaceCandidate& out, IDXGIFactory2* factory, UINT width, UINT height, bool mode, bool precision = false, bool linear = false, bool tryPQ = false) {
+    SurfaceFormat prepare_surface(SurfaceCandidate& out, IDXGIFactory2* factory, UINT width, UINT height, SurfaceFormat format) {
+        const bool tryPQ = format == SurfaceFormat::PQ10;
         DXGI_SWAP_CHAIN_DESC1 sc{};
         sc.Width = width;
         sc.Height = height;
-        const bool packed = !mode && precision && !linear;
-        sc.Format = tryPQ      ? swhdr::pqFormat
-            : (mode || linear) ? swhdr::format
-            : packed           ? DXGI_FORMAT_R10G10B10A2_UNORM
-                               : DXGI_FORMAT_B8G8R8A8_UNORM;
+        sc.Format = swcolor::fp16_surface(format) ? swhdr::format : swcolor::packed_surface(format) ? swhdr::pqFormat
+                                                                                                    : DXGI_FORMAT_B8G8R8A8_UNORM;
         sc.SampleDesc.Count = 1;
         sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         sc.BufferCount = 2;
         sc.Scaling = DXGI_SCALING_STRETCH;
         sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        sc.AlphaMode = (packed || tryPQ) ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
+        sc.AlphaMode = swcolor::packed_surface(format) ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
         sc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         const HRESULT create = factory->CreateSwapChainForComposition(dev.Get(), &sc, nullptr, &out.swap);
         if (tryPQ) {
@@ -93,13 +90,13 @@ struct Renderer {
             if (FAILED(create) || !swhdr::configure_pq(out.swap.Get())) {
                 out.swap.Reset();
                 std::cerr << "Packed PQ HDR unsupported; using FP16 scRGB\n";
-                return prepare_surface(out, factory, width, height, mode, precision, linear, false);
+                return prepare_surface(out, factory, width, height, SurfaceFormat::ScRGB16);
             }
         } else {
             check(create, "Composition swapchain");
-            if (mode || linear) swhdr::configure(out.swap.Get());
+            if (swcolor::fp16_surface(format)) swhdr::configure(out.swap.Get());
         }
-        if (packed) {
+        if (format == SurfaceFormat::SDR10) {
             ComPtr<IDXGISwapChain3> chain;
             check(out.swap.As(&chain), "10-bit SDR swapchain interface");
             constexpr auto space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
@@ -116,7 +113,7 @@ struct Renderer {
         check(dev->CreateRenderTargetView(back.Get(), nullptr, &out.rt), "Composition RTV");
         out.ready = s2->GetFrameLatencyWaitableObject();
         if (!out.ready) throw std::runtime_error("No DXGI frame latency handle");
-        return tryPQ;
+        return format;
     }
     static D2D_MATRIX_3X2_F transform(UINT width, UINT height, UINT outputW, UINT outputH) {
         D2D_MATRIX_3X2_F m{};
@@ -124,12 +121,12 @@ struct Renderer {
         m._22 = float(outputH) / height;
         return m;
     }
-    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, bool mode, const shader_source::Loaded* replacement, bool precision = false, bool linear = false, bool preferPQ = false) {
+    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, SurfaceFormat format, const shader_source::Loaded* replacement) {
         if (!swap || !visual || !comp || !width || !height) throw std::runtime_error("Invalid live output reconfiguration");
         if (graph && (width != w || height != h) && !replacement) throw std::runtime_error("Replacement shader required for graph resize");
         std::unique_ptr<Renderer> staged;
         if (replacement) {
-            staged = std::make_unique<Renderer>(dev.Get(), ctx.Get(), width, height, mode, true, shared);
+            staged = std::make_unique<Renderer>(dev.Get(), ctx.Get(), width, height, swcolor::hdr_surface(format), true, shared);
             staged->load_prepared(*replacement);
         }
         std::unique_ptr<GpuTiming> newTiming;
@@ -144,9 +141,7 @@ struct Renderer {
         check(dx->GetAdapter(&adapter), "Resize adapter");
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "Resize factory");
-        const bool requestPQ = mode && preferPQ;
-        const bool tryPQ = requestPQ && (!packedHDRRequested || packedHDR);
-        const bool actualPQ = prepare_surface(next, factory.Get(), width, height, mode, precision, linear, tryPQ);
+        const auto actual = prepare_surface(next, factory.Get(), width, height, swcolor::surface_attempt(requestedSurface, surface, format));
         // Both visual properties are submitted in one DirectComposition transaction.
         try {
             check(visual->SetContent(next.swap.Get()), "Replacement visual content");
@@ -165,14 +160,12 @@ struct Renderer {
         std::swap(ready, next.ready);
         w = width;
         h = height;
-        hdr = mode;
-        highPrecisionSDR = precision;
-        linearSDR = linear;
-        packedHDRRequested = requestPQ;
-        packedHDR = actualPQ;
+        requestedSurface = format;
+        surface = actual;
         // A resize can also lose PQ support. Match the actual transport before the next draw.
-        if (mode && displayInfo.hdr) {
-            displayInfo.encoding = packedHDR ? swcolor::SurfaceEncoding::PQ2020 : swcolor::SurfaceEncoding::AbsoluteScRGB;
+        const auto encoding = swcolor::surface_encoding(surface);
+        if (bool(displayInfo.hdr) == swcolor::hdr_surface(surface) && displayInfo.encoding != encoding) {
+            displayInfo.encoding = encoding;
             if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
         }
         if (staged) {
@@ -190,9 +183,8 @@ struct Renderer {
         timing = std::move(newTiming);
     }
     void set_display(const swcolor::DisplayDescription& description) {
-        auto resolved = description;
-        if (swap) resolved.packedHDR = packedHDR;
-        auto next = swcolor::shader_info(resolved);
+        auto next = swcolor::shader_info(description);
+        if (swap) next.encoding = swcolor::surface_encoding(surface);
         if (swcolor::same_info(displayInfo, next)) return;
         displayInfo = next;
         if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
@@ -201,14 +193,12 @@ struct Renderer {
     // A presentation-only change keeps the pixel shader and graph feedback.
     // The caller must discard any reservation on the old frame-latency handle.
     bool presentation_changed(const swcolor::Presentation& target) const {
-        return target.display.hdr() != hdr || target.highPrecisionSDR != highPrecisionSDR ||
-            target.display.linearSDR != linearSDR || target.display.packedHDR != packedHDRRequested;
+        return target.format() != requestedSurface;
     }
     bool apply_presentation(const swcolor::Presentation& target, UINT outputW, UINT outputH) {
         const bool changed = presentation_changed(target);
         if (changed)
-            reconfigure(w, h, outputW, outputH, target.display.hdr(), nullptr, target.highPrecisionSDR,
-                target.display.linearSDR, target.display.packedHDR);
+            reconfigure(w, h, outputW, outputH, target.format(), nullptr);
         set_display(target.display);
         return changed;
     }
@@ -231,7 +221,7 @@ struct Renderer {
         DXGI_QUERY_VIDEO_MEMORY_INFO i{};
         return memoryAdapter && SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) ? double(i.CurrentUsage) / 1048576. : na();
     }
-    Renderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument = false, bool hdrMode = false, std::shared_ptr<SharedGpu> gpu = {}, bool adaptiveMode = false, bool precision = false, bool linear = false, bool preferPQ = false) : w(width), h(height), instrumented(instrument), adaptive(adaptiveMode), hdr(hdrMode), highPrecisionSDR(precision), linearSDR(linear), shared(std::move(gpu)) {
+    Renderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument = false, SurfaceFormat format = SurfaceFormat::SDR8, std::shared_ptr<SharedGpu> gpu = {}, bool adaptiveMode = false) : w(width), h(height), instrumented(instrument), adaptive(adaptiveMode), requestedSurface(format), shared(std::move(gpu)) {
         if (shared) {
             dev = shared->dev;
             ctx = shared->ctx;
@@ -247,15 +237,14 @@ struct Renderer {
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
         SurfaceCandidate initial;
-        packedHDRRequested = hdr && preferPQ;
-        packedHDR = prepare_surface(initial, factory.Get(), w, h, hdr, highPrecisionSDR, linearSDR, packedHDRRequested);
-        if (packedHDR)
+        surface = prepare_surface(initial, factory.Get(), w, h, requestedSurface);
+        if (surface == SurfaceFormat::PQ10)
             std::cout << "Output: packed 10-bit PQ Rec.2020 HDR\n";
-        else if (hdr)
+        else if (surface == SurfaceFormat::ScRGB16)
             std::cout << "Output: FP16 linear scRGB (1.0 white = 80 nits)\n";
-        else if (linearSDR)
+        else if (surface == SurfaceFormat::LinearSDR16)
             std::cout << "Output: FP16 linear SDR/WCG (1.0 = relative white)\n";
-        else if (highPrecisionSDR)
+        else if (surface == SurfaceFormat::SDR10)
             std::cout << "Output: packed 10-bit SDR Rec.709\n";
         check(DCompositionCreateDevice(dx.Get(), IID_PPV_ARGS(&comp)), "DirectComposition");
         check(comp->CreateTargetForHwnd(hwnd, TRUE, &target), "composition target");
@@ -287,7 +276,7 @@ struct Renderer {
         std::swap(ready, initial.ready);
     }
     // Application-owned off-screen target, no swapchain or desktop attachment.
-    Renderer(ID3D11Device* device, ID3D11DeviceContext* context, UINT width, UINT height, bool hdrMode, bool shaderStage = false, std::shared_ptr<SharedGpu> gpu = {}) : w(width), h(height), hdr(hdrMode), shared(std::move(gpu)), stageOnly(shaderStage) {
+    Renderer(ID3D11Device* device, ID3D11DeviceContext* context, UINT width, UINT height, bool hdrMode, bool shaderStage = false, std::shared_ptr<SharedGpu> gpu = {}) : w(width), h(height), surface(hdrMode ? SurfaceFormat::ScRGB16 : SurfaceFormat::SDR8), requestedSurface(surface), shared(std::move(gpu)), stageOnly(shaderStage) {
         dev = device;
         ctx = context;
         if (stageOnly) return;
@@ -309,7 +298,7 @@ struct Renderer {
         td.Height = h;
         td.MipLevels = 1;
         td.ArraySize = 1;
-        td.Format = hdr ? swhdr::format : DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.Format = hdrMode ? swhdr::format : DXGI_FORMAT_R8G8B8A8_UNORM;
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;

@@ -3,8 +3,8 @@
 int main(int argc, char** argv) {
     assert(argc >= 2 && argc <= 4);
     Report r(true, argv[1]);
-    r.hdrOutput = argc >= 3;
-    r.packedHDR = argc == 4;
+    r.surface = argc == 4 ? swcolor::SurfaceFormat::PQ10 : argc >= 3 ? swcolor::SurfaceFormat::ScRGB16
+                                                                     : swcolor::SurfaceFormat::SDR8;
     r.outputWidth = 3840;
     r.outputHeight = 2160;
     r.shaderPath = "a\\b\".hlsl";

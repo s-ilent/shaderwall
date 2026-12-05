@@ -10,6 +10,7 @@ static_assert(!std::is_copy_constructible_v<swgraph::Graph>);
 static_assert(!std::is_copy_constructible_v<swgraph::ComScope>);
 int main() {
     using namespace swmulti_win;
+    using swcolor::SurfaceFormat;
     // Mutual exclusion is tested with a private named mutex rather than the live desktop lease.
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
@@ -39,8 +40,8 @@ int main() {
     auto sameGpu = pool.get(ds[0]);
     assert(gpu.get() == sameGpu.get());
     {
-        Renderer first(a, 64, 32, 64, 32, false, false, gpu);
-        Renderer second(b, 32, 16, 32, 16, false, true, sameGpu);
+        Renderer first(a, 64, 32, 64, 32, false, SurfaceFormat::SDR8, gpu);
+        Renderer second(b, 32, 16, 32, 16, false, SurfaceFormat::ScRGB16, sameGpu);
         assert(first.dev.Get() == second.dev.Get() && first.ctx.Get() == second.ctx.Get() && first.vs.Get() == second.vs.Get());
         assert(first.swap.Get() != second.swap.Get() && first.rt.Get() != second.rt.Get() && first.cb.Get() != second.cb.Get());
         DXGI_SWAP_CHAIN_DESC1 sa{}, sb{};
@@ -77,7 +78,7 @@ int main() {
         auto* oldVisual = first.visual.Get();
         auto* otherSwap = second.swap.Get();
         first.cadence.presented_ok();
-        first.reconfigure(48, 24, 64, 32, false, nullptr);
+        first.reconfigure(48, 24, 64, 32, SurfaceFormat::SDR8, nullptr);
         assert(first.w == 48 && first.h == 24 && first.ps.Get() == oldShader && first.visual.Get() == oldVisual && first.needs_frame() && second.swap.Get() == otherSwap);
         assert(first.ready && first.ready != previousReady && GetHandleInformation(first.ready, &flags));
         shader_source::Loaded invalid{shader_source::Kind::Hlsl, "invalid shader", {}};
@@ -85,18 +86,18 @@ int main() {
         HANDLE beforeReady = first.ready;
         bool rejected = false;
         try {
-            first.reconfigure(24, 12, 64, 32, true, &invalid);
+            first.reconfigure(24, 12, 64, 32, SurfaceFormat::ScRGB16, &invalid);
         } catch (const std::exception&) {
             rejected = true;
         }
-        assert(rejected && first.swap.Get() == before && first.ready == beforeReady && first.ps.Get() == oldShader && first.w == 48 && !first.hdr);
+        assert(rejected && first.swap.Get() == before && first.ready == beforeReady && first.ps.Get() == oldShader && first.w == 48 && !swcolor::hdr_surface(first.surface));
         shader_source::Loaded hdrCode{shader_source::Kind::Hlsl, sameSource, {}};
-        first.reconfigure(32, 16, 64, 32, true, &hdrCode);
-        assert(first.hdr && first.w == 32 && first.visual.Get() == oldVisual && second.swap.Get() == otherSwap);
+        first.reconfigure(32, 16, 64, 32, SurfaceFormat::ScRGB16, &hdrCode);
+        assert(first.surface == SurfaceFormat::ScRGB16 && first.w == 32 && first.visual.Get() == oldVisual && second.swap.Get() == otherSwap);
         DXGI_SWAP_CHAIN_DESC1 changed{};
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
-        first.reconfigure(64, 32, 64, 32, false, &hdrCode, true);
-        assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == third.ps.Get());
+        first.reconfigure(64, 32, 64, 32, SurfaceFormat::SDR10, &hdrCode);
+        assert(first.surface == SurfaceFormat::SDR10 && first.ps.Get() == third.ps.Get());
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R10G10B10A2_UNORM && changed.AlphaMode == DXGI_ALPHA_MODE_IGNORE);
         {
             first.load_text("void mainImage(out float4 c,float2 p){c=float4((512+floor(p.x))/1023.0,0.25,0.75,1);}");
@@ -125,32 +126,32 @@ int main() {
             first.ctx->Unmap(staging.Get(), 0);
             first.load_text(sameSource);
         }
-        first.reconfigure(48, 24, 64, 32, false, nullptr, true);
+        first.reconfigure(48, 24, 64, 32, SurfaceFormat::SDR10, nullptr);
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R10G10B10A2_UNORM);
         assert(first.ps.Get() == third.ps.Get());
-        first.reconfigure(64, 32, 64, 32, false, nullptr, false);
+        first.reconfigure(64, 32, 64, 32, SurfaceFormat::SDR8, nullptr);
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_B8G8R8A8_UNORM);
-        assert(!first.hdr && first.ps.Get() == third.ps.Get());
+        assert(!swcolor::hdr_surface(first.surface) && first.ps.Get() == third.ps.Get());
         // Surface mode changes must not reload the shader or reset its graph.
         const auto* retained = first.ps.Get();
         const auto physical = swcolor::describe({swcolor::Mode::HDR, 200, 1000});
         const auto automatic = swcolor::select_presentation(physical, true, true);
         assert(first.apply_presentation(automatic, 64, 32));
-        assert(first.hdr && !first.highPrecisionSDR && first.ps.Get() == retained && first.displayInfo.hdr);
+        assert(first.surface == SurfaceFormat::ScRGB16 && first.ps.Get() == retained && first.displayInfo.hdr);
         assert(!first.apply_presentation(automatic, 64, 32));
         assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
-        assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == retained && !first.displayInfo.hdr);
+        assert(first.surface == SurfaceFormat::SDR10 && first.ps.Get() == retained && !first.displayInfo.hdr);
         const auto pqTarget = swcolor::select_presentation(physical, true, true, false, true);
         assert(first.apply_presentation(pqTarget, 64, 32));
-        assert(first.hdr && first.packedHDRRequested && first.ps.Get() == retained);
-        assert(first.displayInfo.encoding == (first.packedHDR ? swcolor::SurfaceEncoding::PQ2020 : swcolor::SurfaceEncoding::AbsoluteScRGB));
-        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == (first.packedHDR ? swhdr::pqFormat : swhdr::format));
+        assert(swcolor::hdr_surface(first.surface) && first.requestedSurface == SurfaceFormat::PQ10 && first.ps.Get() == retained);
+        assert(first.displayInfo.encoding == (first.surface == SurfaceFormat::PQ10 ? swcolor::SurfaceEncoding::PQ2020 : swcolor::SurfaceEncoding::AbsoluteScRGB));
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == (first.surface == SurfaceFormat::PQ10 ? swhdr::pqFormat : swhdr::format));
         auto* pqSwap = first.swap.Get();
         assert(!first.apply_presentation(pqTarget, 64, 32) && first.swap.Get() == pqSwap);
-        assert(first.apply_presentation(automatic, 64, 32) && !first.packedHDR && !first.packedHDRRequested);
+        assert(first.apply_presentation(automatic, 64, 32) && first.surface == SurfaceFormat::ScRGB16 && first.requestedSurface == SurfaceFormat::ScRGB16);
         const auto wcgTarget = swcolor::select_presentation(swcolor::describe({swcolor::Mode::WCG}), true, true);
         assert(first.apply_presentation(wcgTarget, 64, 32));
-        assert(!first.hdr && first.linearSDR && first.displayInfo.encoding == swcolor::SurfaceEncoding::RelativeLinear && first.ps.Get() == retained);
+        assert(first.surface == SurfaceFormat::LinearSDR16 && first.displayInfo.encoding == swcolor::SurfaceEncoding::RelativeLinear && first.ps.Get() == retained);
         assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
         assert(!first.apply_presentation(wcgTarget, 64, 32));
         // sRGB 0.5 decodes to ~0.214041, not encoded 0.5 or absolute HDR white.
@@ -173,7 +174,7 @@ int main() {
         assert(std::abs(int(wcgPixel[0]) - 0x32d9) <= 1 && wcgPixel[1] == 0x3c00 && wcgPixel[2] == 0 && wcgPixel[3] == 0x3c00);
         first.ctx->Unmap(wcgStaging.Get(), 0);
         assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
-        assert(!first.linearSDR && first.highPrecisionSDR && first.displayInfo.encoding == swcolor::SurfaceEncoding::SRGB);
+        assert(first.surface == SurfaceFormat::SDR10 && first.displayInfo.encoding == swcolor::SurfaceEncoding::SRGB);
         swp::Package feedback;
         auto pass = [](uint32_t id, const char* source) {
             swp::Pass p;

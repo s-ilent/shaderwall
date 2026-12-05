@@ -208,7 +208,7 @@ void initialize(Output& o, const swsaver::Config& cfg) {
     o.frame = 0;
     const auto w = static_cast<UINT>(std::max(1., std::round(o.width * cfg.scale))), h = static_cast<UINT>(std::max(1., std::round(o.height * cfg.scale)));
     const auto target = saver_presentation(o, cfg);
-    auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.display.hdr(), o.gpu);
+    auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.format(), o.gpu);
     r->set_display(target.display);
     const auto& path = cfg.shader;
     if (path.empty())

@@ -211,7 +211,7 @@ struct Output {
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr);
         } else if (candidate)
             renderer->load_prepared(*candidate);
         if (candidate) lastGood = std::move(candidate);
@@ -240,7 +240,7 @@ struct Output {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR, renderer->linearSDR, renderer->packedHDRRequested);
+        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->requestedSurface, nullptr);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();
@@ -255,7 +255,7 @@ struct Output {
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
+        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
         renderer->set_display(target.display);
         if (!lastGood)
             reload();
@@ -284,7 +284,7 @@ struct Output {
         resolution.reset(settings.scale, attached);
         paused = true;
         reserved = false;
-        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (renderer->hdr ? L"HDR" : L"SDR") << L")\n";
+        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (swcolor::hdr_surface(renderer->surface) ? L"HDR" : L"SDR") << L")\n";
     }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
@@ -743,7 +743,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR, false, p->settings.packedHDR);
                     if (p->renderer->apply_presentation(target, static_cast<UINT>(p->monitor.area.right - p->monitor.area.left), static_cast<UINT>(p->monitor.area.bottom - p->monitor.area.top))) {
                         p->reset_timing_after_surface();
-                        std::wcout << p->label << L": presentation changed to " << (p->renderer->hdr ? L"HDR" : L"SDR") << L'\n';
+                        std::wcout << p->label << L": presentation changed to " << (swcolor::hdr_surface(p->renderer->surface) ? L"HDR" : L"SDR") << L'\n';
                     }
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
@@ -942,7 +942,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                                                                                                                                                                                                                                        : "enabled")
                                                                                                                                                     : "off")
                                       << "\n"
-                                      << p->renderer->w << " x " << p->renderer->h << (p->renderer->hdr ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
+                                      << p->renderer->w << " x " << p->renderer->h << (swcolor::hdr_surface(p->renderer->surface) ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
                 text << "State: " << (!p->available ? "disconnected" : !p->renderer       ? "recovering/unavailable"
                                              : global                                     ? "global pause"
                                              : locked                                     ? "session locked"

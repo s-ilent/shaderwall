@@ -454,7 +454,7 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.display.hdr(), std::shared_ptr<SharedGpu>{}, adaptive, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
+                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
                 result->set_display(target.display);
                 return result;
             };
@@ -494,10 +494,8 @@ int wmain(int argc, wchar_t** argv) {
             results.outputHeight = outH;
             results.shaderPath = fs::absolute(path).u8string();
             results.foregroundPause = pause;
-            results.hdrOutput = r->hdr;
-            results.highPrecisionSDR = r->highPrecisionSDR;
-            results.linearSDR = r->linearSDR;
-            results.packedHDR = r->packedHDR;
+            results.surface = r->surface;
+            const auto benchmarkRequest = r->requestedSurface;
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
             int phase = -1, generation = 0;
@@ -562,10 +560,7 @@ int wmain(int argc, wchar_t** argv) {
                         outH = monitor.area.bottom - monitor.area.top;
                         hwnd = wallpaper_window(instance, host, monitor, false, outW, outH);
                         r = makeRenderer(scale);
-                        results.hdrOutput = r->hdr;
-                        results.highPrecisionSDR = r->highPrecisionSDR;
-                        results.linearSDR = r->linearSDR;
-                        results.packedHDR = r->packedHDR;
+                        results.surface = r->surface;
                         r->load_prepared(*lastGood);
                         desc = r->desc;
                         if (stats) nv = std::make_unique<Nvml>(telemetry, desc);
@@ -613,7 +608,7 @@ int wmain(int argc, wchar_t** argv) {
                 phase = results.add(p);
                 if (p.kind != "idle") {
                     r = makeRenderer(p.scale);
-                    if (r->hdr != results.hdrOutput || r->highPrecisionSDR != results.highPrecisionSDR || r->linearSDR != results.linearSDR || r->packedHDR != results.packedHDR) throw std::runtime_error("Display presentation changed during benchmark");
+                    if (r->surface != results.surface || r->requestedSurface != benchmarkRequest) throw std::runtime_error("Display presentation changed during benchmark");
                     if (std::memcmp(&r->desc.AdapterLuid, &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
                     if (p.kind == "solid")
                         r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
@@ -685,17 +680,14 @@ int wmain(int argc, wchar_t** argv) {
                     hdrCheck = now + std::chrono::seconds(2);
                     try {
                         const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-                        if (benchmark && (target.display.hdr() != results.hdrOutput || target.highPrecisionSDR != results.highPrecisionSDR || target.display.linearSDR != results.linearSDR || (r && r->presentation_changed(target)))) throw std::runtime_error("Display presentation changed during benchmark");
+                        if (benchmark && (target.format() != benchmarkRequest)) throw std::runtime_error("Display presentation changed during benchmark");
                         if (r) {
                             if (r->apply_presentation(target, outW, outH)) {
                                 reservedReady = false;
                                 budget.reset(fps, adaptive ? settings.gpuBudget : 0, frame);
                                 period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
                                 due = last = now;
-                                results.hdrOutput = r->hdr;
-                                results.highPrecisionSDR = r->highPrecisionSDR;
-                                results.linearSDR = r->linearSDR;
-                                results.packedHDR = r->packedHDR;
+                                results.surface = r->surface;
                             }
                         }
                     } catch (const std::exception& e) {

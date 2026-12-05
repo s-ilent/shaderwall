@@ -22,6 +22,12 @@ int main() {
                 const bool wantHDR = mode == Mode::HDR && allowHDR;
                 assert(target.display.hdr() == wantHDR);
                 assert(target.highPrecisionSDR == (!wantHDR && precision));
+                const auto expectedFormat = wantHDR ? SurfaceFormat::ScRGB16 : !precision ? SurfaceFormat::SDR8
+                    : mode == Mode::WCG                                                   ? SurfaceFormat::LinearSDR16
+                                                                                          : SurfaceFormat::SDR10;
+                assert(target.format() == expectedFormat);
+                assert(hdr_surface(target.format()) == wantHDR);
+                assert(surface_encoding(target.format()) == shader_info(target.display).encoding);
                 assert(target.display.linearSDR == (mode == Mode::WCG && precision));
                 const auto targetInfo = shader_info(target.display);
                 assert(targetInfo.encoding == (wantHDR ? SurfaceEncoding::AbsoluteScRGB : target.display.linearSDR ? SurfaceEncoding::RelativeLinear
@@ -43,6 +49,7 @@ int main() {
                         const auto ordinary = shader_info(select_presentation(physical, allow, precision, preview).display);
                         const bool expected = mode == Mode::HDR && allow && preferPQ && !preview;
                         assert(target.display.packedHDR == expected);
+                        assert((target.format() == SurfaceFormat::PQ10) == expected);
                         assert((info.encoding == SurfaceEncoding::PQ2020) == expected);
                         assert(info.whiteNits == ordinary.whiteNits && info.peakNits == ordinary.peakNits && info.headroom == ordinary.headroom);
                         assert(same_lut_target(lut_target(info), lut_target(ordinary)));
@@ -106,6 +113,10 @@ int main() {
     i = shader_info(d);
     assert(i.preview == 1 && !i.hdr && i.whiteNits == 80 && i.peakNits == 80 && i.headroom == 1);
     assert(i.encoding == SurfaceEncoding::SRGB && i.padding[0] == 0 && i.padding[1] == 0);
+    assert(surface_attempt(SurfaceFormat::PQ10, SurfaceFormat::ScRGB16, SurfaceFormat::PQ10) == SurfaceFormat::ScRGB16);
+    assert(surface_attempt(SurfaceFormat::PQ10, SurfaceFormat::PQ10, SurfaceFormat::PQ10) == SurfaceFormat::PQ10);
+    assert(surface_attempt(SurfaceFormat::ScRGB16, SurfaceFormat::ScRGB16, SurfaceFormat::PQ10) == SurfaceFormat::PQ10);
+    assert(surface_attempt(SurfaceFormat::PQ10, SurfaceFormat::ScRGB16, SurfaceFormat::SDR10) == SurfaceFormat::SDR10);
     auto wide = shader_info(select_presentation(describe({Mode::WCG}), true, true).display);
     assert(wide.encoding == SurfaceEncoding::RelativeLinear && !wide.hdr && wide.headroom == 1.f);
     assert(!same_info(wide, shader_info(select_presentation(describe({Mode::WCG}), true, false).display)));

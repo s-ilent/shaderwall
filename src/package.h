@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "package_metadata.h"
 namespace swp {
 constexpr uint32_t MaxPackage = 256u * 1024u * 1024u, MaxFace = 32u * 1024u * 1024u, MaxCode = 8u * 1024u * 1024u;
 struct Channel {
@@ -58,6 +59,7 @@ struct Package {
     std::vector<Asset> assets;
     std::vector<Pass> passes;
     bool hdr = false; // authored linear HDR; independent of target presentation
+    swparam::Schema schema;
 };
 struct Reader {
     const std::string& bytes;
@@ -80,14 +82,18 @@ struct Reader {
         return b;
     }
 };
-inline Package parse(const std::string& bytes) {
-    if (bytes.size() < 16 || bytes.size() > MaxPackage || bytes.compare(0, 4, "SWP7")) throw std::runtime_error("Expected SWP7 package; recompile older packages from source");
+// Only the offscreen foundation tests opt in until graph inputs are supported.
+inline Package parse(const std::string& bytes, bool allowMetadata = false) {
+    const bool metadata = bytes.compare(0, 4, "SWP8") == 0;
+    if (bytes.size() < 16 || bytes.size() > MaxPackage || (bytes.compare(0, 4, "SWP7") && !metadata)) throw std::runtime_error("Expected SWP7 or SWP8 package; recompile older packages from source");
+    if (metadata && !allowMetadata) throw std::runtime_error("SWP8 metadata requires graph shader input support");
     Reader r{bytes, 4};
     auto ac = r.u32(), pc = r.u32(), flags = r.u32();
     if (flags > 1) throw std::runtime_error("Invalid SWP output flags");
     if (ac > 20 || pc < 1 || pc > 5) throw std::runtime_error("Invalid SWP asset/pass count");
     Package p;
     p.hdr = flags == 1;
+    if (metadata) p.schema = metadata_schema(r.blob(static_cast<uint32_t>(swparam::maxMetadataBytes)));
     for (uint32_t i = 0; i < ac; ++i) {
         Asset a;
         a.kind = r.u32();

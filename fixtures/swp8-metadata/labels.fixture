@@ -1,0 +1,2 @@
+// @shaderwall param float speed 0.5 0 1 "速度 \"Speed\""
+// @shaderwall preset "Été" speed .25

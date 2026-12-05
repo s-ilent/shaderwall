@@ -1,0 +1,8 @@
+// @shaderwall param float gain 0.25 -1 1 "Gain"
+// @shaderwall param int count -2 -10 10 "Count"
+// @shaderwall param bool enabled true "Enabled"
+// @shaderwall param enum mode 1 "Mode" "A" "B"
+// @shaderwall param color tint 1 0.5 0 "Tint"
+// @shaderwall preset "Quartz" gain .75 count 4 enabled false mode 0 tint 0 .25 1
+// @shaderwall preset "Default"
+// @shaderwall cursor

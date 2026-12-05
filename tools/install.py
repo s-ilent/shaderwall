@@ -1,44 +1,65 @@
 #!/usr/bin/env python3
-"""Stage the built products into a versioned install directory.
+"""Install the built products into one stable directory.
 
-A running instance holds its own copy, so the next build never has to replace a
-file in use. current.txt names the newest install for run.cmd.
+A running executable cannot be overwritten, but it can be renamed, which leaves
+the process holding the old file while the new one takes its place. That keeps a
+single install current without versioned copies.
 """
+import os
 import pathlib
 import shutil
+import time
 import sys
-from datetime import datetime
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build' / 'bin'
-TARGET_ROOT = pathlib.Path.home() / 'AppData' / 'Local' / 'ShaderWall' / 'app'
-KEEP = 5
+TARGET = pathlib.Path.home() / 'AppData' / 'Local' / 'ShaderWall' / 'app'
 
 
-def version():
-    text = (ROOT / 'src' / 'version.h').read_text(encoding='utf-8')
-    for line in text.splitlines():
-        if 'SW_VERSION_LABEL' in line and '"' in line:
-            return line.split('"')[1]
-    return 'unknown'
+def clear_superseded():
+    """Drop files left aside by a previous install; in use ones stay until exit."""
+    for stale in TARGET.glob('*.superseded'):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
 
 
 def main():
     if not (BUILD / 'ShaderWall.exe').is_file():
         print('install: no build products in build\\bin; run build.cmd first')
         return 1
-    TARGET_ROOT.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    target = TARGET_ROOT / f'{version()}-{stamp}'
-    shutil.copytree(BUILD, target)
-    (TARGET_ROOT / 'current.txt').write_text(str(target), encoding='utf-8')
+    TARGET.mkdir(parents=True, exist_ok=True)
+    clear_superseded()
 
-    installs = sorted((p for p in TARGET_ROOT.iterdir() if p.is_dir()), reverse=True)
-    for old in installs[KEEP:]:
-        shutil.rmtree(old, ignore_errors=True)
+    replaced = kept = 0
+    for source in BUILD.rglob('*'):
+        if source.is_dir():
+            continue
+        dest = TARGET / source.relative_to(BUILD)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            # A unique name: the previous run's aside file may still be held open by
+            # the running process, and Windows will not overwrite a file in use.
+            aside = dest.with_name(f'{dest.name}.{os.getpid()}-{time.time_ns()}.superseded')
+            try:
+                os.replace(dest, aside)
+            except OSError:
+                # The running copy cannot even be renamed; leave it and report.
+                print(f'install: cannot replace {dest.name}; close it and build again')
+                continue
+            replaced += 1
+        else:
+            kept += 1
+        shutil.copy2(source, dest)
+        if 'aside' in dir():
+            # Drop it at once unless the running process still holds it.
+            try:
+                aside.unlink()
+            except OSError:
+                pass
 
-    print(f'install: {target}')
-    print(f'install: {len(installs[:KEEP])} kept, current.txt updated')
+    print(f'install: {TARGET} ({replaced} replaced, {kept} added)')
     return 0
 
 

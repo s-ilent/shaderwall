@@ -16,6 +16,14 @@ this machine, so that stage reports UNAVAILABLE rather than passing.
 Never present a stage as passed when it reported SKIP or UNAVAILABLE. Report
 which checks ran and which did not.
 
+## Build
+
+`build.cmd` runs `zig build` for `x86_64-windows-gnu` and installs products in
+`build\bin`, test executables in `build\validation`, and shaders and fixtures
+beside the products. Zig 0.17.1 must be on `PATH`. The MSVC toolchain is only
+used by the verification stages; validators run the prebuilt test executables.
+`clean.cmd` removes generated build, cache and staging trees.
+
 ## Commits
 
 Keep formatting changes in their own commit, with no functional edit in it.

@@ -11,7 +11,7 @@ Each has eight declared parameters. Defaults are the original Subtle preset; no 
 | Prism | 0.88 | 0.025 | 4.2 | 0.42 |
 | Abyss | 0.48 | 0.007 | 6.2 | 0.22 |
 
-These values are taken from `spectra.html`. Enter them in the generated controls or in the assignment's `parameters` table. The renderer does not yet implement named metadata presets or preset buttons. Example Quartz override:
+These values are taken from `spectra.html`. Choose a named preset button, edit the generated controls, or use the assignment's `parameters` table. Example Quartz override:
 
 ```toml
 parameters = { exposure = 0.80, dispersion = 0.004, scale = 6.8, flow = 0.28 }

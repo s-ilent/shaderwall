@@ -9,6 +9,7 @@ if /i not "%~1"=="--already-built" (
 "%SHADERWALL_PYTHON%" tools\test_gt7.py || exit /b 1
 build\validation\display_color_test.exe || exit /b 1
 build\validation\shader_parameters_test.exe || exit /b 1
+build\validation\shader_presets_test.exe shaders || exit /b 1
 build\validation\cursor_policy_test.exe || exit /b 1
 build\validation\parameter_profile_test.exe || exit /b 1
 "%SHADERWALL_PYTHON%" tools\compile_shader.py shaders\hdr-abi.glsl -o build\validation\hdr-abi.dxbc --no-cache || exit /b 1

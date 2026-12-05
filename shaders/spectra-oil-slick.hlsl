@@ -7,6 +7,10 @@
 // @shaderwall param enum medium 0 "Colour medium" "Auto" "Ember" "Biolume" "Plasma" "Aurora" "Solar" "Chrome" "Optics"
 // @shaderwall param int samples 9 6 12 "Spectral samples"
 // @shaderwall param float cursor_strength 0.65 0.0 1.0 "Cursor strength"
+// @shaderwall preset "Subtle"
+// @shaderwall preset "Quartz" exposure 0.80 dispersion 0.004 scale 6.8 flow 0.28
+// @shaderwall preset "Prism" exposure 0.88 dispersion 0.025 scale 4.2 flow 0.42
+// @shaderwall preset "Abyss" exposure 0.48 dispersion 0.007 scale 6.2 flow 0.22
 // Adapted from the project-owned SPECTRA optical demo.
 // Spectral approximation: Alan Zucconi (Zucconi6).
 #define u_resolution (iResolution.xy)

@@ -28,10 +28,17 @@ struct Parameter {
     Value initial, minimum, maximum;
     std::vector<std::string> options;
 };
+using Overrides = std::vector<std::pair<std::string, Value>>;
+struct Preset {
+    std::string label;
+    Overrides values;
+};
+inline constexpr size_t maxPresets = 16;
 struct Schema {
     std::vector<Parameter> parameters;
     bool cursor = false;
     size_t metadataBytes = 0;
+    std::vector<Preset> presets;
     bool empty() const noexcept { return parameters.empty() && !cursor; }
 };
 inline bool ascii_alpha(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
@@ -185,13 +192,53 @@ inline bool valid(const Parameter& p, const Value& v) {
     }
     return false;
 }
+// Presets are typed sparse values relative to the authored defaults, not patches
+// to the current instance. A preset can never change the GPU ABI.
+inline Preset parse_preset(const Schema& schema, const std::vector<Token>& tokens) {
+    if (schema.parameters.empty() || schema.presets.size() >= maxPresets || tokens.empty()) throw std::runtime_error("Invalid shader preset declaration");
+    Preset preset{label(tokens[0]), {}};
+    for (const auto& old : schema.presets)
+        if (old.label == preset.label) throw std::runtime_error("Duplicate shader preset label");
+    std::array<bool, maxParams> seen{};
+    for (size_t i = 1; i < tokens.size();) {
+        auto key = word(tokens[i++]);
+        size_t index = 0;
+        while (index < schema.parameters.size() && schema.parameters[index].key != key) ++index;
+        if (index == schema.parameters.size() || seen[index]) throw std::runtime_error("Unknown or duplicate preset parameter: " + key);
+        seen[index] = true;
+        const auto& p = schema.parameters[index];
+        const size_t n = p.kind == Kind::Color ? 3 : 1;
+        if (tokens.size() - i < n) throw std::runtime_error("Missing preset value: " + key);
+        Value value;
+        switch (p.kind) {
+        case Kind::Float: value = real(tokens[i]); break;
+        case Kind::Int:
+        case Kind::Enum: value = number<int32_t>(tokens[i]); break;
+        case Kind::Bool: {
+            const auto b = word(tokens[i]);
+            if (b != "true" && b != "false") throw std::runtime_error("Invalid preset boolean: " + key);
+            value = b == "true";
+            break;
+        }
+        case Kind::Color: value = Color{real(tokens[i]), real(tokens[i + 1]), real(tokens[i + 2])}; break;
+        }
+        if (!valid(p, value)) throw std::runtime_error("Preset value outside range: " + key);
+        if (value != p.initial) preset.values.emplace_back(std::move(key), std::move(value));
+        i += n;
+    }
+    return preset;
+}
+
 inline void declaration(Schema& s, const std::string& name, const std::string& rest) {
     if (s.metadataBytes > maxMetadataBytes || name.size() + rest.size() + 14 > maxMetadataBytes - s.metadataBytes) throw std::runtime_error("Shader parameter metadata too large");
     auto t = tokenize(rest);
     if (name == "cursor") {
         if (s.cursor || !t.empty()) throw std::runtime_error("Invalid or duplicate cursor declaration");
         s.cursor = true;
+    } else if (name == "preset") {
+        s.presets.push_back(parse_preset(s, t));
     } else if (name == "param") {
+        if (!s.presets.empty()) throw std::runtime_error("Declare shader parameters before presets");
         if (s.parameters.size() >= maxParams || t.size() < 4) throw std::runtime_error("Invalid shader parameter count or declaration");
         auto type = word(t[0]);
         Parameter p{};
@@ -275,7 +322,6 @@ inline std::vector<Slot> defaults(const Schema& schema) {
     for (const auto& p : schema.parameters) result.push_back(pack(p, p.initial));
     return result;
 }
-using Overrides = std::vector<std::pair<std::string, Value>>;
 // Build a complete replacement payload before committing any values to an instance.
 inline std::vector<Slot> pack_overrides(const Schema& schema, const Overrides& overrides) {
     auto result = defaults(schema);

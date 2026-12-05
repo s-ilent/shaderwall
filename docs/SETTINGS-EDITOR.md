@@ -77,6 +77,10 @@ The editor preview instead uses the hovered image rectangle and ImGui's local mo
 
 Oil Slick, Newton, Fire, Plasma, Biolume and Ferro now expose flow, exposure, dispersion, scale, film, medium, spectral sample count and cursor strength. Default values preserve the original Subtle preset and a neutral cursor reproduces the original idle shader. Existing imported library copies are not rewritten automatically; reimport the bundled HLSL from the new version to access its parameters. The six exact legacy HLSL titles with the `SPECTRA: ` prefix are displayed without that prefix, without changing the stored titles or paths. The older four caustics remain independent legacy shaders. See [SPECTRA presets](SPECTRA-PRESETS.md).
 
+## Shader presets
+
+Configurable native HLSL wallpapers can declare named presets in their header. Selecting a preset replaces parameter overrides with the preset values relative to shader defaults, updates the selected preview, and stages the assignment for Apply. Saved profiles contain the actual values, not the preset name. A manual edit changes the selection indicator if the values no longer match. Existing imported copies must be reimported to acquire updated source declarations.
+
 ## Preview
 
 Preview is explicit, uses the product renderer and graph implementation, and renders to a 320 x 180 application-owned target at most five times per second for 15 seconds. A static shader is drawn once and retained. Animated previews keep their final image. All previews render directly to the virtual SDR target; the generated shader wrapper maps HDR-authored colour to SDR using the common display transform. No shader executes merely by selecting it.

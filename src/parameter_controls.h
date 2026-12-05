@@ -16,6 +16,43 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
         }
         return false;
     }
+    if (!schema.presets.empty()) {
+        // Literal text and stable IDs: a name containing ## is still a name.
+        const auto matches = [&](const swparam::Preset& preset) {
+            for (const auto& p : schema.parameters)
+                if (swparam::current_value(p, values) != swparam::current_value(p, preset.values)) return false;
+            return true;
+        };
+        ImGui::PushID("shader-presets");
+        caption("Presets");
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        float previousRight = 0;
+        for (size_t i = 0; i < schema.presets.size(); ++i) {
+            const auto& preset = schema.presets[i];
+            const auto& style = ImGui::GetStyle();
+            const float width = ImGui::CalcTextSize(preset.label.c_str(), nullptr, false).x + 2 * style.FramePadding.x;
+            if (i > 0 && previousRight + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(i));
+            const bool selected = matches(preset);
+            if (selected) ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+            if (ImGui::Button("##preset", ImVec2(std::max(1.f, std::min(width, ImGui::GetContentRegionAvail().x)), 0))) {
+                if (!selected) {
+                    values = preset.values;
+                    changed = true;
+                }
+            }
+            if (selected) ImGui::PopStyleColor();
+            const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+            previousRight = hi.x;
+            auto* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(lo, hi, true);
+            dl->AddText(ImVec2(lo.x + style.FramePadding.x, lo.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), preset.label.c_str());
+            dl->PopClipRect();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", preset.label.c_str());
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+    }
     for (const auto& p : schema.parameters) {
         auto value = swparam::current_value(p, values);
         ImGui::PushID(p.key.c_str());

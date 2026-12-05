@@ -498,7 +498,7 @@ struct Editor {
             std::string line;
             while (std::getline(in, line)) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (!line.empty()) offered.push_back(line);
+                if (!line.empty()) offered.push_back(swlibrary::display_title(line, "wallpaper.hlsl"));
             }
         }
         auto contains = [](const std::vector<std::string>& v, const std::string& s) {
@@ -1166,6 +1166,7 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
 // @shaderwall param bool enabled true "Enabled"
 // @shaderwall param enum mode 1 "Mode" "A" "B"
 // @shaderwall param color tint 1 0 0 "Tint"
+// @shaderwall preset "Test appearance" gain .75 count 2 tint .5 0 0
 void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count)*.25, swParam_enabled && swParam_mode==1 ? swParam_tint.r : 0, 1);})";
         swpreview::Preview a(d, c, source), b(d, c, source);
         auto draw = [&](swpreview::Preview& p) {
@@ -1185,7 +1186,8 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         if (!invalidReplacement || a.renderer->ps.Get() != shader || a.renderer->needs_frame() || draw(a) != base) throw std::runtime_error("Invalid replacement parameters altered active shader");
         if (base != std::array<unsigned char, 4>{64, 64, 255, 255} || a.renderer->needs_frame() || a.renderer->inputs.parameters.Get() == b.renderer->inputs.parameters.Get()) throw std::runtime_error("Native parameter defaults/static state");
         const swparam::Overrides values{{"gain", .75f}, {"count", int32_t(2)}, {"enabled", true}, {"mode", int32_t(1)}, {"tint", swparam::Color{.5f, 0, 0}}};
-        if (!a.renderer->set_parameters(values) || !a.renderer->needs_frame() || a.renderer->ps.Get() != shader) throw std::runtime_error("Parameter edit did not rearm static shader");
+        const auto& presets = a.renderer->inputs.schema.presets;
+        if (presets.size() != 1 || !a.renderer->set_parameters(presets.front().values) || !a.renderer->needs_frame() || a.renderer->ps.Get() != shader) throw std::runtime_error("Parameter edit did not rearm static shader");
         auto pixel = draw(a);
         if (pixel != std::array<unsigned char, 4>{191, 128, 55, 255} || draw(b) != base || a.renderer->set_parameters(values) || a.renderer->needs_frame()) throw std::runtime_error("Native parameter values or independent output mismatch");
         bool rejected = false;

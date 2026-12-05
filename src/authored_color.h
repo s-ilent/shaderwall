@@ -61,7 +61,7 @@ inline AuthoredMetadata authored_metadata(const std::string& source) {
             std::string tag, name, extra;
             if (words >> tag && tag == "@shaderwall") {
                 if (code || lineContent || !(words >> name)) throw std::runtime_error("ShaderWall declarations must precede Image code");
-                if (name == "param" || name == "cursor") {
+                if (name == "param" || name == "cursor" || name == "preset") {
                     std::string rest;
                     std::getline(words, rest);
                     swparam::declaration(schema, name, rest);

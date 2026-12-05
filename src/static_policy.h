@@ -22,9 +22,10 @@ inline bool has_rdef(const void* code, std::size_t bytes) noexcept {
 }
 
 // Only constant ranges wholly within known immutable ABI fields can be proven static.
-// Resolution xyz in b0; channel resolution arrays in b2. Unknown ranges stay live.
+// Resolution xyz in b0, channel resolutions in b2, display block b7.
+// The host invalidates the static latch when the presentation target changes.
 constexpr bool immutable_range(unsigned slot, unsigned offset, unsigned size) noexcept {
-    return size != 0 && ((slot == 0 && offset < 12 && size <= 12 - offset) || (slot == 2 && offset >= 16 && offset < 80 && size <= 80 - offset));
+    return size != 0 && ((slot == 0 && offset < 12 && size <= 12 - offset) || (slot == 2 && offset >= 16 && offset < 80 && size <= 80 - offset) || (slot == 7 && offset < 32 && size <= 32 - offset));
 }
 // History is a dependency even when a shader has no animated uniforms.
 constexpr bool history_edge(unsigned consumer, unsigned producer) noexcept { return producer >= consumer; }

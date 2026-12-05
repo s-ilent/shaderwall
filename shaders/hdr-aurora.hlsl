@@ -1,4 +1,5 @@
-// Linear scRGB. 1.0 neutral = 80 nits. Dark OLED-friendly background.
+// @shaderwall hdr
+// Linear Rec.709. 1.0 neutral = reference white. Dark OLED-friendly background.
 // No tone mapping, sRGB encoding or PQ encoding is required.
 void mainImage(out float4 c, float2 p) {
     float2 uv=p/iResolution.xy;

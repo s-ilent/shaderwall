@@ -22,6 +22,9 @@ int main() {
     ok(!immutable_range(2, 12, 8));
     ok(!immutable_range(2, 76, 8));
     ok(!immutable_range(3, 0, 4));
+    ok(immutable_range(7, 0, 32));
+    ok(!immutable_range(7, 28, 8));
+    ok(!immutable_range(7, 0, 0));
     ok(history_edge(0, 0));
     ok(history_edge(0, 3));
     ok(!history_edge(3, 0));

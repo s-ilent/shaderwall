@@ -20,7 +20,7 @@ int main() {
     test(resolve_shader(d, "config/settings.ini", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
     auto h = d;
     h.hdr = true;
-    test(resolve_shader(h, "config/settings.ini", "app") == std::filesystem::path("app/shaders/hdr-aurora.hlsl"));
+    test(resolve_shader(h, "config/settings.ini", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
     for (const auto* suffix : {"fps=nan", "fps=inf", "fps=60.01", "fps=0", "fps=20x", "fps= 20", "fps=20 ", "scale=0.01", "scale=1.1", "pause=1", "recovery=yes", "hdr=TRUE", "version=1", "monitor=DISPLAY1", "monitor=", "unknown=x", "shader=a\tb", "shader=\xc0\x80", "shader=\xed\xa0\x80", "shader=\xf4\x90\x80\x80", "shader=\xf0\x9f", "fps=20\nfps=21", "bad"}) test(bad(std::string("version=1\n") + suffix + "\n"));
     test(bad("version=2\n"));
     test(bad("fps=20\n"));

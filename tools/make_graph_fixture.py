@@ -25,14 +25,15 @@ def generate(d):
 }''',[buf(0,10)],10)
     b=p('buffer','Buffer B','''void mainImage(out vec4 c, vec2 p) {
     vec4 a=texture(iChannel0,p/iResolution.xy);
-    float prior=texelFetch(iChannel1,ivec2(0),0).r;
-    float ok=(iChannelResolution[0]==vec3(4,2,1)) ? 1.0 : 0.0;
+    vec4 previous=texelFetch(iChannel1,ivec2(0),0);
+    float prior=previous.r;
+    float ok=(iDisplay.preview==1u && iDisplay.hdr==0u && iDisplay.whiteNits==80.0 && iDisplay.peakNits==80.0 && iDisplay.headroom==1.0 && iChannelResolution[0]==vec3(4,2,1) && iChannelResolution[1]==vec3(1,1,1) && previous.gba==vec3(0,0,1)) ? 1.0 : 0.0;
     c=vec4(a.r*ok,a.g,a.b,prior+0.25*a.a+0.125*iChannelTime[1]);
 }''',[buf(0,10),buf(1,12)],11)
-    cc=p('buffer','Buffer C','void mainImage(out vec4 c, vec2 p){c=vec4(float(iFrame+1)*0.125,0,0,1);}',[],12)
+    cc=p('buffer','Buffer C','// @shaderwall format r16f\n// @shaderwall size 1 1\nvoid mainImage(out vec4 c, vec2 p){c=vec4(float(iFrame+1)*0.125,3,4,5);}',[],12)
     # D checks float-target mipmaps; its red value is the average of A's horizontal gradient.
     png(d/'srgb.png',1,1,[[128,128,128,255]])
-    dd=p('buffer','Buffer D','void mainImage(out vec4 c,vec2 p){c=vec4(textureLod(iChannel0,vec2(0.5),2.0).g,texelFetch(iChannel1,ivec2(0),0).r,0,1);}',[buf(0,10),asset(1,'texture','/fixture/srgb.png',filter='nearest',wrap='clamp',srgb='true')],13)
+    dd=p('buffer','Buffer D','// @shaderwall format rg16f\nvoid mainImage(out vec4 c,vec2 p){c=vec4(textureLod(iChannel0,vec2(0.5),2.0).g,texelFetch(iChannel1,ivec2(0),0).r,0,1);}',[buf(0,10),asset(1,'texture','/fixture/srgb.png',filter='nearest',wrap='clamp',srgb='true')],13)
     dd['inputs'][0]['sampler']['filter']='mipmap'
     img=p('image','Image','''void mainImage(out vec4 c, vec2 p) {
     vec4 b=texelFetch(iChannel0,ivec2(p),0);
@@ -42,7 +43,7 @@ def generate(d):
         float stripe=texelFetch(iChannel1,ivec2(0,y%2),0).r;
         float mip=textureLod(iChannel1,vec2(0.25,1.25),1.0).r;
         float repeated=textureLod(iChannel1,vec2(0.25,1.75),0.0).r;
-        bool ok=iChannelResolution[0]==vec3(8,4,1)&&iChannelResolution[1]==vec3(2,2,1)&&iChannelResolution[2]==vec3(2,2,1)&&iChannelResolution[3]==vec3(8,4,1)&&abs(iChannelTime[0]-iTime)<0.0001&&abs(texelFetch(iChannel3,ivec2(0),0).r-0.5)<0.001&&abs(texelFetch(iChannel3,ivec2(0),0).g-0.21586)<0.002;
+        bool ok=iDisplay.preview==1u&&iDisplay.headroom==1.0&&iChannelResolution[0]==vec3(8,4,1)&&iChannelResolution[1]==vec3(2,2,1)&&iChannelResolution[2]==vec3(2,2,1)&&iChannelResolution[3]==vec3(8,4,1)&&abs(iChannelTime[0]-iTime)<0.0001&&abs(texelFetch(iChannel3,ivec2(0),0).r-0.5)<0.001&&abs(texelFetch(iChannel3,ivec2(0),0).g-0.21586)<0.002;
         c=vec4(stripe,mip,ok?repeated:0.25,1);
     } else {
         int face=(x-4+4*y)%6;

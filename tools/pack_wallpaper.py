@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP1.
+"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP4.
 No downloads. All source and textures are supplied locally.
 """
 import argparse
+from typing import NamedTuple
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,48 @@ FILTERS = {'nearest': 0, 'linear': 1, 'mipmap': 2}
 WRAPS = {'clamp': 0, 'repeat': 1}
 MAX_PACKAGE = 256 * 1024 * 1024
 MAX_FACE = 32 * 1024 * 1024
+# Wire IDs are independent of DXGI; keep in sync with swp::Format.
+FORMATS = {name: i for i, name in enumerate((
+    'rgba32f', 'r8', 'r16f', 'rg8', 'r32f', 'rg16f', 'rgba8',
+    'rgb10a2', 'r11g11b10f', 'rg32f', 'rgba16f'))}
+
+class Resource(NamedTuple):
+    scale: int = 1000
+    format: int = 0
+    width: int = 0
+    height: int = 0
+
+
+def resource(source, idx, scales):
+    d = c.source_declarations(source)
+    if idx == 4:
+        c.image_hdr(source)
+        d = {}
+    if set(d) - {'format', 'scale', 'size'}:
+        raise ValueError('Unknown ShaderWall buffer declaration: ' + ', '.join(sorted(set(d) - {'format', 'scale', 'size'})))
+    fmt = 0
+    if 'format' in d:
+        if len(d['format']) != 1 or d['format'][0] not in FORMATS:
+            raise ValueError('Invalid ShaderWall buffer format')
+        fmt = FORMATS[d['format'][0]]
+    if 'size' in d:
+        if 'scale' in d or NAMES[idx] in scales:
+            raise ValueError('Fixed size and relative scale are mutually exclusive')
+        if len(d['size']) != 2 or any(not re.fullmatch(r'[0-9]{1,5}', x) for x in d['size']):
+            raise ValueError('Expected size WIDTH HEIGHT')
+        w, h = map(int, d['size'])
+        if not 1 <= w <= 16384 or not 1 <= h <= 16384:
+            raise ValueError('Fixed buffer dimensions must be 1..16384')
+        return Resource(1000, fmt, w, h)
+    scale = scales.get(NAMES[idx], 1.0)
+    if 'scale' in d:
+        if NAMES[idx] in scales or len(d['scale']) != 1:
+            raise ValueError('Duplicate or invalid pass scale')
+        scale = float(d['scale'][0])
+    if type(scale) not in (int, float) or not .1 <= scale <= 1 or idx == 4 and scale != 1:
+        raise ValueError('Invalid pass scale')
+    return Resource(round(scale * 1000), fmt)
+
 
 def flag(v):
     if v is True or v == 'true': return 1
@@ -31,7 +74,9 @@ def parse(obj, asset_map, root, scales, hdr=False):
         typ = p.get('type')
         if typ == 'common':
             if common is not None or p.get('inputs'): raise ValueError('Invalid Common pass')
-            common = p['code']; continue
+            common = p['code']
+            if c.source_declarations(common): raise ValueError('ShaderWall declarations belong on individual passes, not Common')
+            continue
         if typ == 'image': idx = 4
         elif typ == 'buffer' and p.get('name') in NAMES[:4]: idx = NAMES.index(p['name'])
         else: raise ValueError('Unsupported pass: ' + str(typ))
@@ -47,7 +92,7 @@ def parse(obj, asset_map, root, scales, hdr=False):
     if not isinstance(asset_map,dict): raise ValueError("Asset map must be a JSON object")
     if any(k not in [NAMES[i] for i in by_id] for k in scales): raise ValueError("Scale supplied for a missing pass")
     assets, asset_ids, passes = [], {}, []
-    asset_bytes = 12 + 76 * len(by_id)  # header and fixed pass records
+    asset_bytes = 16 + 88 * len(by_id)  # header and fixed pass records
     for idx,p in sorted(by_id.items()):
         channels = [(0,0,0,0)] * 4
         inputs=p.get('inputs', [])
@@ -91,9 +136,8 @@ def parse(obj, asset_map, root, scales, hdr=False):
                     asset_ids[ident]=len(assets);assets.append((kind,flags,faces))
                 channels[ch]=(kind,asset_ids[ident],filt,wrap)
             else: raise ValueError('Unsupported channel type: '+str(typ))
-        scale=scales.get(NAMES[idx],1.0)
-        if type(scale) not in (int,float) or not .1<=scale<=1 or idx==4 and scale!=1: raise ValueError('Invalid pass scale')
-        passes.append((idx,round(scale*1000),channels,wrap_pass(common or '',p['code'],idx,channels,hdr)))
+        desc = resource(p['code'], idx, scales)
+        passes.append((idx,desc,channels,wrap_pass(common or '',p['code'],idx,channels,hdr)))
     return assets,passes
 
 def wrap_pass(common,source,idx,channels,hdr=False):
@@ -114,12 +158,20 @@ layout(location=0) out vec4 sw_color;
     # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
     # and texelFetch() work without rewriting user source. Image is top-down.
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
-    output=('vec4(c.rgb,1.0)' if hdr else 'vec4(clamp(c.rgb,0.0,1.0),1.0)') if idx==4 else 'c'
+    output=('vec4(' + (c.HDR_OUTPUT if c.image_hdr(source) or hdr else c.SDR_OUTPUT) + ',1.0)') if idx==4 else 'c'
+    header += c.COLOR_LIBRARY
+    if idx == 4 and (c.image_hdr(source) or hdr): header += c.gt7_library()
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
+
+def image_hdr(obj):
+    if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
+    if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
+    return c.image_hdr(next(p['code'] for p in obj['renderpass'] if p['type'] == 'image'))
+
 
 def encode(assets,passes,hdr=False):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
-    b=bytearray(b'SWPH' if hdr else b'SWP1')
+    b=bytearray(b'SWP4')
     def append(v):
         if len(v) > MAX_PACKAGE - len(b):
             raise ValueError('Package exceeds 256 MiB')
@@ -128,22 +180,22 @@ def encode(assets,passes,hdr=False):
     def blob(v):
         ints(len(v))
         append(v)
-    ints(len(assets),len(passes))
+    ints(len(assets),len(passes),int(hdr))
     for kind,flags,faces in assets:
         ints(kind,flags)
         for f in faces:
             if not 0 < len(f) <= MAX_FACE:
                 raise ValueError('Invalid asset face size')
             blob(f)
-    for idx,scale,channels,dxbc in passes:
+    for idx,desc,channels,dxbc in passes:
         if not c.valid_dxbc(dxbc) or len(dxbc)>c.MAX_DXBC: raise ValueError('Invalid compiled pass')
-        ints(idx,scale)
+        ints(idx,*desc)
         for ch in channels: ints(*ch)
         blob(dxbc)
     return b
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--hdr',action='store_true',help='Image emits linear scRGB, package requires --hdr');p.add_argument('--no-cache',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--hdr',action='store_true',help='Explicit authored-HDR metadata override');p.add_argument('--no-cache',action='store_true');a=p.parse_args()
     try:
         if a.output.suffix.lower()!='.swp' or a.output.resolve()==a.input.resolve(): raise ValueError('Output must be a distinct .swp file')
         scales={}
@@ -151,15 +203,18 @@ def main():
             k,v=item.split('=',1)
             if k not in NAMES or k in scales: raise ValueError('Unknown/duplicate pass scale')
             scales[k]=float(v)
-        assets,passes=parse(c.parse_json(c.read_source(a.input)),c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
+        source = c.read_source(a.input)
+        obj = {'renderpass':[{'type':'image','code':source}]} if a.input.suffix.lower() == '.glsl' else c.parse_json(source)
+        assets,passes=parse(obj,c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
+        authored_hdr = image_hdr(obj) or a.hdr
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
         cache = None if a.no_cache else c.default_cache()
         metadata = c.compiler_metadata(tools)
-        for idx,scale,channels,wrapped in passes:
+        for idx,desc,channels,wrapped in passes:
             _, bytecode = c.compile_bytes(wrapped, cache, tools, metadata=metadata)
-            compiled.append((idx,scale,channels,bytecode))
-        c.atomic_write(a.output,encode(assets,compiled,a.hdr));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
+            compiled.append((idx,desc,channels,bytecode))
+        c.atomic_write(a.output,encode(assets,compiled,authored_hdr));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
     except (OSError,ValueError,TypeError,KeyError,AttributeError,c.subprocess.SubprocessError) as e:
         print('ShaderWall packer:',e,file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

@@ -169,7 +169,7 @@ struct Output {
         attempt = now + std::chrono::milliseconds(retry.delay_ms());
     }
     void reload() {
-        auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, settings.hdr));
+        auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
         if (renderer) renderer->load_prepared(*candidate);
         lastGood = std::move(candidate);
         resolution.blocked = false;
@@ -200,14 +200,12 @@ struct Output {
         pendingMode.reset();
         const bool pathChanged = candidatePath != path, hdrChanged = mode.second != settings.hdr;
         const bool surfaceChanged = renderer->swap && (hdrChanged || width_at(mode.first) != renderer->w || height_at(mode.first) != renderer->h);
-        std::unique_ptr<swhdr::MonitorProbe> probe;
-        if (hdrChanged && mode.second) {
-            probe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-            probe->verify();
-        }
+        // A bare Output (tests, editor preview) has no probe; the shader still
+        // needs a display description, so fall back to the neutral one.
+        const auto display = hdr ? hdr->read_target(mode.second) : swcolor::describe({});
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || hdrChanged || !lastGood) {
-            candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent, mode.second));
+            candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
             if (hdrChanged && candidate->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata; select HLSL, GLSL or a mode-tagged SWP");
         }
         const bool resetShader = bool(candidate) || (surfaceChanged && bool(renderer->graph));
@@ -216,7 +214,7 @@ struct Output {
         } else if (candidate)
             renderer->load_prepared(*candidate);
         if (candidate) lastGood = std::move(candidate);
-        if (hdrChanged) hdr = std::move(probe);
+        renderer->set_display(display);
         path = std::move(candidatePath);
         settings.shader = std::move(requestedShader);
         settings.scale = mode.first;
@@ -247,16 +245,15 @@ struct Output {
         period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / budget.rate));
     }
     void attach(HINSTANCE instance, GpuPool& pool) {
-        if (settings.hdr) {
-            hdr = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-            hdr->verify();
-        }
+        hdr = std::make_unique<swhdr::MonitorProbe>(monitor.name);
+        const auto display = hdr->read_target(settings.hdr);
         host = desktop();
         if (!host.parent) throw std::runtime_error("No safe desktop host available");
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
         renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, settings.hdr, pool.get(monitor), initial_budget() > 0);
+        renderer->set_display(display);
         if (!lastGood)
             reload();
         else
@@ -303,7 +300,7 @@ struct Output {
         const bool replace = newPath != oldPath || mode.second != oldSettings.hdr || !oldGood;
         try {
             if (replace) {
-                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent, mode.second));
+                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent));
                 if (mode.second != oldSettings.hdr && lastGood->type == shader_source::Kind::Dxbc) throw std::runtime_error("Raw DXBC has no HDR mode metadata");
             } else
                 lastGood = std::move(oldGood);
@@ -733,7 +730,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (p->renderer && p->hdr && displayOn && !locked && now >= p->hdrCheck) {
                 p->hdrCheck = now + std::chrono::seconds(2);
                 try {
-                    p->hdr->verify();
+                    p->renderer->set_display(p->hdr->read_target(p->settings.hdr));
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
                     p->defer(now);

@@ -398,14 +398,12 @@ int wmain(int argc, wchar_t** argv) {
         const bool canRecover = recovery && !preview && !benchmark && !targetName.empty() && select_monitor(displays, targetName) == index;
         if (recovery && !preview && !benchmark && !canRecover) std::cerr << "Monitor lacks a unique identity; desktop recovery disabled for this run\n";
         std::unique_ptr<swhdr::MonitorProbe> hdrProbe;
-        if (hdr || hdrInfo) {
-            hdrProbe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-            if (hdrInfo) {
-                swhdr::MonitorProbe::print(hdrProbe->read());
-                return 0;
-            }
-            hdrProbe->verify(true);
+        hdrProbe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
+        if (hdrInfo) {
+            hdrProbe->print_color();
+            return 0;
         }
+        if (hdr) hdrProbe->verify(true);
         stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!stopEvent) throw std::runtime_error("CreateEvent failed");
         SetConsoleCtrlHandler(ctrl, TRUE);
@@ -451,10 +449,15 @@ int wmain(int argc, wchar_t** argv) {
             budget.reset(fps, adaptive ? settings.gpuBudget : 0);
             swperf::GamePause gamePause;
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
-            auto makeRenderer = [&](double sc) { return std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, hdr, std::shared_ptr<SharedGpu>{}, adaptive); };
+            auto makeRenderer = [&](double sc) {
+                auto display = preview && !hdr ? swcolor::preview_display() : hdrProbe->read_target(hdr);
+                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, hdr, std::shared_ptr<SharedGpu>{}, adaptive);
+                result->set_display(display);
+                return result;
+            };
             auto show = [&]() {if(!preview&&!valid_host(host,hwnd))throw std::runtime_error("Desktop host disappeared before show");if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,preview?SW_SHOW:SW_SHOWNOACTIVATE);if(!preview&&!safe_order(host,hwnd)){if(owned_window(hwnd))ShowWindow(hwnd,SW_HIDE);throw std::runtime_error("Wallpaper is not below desktop icons");} };
             std::unique_ptr<shader_source::Loaded> benchmarkSource;
-            if (benchmark) benchmarkSource = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, hdr));
+            if (benchmark) benchmarkSource = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
             // Reject stale outputs before the report opens its CSVs: a refused start must not leave
             // empty report files behind that make the prefix unusable on the next attempt.
             fs::path snapshotPath, compiledPath;
@@ -473,7 +476,7 @@ int wmain(int argc, wchar_t** argv) {
             if (benchmark)
                 r->load_prepared(*benchmarkSource);
             else if (canRecover) {
-                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, hdr));
+                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
                 r->load_prepared(*lastGood);
             } else
                 r->load(path);
@@ -546,10 +549,7 @@ int wmain(int argc, wchar_t** argv) {
                         int selected = select_monitor(available, targetName);
                         if (selected < 0) throw std::runtime_error("Selected monitor unavailable or ambiguous");
                         monitor = available[static_cast<size_t>(selected)];
-                        if (hdr) {
-                            hdrProbe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-                            hdrProbe->verify();
-                        }
+                        hdrProbe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
                         host = desktop();
                         if (!host.parent) throw std::runtime_error("No safe desktop host available");
                         outW = monitor.area.right - monitor.area.left;
@@ -605,7 +605,7 @@ int wmain(int argc, wchar_t** argv) {
                     r = makeRenderer(p.scale);
                     if (std::memcmp(&r->desc.AdapterLuid, &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
                     if (p.kind == "solid")
-                        r->load_text(hdr ? "void mainImage(out float4 c,float2 p){c=float4(.001935,.003501,.005467,1);}" : "void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
+                        r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
                     else
                         r->load_prepared(*benchmarkSource);
                     show();
@@ -660,7 +660,8 @@ int wmain(int argc, wchar_t** argv) {
                 if (hdrProbe && displayOn && !locked && now >= hdrCheck) {
                     hdrCheck = now + std::chrono::seconds(2);
                     try {
-                        hdrProbe->verify();
+                        auto display = preview && !hdr ? swcolor::preview_display() : hdrProbe->read_target(hdr);
+                        if (r) r->set_display(display);
                     } catch (const std::exception& e) {
                         std::cerr << e.what() << '\n';
                         if (recover("HDR output unavailable")) continue;
@@ -711,7 +712,7 @@ int wmain(int argc, wchar_t** argv) {
                         bool wasStatic = !r->needs_frame(continuous);
                         try {
                             if (canRecover) {
-                                auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, hdr));
+                                auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
                                 r->load_prepared(*candidate);
                                 lastGood = std::move(candidate);
                             } else

@@ -26,13 +26,12 @@ inline std::string compiler_log(const fs::path& p) {
 inline void check_cancel(HANDLE stop) {
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) throw std::runtime_error("Import cancelled");
 }
-inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs::path& output, const fs::path& assets, bool hdr, HANDLE stop) {
+inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs::path& output, const fs::path& assets, HANDLE stop) {
     auto python = shader_source::python_exe();
-    bool graph = extension(input) == ".json";
-    auto script = exeDir / L"tools" / (graph ? L"pack_wallpaper.py" : L"compile_shader.py");
+    auto script = exeDir / L"tools" / L"pack_wallpaper.py";
     if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslang, SPIRV-Cross and FXC.");
-    auto cmd = shader_source::quote(python.wstring()) + L" -E -s " + shader_source::quote(script.wstring()) + L" " + shader_source::quote(input.wstring()) + L" -o " + shader_source::quote(output.wstring()) + (hdr ? L" --hdr" : L"");
-    if (graph && !assets.empty()) cmd += L" --assets " + shader_source::quote(assets.wstring());
+    auto cmd = shader_source::quote(python.wstring()) + L" -E -s " + shader_source::quote(script.wstring()) + L" " + shader_source::quote(input.wstring()) + L" -o " + shader_source::quote(output.wstring());
+    if (!assets.empty()) cmd += L" --assets " + shader_source::quote(assets.wstring());
     auto log = output.parent_path() / L"compiler.log";
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     shader_source::Handle file(CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -50,7 +49,7 @@ inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs
     std::error_code ec;
     fs::remove(log, ec);
 }
-inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, const fs::path& input, const fs::path& assets, const std::string& title, bool hdr, HANDLE stop) {
+inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, const fs::path& input, const fs::path& assets, const std::string& title, HANDLE stop) {
     validate_title(title);
     auto ext = extension(input), outExt = output_extension(input);
     if (!assets.empty() && ext != ".json") throw std::runtime_error("Asset maps are only used for Shadertoy JSON");
@@ -62,20 +61,20 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
     if (ext == ".json" || ext == ".glsl") {
         auto snapshot = stage.path / ("input" + ext);
         write(snapshot, source);
-        run_compiler(exeDir, snapshot, out, assets, hdr, stop);
+        run_compiler(exeDir, snapshot, out, assets, stop);
         fs::remove(snapshot);
     } else {
         if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);
         if (ext == ".hlsl") {
-            auto wrapped = swnative::wrap(source, hdr);
+            auto wrapped = swnative::wrap(source);
             Microsoft::WRL::ComPtr<ID3DBlob> blob, errors;
             HRESULT hr = D3DCompile(wrapped.data(), wrapped.size(), nullptr, nullptr, nullptr, "main", "ps_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
             if (FAILED(hr)) throw std::runtime_error("HLSL compilation failed:\n" + (errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()), std::min<size_t>(errors->GetBufferSize(), 16384)) : std::string{}));
         }
     }
     // Stage::commit already validates the complete payload before publication.
-    if (ext == ".glsl") (void)shader_source::uses_date(read(out, maxSource));
+    const bool hdr = outExt == ".swp" ? swp::parse(read(out, swp::MaxPackage)).hdr : outExt == ".hlsl" && swcolor::authored_color(source) == swcolor::AuthoredColor::HDR_linear;
     check_cancel(stop);
     return stage.commit(title, hdr);
 }
@@ -94,11 +93,11 @@ struct ImportJob {
     }
     bool active() const { return future.valid(); }
     void cancel() { SetEvent(stop.h); }
-    void start(fs::path root, fs::path dir, fs::path input, fs::path assets, std::string title, bool hdr) {
+    void start(fs::path root, fs::path dir, fs::path input, fs::path assets, std::string title) {
         if (active()) throw std::runtime_error("Import already running");
         ResetEvent(stop.h);
         auto event = stop.h;
-        future = std::async(std::launch::async, [root, dir, input, assets, title, hdr, event] { return import_wallpaper(root, dir, input, assets, title, hdr, event); });
+        future = std::async(std::launch::async, [root, dir, input, assets, title, event] { return import_wallpaper(root, dir, input, assets, title, event); });
     }
     std::optional<Entry> poll() {
         if (!active() || future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;

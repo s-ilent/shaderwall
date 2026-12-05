@@ -2,6 +2,7 @@
 // Editor-only local library. No graphics, compiler, or Windows dependency.
 #include "settings.h"
 #include "package.h"
+#include "authored_color.h"
 #include <algorithm>
 #include <optional>
 namespace swlibrary {
@@ -15,7 +16,7 @@ inline std::string extension(const fs::path& p) {
 }
 inline std::string output_extension(const fs::path& p) {
     auto e = extension(p);
-    if (e == ".glsl") return ".dxbc";
+    if (e == ".glsl") return ".swp";
     if (e == ".json") return ".swp";
     if (e == ".hlsl" || e == ".dxbc" || e == ".swp") return e;
     throw std::runtime_error("Unsupported library input extension");
@@ -99,7 +100,9 @@ inline void validate_payload(const fs::path& p, bool hdr) {
     auto data = read(p, e == ".swp" ? swp::MaxPackage : maxSource);
     if (data.empty()) throw std::runtime_error("Empty wallpaper");
     if (e == ".swp")
-        swp::require_mode(swp::parse(data), hdr);
+        swp::require_authored_mode(swp::parse(data), hdr);
+    else if (e == ".hlsl" && (swcolor::authored_color(data) == swcolor::AuthoredColor::HDR_linear) != hdr)
+        throw std::runtime_error("Library metadata does not match authored shader");
     else if (e == ".dxbc" && (data.size() < 32 || data.compare(0, 4, "DXBC")))
         throw std::runtime_error("Invalid DXBC header");
     else if (e != ".hlsl" && e != ".dxbc")

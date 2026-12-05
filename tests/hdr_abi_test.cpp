@@ -1,4 +1,4 @@
-// WARP, off-screen only: validate exact FP16 bit patterns. No desktop access.
+// WARP, off-screen only: validate SDR FP16 bits and HDR mapper values. No desktop access.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -13,6 +13,8 @@
 #include <stdexcept>
 #include <string>
 #include <cstdint>
+#include <cmath>
+#include <limits>
 #include "shader_source.h"
 #include "render_graph.h"
 #include "native_shader.h"
@@ -59,33 +61,75 @@ int wmain(int argc, wchar_t** argv) {
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         D3D11_SUBRESOURCE_DATA initial{};
         initial.pSysMem = &frame;
-        ComPtr<ID3D11Buffer> cb;
+        ComPtr<ID3D11Buffer> cb, displayCB;
         check(dev->CreateBuffer(&bd, &initial, &cb), "frame CB");
+        auto display = swcolor::shader_info(swcolor::describe({swcolor::Mode::HDR, 200, 1000}));
+        bd.ByteWidth = sizeof(display);
+        initial.pSysMem = &display;
+        check(dev->CreateBuffer(&bd, &initial, &displayCB), "display CB");
+        auto* displayBinding = displayCB.Get();
+        ctx->PSSetConstantBuffers(7, 1, &displayBinding);
         unsigned comparisons = 0;
-        auto read = [&](int mode) {ctx->OMSetRenderTargets(0,nullptr,nullptr);ctx->CopyResource(staging.Get(),color.Get());D3D11_MAPPED_SUBRESOURCE map{};check(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&map),"FP16 readback");unsigned errors=0;
-        for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x){uint16_t expected[4]{};
-            if(mode==0){expected[0]=0x3c00;expected[1]=0;expected[2]=y?0x3800:0x3c00;expected[3]=0x3c00;} // SDR clamp control
-            else if(mode==1){expected[0]=x<2?0x4100:0x4a40;expected[1]=0xb400;expected[2]=y?0x3800:0x3c00;expected[3]=0x3c00;} // 2.5 or 12.5, -0.25, .5 or 1
-            else{expected[0]=mode==2?0x4100:0x4500;expected[1]=mode==2?0xb400:0xb800;expected[2]=mode==2?0x3800:0x3c00;expected[3]=0x3c00;}
-            auto* p=static_cast<const unsigned char*>(map.pData)+size_t(y)*map.RowPitch+8*x;for(unsigned c=0;c<4;++c){uint16_t actual;std::memcpy(&actual,p+2*c,2);++comparisons;if(actual!=expected[c]){++errors;std::cerr<<"mode "<<mode<<" pixel "<<x<<','<<y<<" channel "<<c<<" got 0x"<<std::hex<<actual<<" expected 0x"<<expected[c]<<std::dec<<'\n';}}}
-        ctx->Unmap(staging.Get(),0);if(errors)throw std::runtime_error("FP16 values differ"); };
+        auto half = [](uint16_t h) {
+            const unsigned e = (h >> 10) & 31, m = h & 1023;
+            if (e == 31) return std::numeric_limits<float>::quiet_NaN();
+            const float v = e ? std::ldexp(1.f + m / 1024.f, int(e) - 15) : std::ldexp(float(m), -24);
+            return h & 0x8000 ? -v : v;
+        };
+        auto read = [&](int mode) {
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ctx->CopyResource(staging.Get(), color.Get());
+            D3D11_MAPPED_SUBRESOURCE map{};
+            check(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map), "FP16 readback");
+            unsigned errors = 0;
+            // Float32 CPU evaluation of the shared GT7 shader (tools/test_gt7.py).
+            // PQ transcendental operations and FP16 storage permit small differences.
+            const float expectedHDR[4][4] = {
+                {6.23667f, -.005279f, 2.49392f, 1}, {6.23236f, -.006094f, 1.24609f, 1},
+                {19.1914f, 1.05396f, 2.59058f, 1}, {19.2823f, 1.00375f, 1.65553f, 1}};
+            for (UINT y = 0; y < H; ++y)
+                for (UINT x = 0; x < W; ++x) {
+                    const uint16_t expectedSDR[4] = {0x4100, 0, static_cast<uint16_t>(y ? 0x3848 : 0x4100), 0x3c00};
+                    const float* expected = expectedHDR[mode == 1 ? (x < 2 ? 0 : 2) + y : 1];
+                    const auto* p = static_cast<const unsigned char*>(map.pData) + size_t(y) * map.RowPitch + 8 * x;
+                    for (unsigned c = 0; c < 4; ++c) {
+                        uint16_t actual;
+                        std::memcpy(&actual, p + 2 * c, 2);
+                        ++comparisons;
+                        // The SDR path converts in float and stores to FP16, so the last
+                        // bit is compiler-dependent; one ULP covers the rounding of that
+                        // conversion while still rejecting a wrong transform.
+                        const bool sdrOk = std::abs(int(actual) - int(expectedSDR[c])) <= 1;
+                        const bool ok = mode == 0 ? sdrOk
+                            : c == 3              ? actual == 0x3c00
+                                                  : std::abs(half(actual) - expected[c]) <= .025f + .002f * std::abs(expected[c]);
+                        if (!ok) {
+                            ++errors;
+                            std::cerr << "mode " << mode << " pixel " << x << ',' << y << " channel " << c << " got " << half(actual) << '\n';
+                        }
+                    }
+                }
+            ctx->Unmap(staging.Get(), 0);
+            if (errors) throw std::runtime_error("FP16 values differ");
+        };
         auto draw = [&](const void* code, size_t size, int mode) {ComPtr<ID3D11PixelShader> ps;check(dev->CreatePixelShader(code,size,nullptr,&ps),"PS");ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);D3D11_VIEWPORT vp{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&vp);auto* v=rtv.Get();ctx->OMSetRenderTargets(1,&v,nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);ctx->Draw(3,0);read(mode); };
         auto source = shader_source::read(argv[1]);
         for (int mode = 0; mode <= 1; ++mode) {
-            auto code = compile(swnative::wrap(source, mode == 1), "ps_5_0");
+            auto code = compile(swnative::wrap(mode == 0 ? source.substr(source.find('\n') + 1) : source), "ps_5_0");
             draw(code->GetBufferPointer(), code->GetBufferSize(), mode);
         }
         auto translated = shader_source::read(argv[2]);
         draw(translated.data(), translated.size(), 1);
         auto package = swp::parse(shader_source::read(argv[3]));
-        swp::require_mode(package, true);
+        swp::require_authored_mode(package, true);
         swgraph::Graph graph(dev.Get(), ctx.Get(), W, H, package);
         for (int i = 0; i < 2; ++i) {
             frame.frame = static_cast<uint32_t>(i);
-            graph.draw(frame, vs.Get(), rtv.Get());
+            auto target = swcolor::shader_info(swcolor::describe({swcolor::Mode::HDR, i == 0 ? 200.f : 100.f, 1000}));
+            graph.draw(frame, vs.Get(), rtv.Get(), nullptr, nullptr, target);
             read(2 + i);
         }
-        std::cout << "PASS: " << comparisons << " FP16 channel comparisons: native SDR clamp, native HDR, translated HDR, HDR graph feedback, alpha, orientation\n";
+        std::cout << "PASS: " << comparisons << " FP16 channel comparisons: native SDR reference-white conversion, native HDR, translated HDR, HDR graph feedback, alpha, orientation\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "HDR ABI: " << e.what() << '\n';

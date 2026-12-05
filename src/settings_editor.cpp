@@ -50,6 +50,7 @@ static void check(HRESULT hr, const char* message) {
 #include "diagnostic_imgui.h"
 #include "gallery_imgui.h"
 #include "editor_layout.h"
+#include "authored_color.h"
 #include "display_controls.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 namespace {
@@ -231,7 +232,7 @@ struct Editor {
     Clock::time_point thumbnailNext{};
     int thumbnailTotal = 0, thumbnailDone = 0, thumbnailFailed = 0;
     std::string activeDisplay;
-    bool libraryLoaded = false, importHdr = false, refreshLibraryPending = false, refreshRequested = false;
+    bool libraryLoaded = false, refreshLibraryPending = false, refreshRequested = false;
     std::string libraryFilter, importTitle, importSource, importAssets;
     swgallery::ThumbnailCache galleryCache;
     int galleryMode = 0;
@@ -364,11 +365,14 @@ struct Editor {
     void launch_preview_path(const fs::path& p, bool hdr) {
         action([&] {
             if (!sweditor::supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Shader is missing or unsupported");
-            auto candidate = shader_source::prepare(p, stopEvent, hdr, true);
-            auto replacement = std::make_unique<swpreview::Preview>(device, context, candidate, hdr);
+            auto candidate = shader_source::prepare(p, stopEvent, true);
+            auto replacement = std::make_unique<swpreview::Preview>(device, context, candidate);
             preview = std::move(replacement);
             previewPath = p;
-            previewHdr = hdr;
+            previewHdr = candidate.type == shader_source::Kind::Hlsl
+                ? swcolor::authored_color(candidate.source) == swcolor::AuthoredColor::HDR_linear
+                : candidate.type == shader_source::Kind::Package ? swp::parse(candidate.source).hdr
+                                                                 : hdr;
             status = "Embedded preview started (320 x 180, up to 5 FPS for 15 seconds).";
         });
     }
@@ -386,7 +390,7 @@ struct Editor {
             float width = std::min(560.f * ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain, ImGui::GetContentRegionAvail().x);
             if (width > 1) ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), ImVec2(width, width * 180.f / 320.f));
         }
-        ImGui::TextDisabled(previewHdr ? "HDR preview tone-mapped to SDR; not a luminance reference." : "SDR preview, reduced resolution.");
+        ImGui::TextDisabled("SDR preview, reduced resolution; not an HDR luminance reference.");
         if (preview->ended) ImGui::TextDisabled("Preview finished; last frame retained.");
     }
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
@@ -394,17 +398,16 @@ struct Editor {
         struct Seed {
             const wchar_t* file;
             const char* title;
-            bool hdr;
         };
         static const Seed seeds[] = {
-            {L"aurora.hlsl", "Aurora", false},
-            {L"gradient.hlsl", "Gradient", false},
-            {L"static-gradient.hlsl", "Static Gradient", false},
-            {L"caustic-folds.hlsl", "Caustics: Folds", false},
-            {L"caustic-jacobian.hlsl", "Caustics: Jacobian", false},
-            {L"caustic-voronoi.hlsl", "Caustics: Voronoi", false},
-            {L"caustic-basin.hlsl", "Caustics: Basin", false},
-            {L"hdr-aurora.hlsl", "Aurora HDR", true}};
+            {L"aurora.hlsl", "Aurora"},
+            {L"gradient.hlsl", "Gradient"},
+            {L"static-gradient.hlsl", "Static Gradient"},
+            {L"caustic-folds.hlsl", "Caustics: Folds"},
+            {L"caustic-jacobian.hlsl", "Caustics: Jacobian"},
+            {L"caustic-voronoi.hlsl", "Caustics: Voronoi"},
+            {L"caustic-basin.hlsl", "Caustics: Basin"},
+            {L"hdr-aurora.hlsl", "Aurora HDR"}};
         const fs::path dir = app_dir() / L"shaders";
         int added = 0, failed = 0;
         std::string firstError;
@@ -413,7 +416,7 @@ struct Editor {
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
-                swlibrary::import_wallpaper(library_root(), app_dir(), source, {}, s.title, s.hdr, stopEvent);
+                swlibrary::import_wallpaper(library_root(), app_dir(), source, {}, s.title, stopEvent);
                 ++added;
             } catch (const std::exception& e) {
                 ++failed;
@@ -447,8 +450,8 @@ struct Editor {
         thumbnailQueue.pop_back();
         try {
             const auto item = swlibrary::entry(folder);
-            auto loaded = shader_source::prepare(item.payload, stopEvent, item.hdr, true);
-            swpreview::Preview shot(device, context, loaded, item.hdr);
+            auto loaded = shader_source::prepare(item.payload, stopEvent, true);
+            swpreview::Preview shot(device, context, loaded);
             shot.tick(Clock::now());
             const auto pixels = swlibrary::capture(device, context, shot.image.Get());
             if (pixels.size() != swlibrary::thumbBytes) throw std::runtime_error("Invalid thumbnail readback");
@@ -500,12 +503,12 @@ struct Editor {
             if (swmulti::fold(library[i].payload.lexically_normal().u8string()) == key) return static_cast<int>(i);
         return -1;
     }
-    void import_dialog(bool hdr) {
+    void import_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(510), 0), ImGuiCond_Appearing);
         if (!ImGui::BeginPopupModal("Import wallpaper", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
         ImGui::BeginDisabled(importJob.active());
-        swui::form("import", {{"Source", [&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputText("##source",&importSource); }}, swui::text("Title", importTitle), swui::toggle("HDR source", importHdr)});
-        swui::row({swui::button("Choose source...", [&] { action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();importHdr=hdr;} }); })});
+        swui::form("import", {{"Source", [&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputText("##source",&importSource); }}, swui::text("Title", importTitle)});
+        swui::row({swui::button("Choose source...", [&] { action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }); })});
         auto lower = swmulti::fold(importSource);
         bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
@@ -513,7 +516,7 @@ struct Editor {
             if (ImGui::Button("Choose map...")) action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); });
         }
         swui::caption("GLSL and Shadertoy JSON require the offline import tools. Local assets only.");
-        if (swtheme::primary("Import", appearance.colors())) action([&] {auto input=fs::absolute(fs::u8path(importSource));auto assets=json&&!importAssets.empty()?fs::absolute(fs::u8path(importAssets)):fs::path{};importJob.start(library_root(),dir,input,assets,importTitle,importHdr);status="Import running."; });
+        if (swtheme::primary("Import", appearance.colors())) action([&] {auto input=fs::absolute(fs::u8path(importSource));auto assets=json&&!importAssets.empty()?fs::absolute(fs::u8path(importAssets)):fs::path{};importJob.start(library_root(),dir,input,assets,importTitle);status="Import running."; });
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button(importJob.active() ? "Cancel import" : "Close")) {
@@ -526,7 +529,6 @@ struct Editor {
         ImGui::EndPopup();
     }
     void library_panel(swsettings::Settings* assignment) {
-        const bool hdr = assignment ? assignment->hdr : draft.defaults.hdr;
         if (!libraryLoaded) {
             libraryLoaded = true;
             action([&] { refresh_library(); });
@@ -535,7 +537,7 @@ struct Editor {
             ImGui::TextDisabled("Preparing thumbnails: %d/%d", thumbnailDone, thumbnailTotal);
         else if (thumbnailFailed)
             ImGui::TextDisabled("%d thumbnail(s) failed. Refresh to retry.", thumbnailFailed);
-        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importHdr=hdr;ImGui::OpenPopup("Import wallpaper"); });
+        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] { ImGui::OpenPopup("Import wallpaper"); });
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const int librarySelected = assignment ? find_wallpaper(*assignment) : swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
@@ -547,13 +549,12 @@ struct Editor {
                 preview.reset();
                 if (assignment) {
                     assignment->shader = e.payload.u8string();
-                    assignment->hdr = e.hdr;
                     status = "Wallpaper selected. Save to apply.";
                 } else
                     libraryBrowseFolder = e.folder;
             }
         }
-        import_dialog(hdr);
+        import_dialog();
     }
     void diagnostics_panel(int display = -1) {
         auto now = Clock::now();
@@ -642,8 +643,8 @@ struct Editor {
         } else
             ImGui::TextWrapped("%s", s.shader.empty() ? "Built-in shader" : fs::u8path(s.shader).filename().u8string().c_str());
         auto p = swsettings::resolve_shader(s, config, dir);
-        if (preview && (previewPath != p || previewHdr != s.hdr)) preview.reset();
-        swui::row({swui::button("Preview", [&] { launch_preview_path(p, s.hdr); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
+        if (preview && previewPath != p) preview.reset();
+        swui::row({swui::button("Preview", [&] { launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
         swui::row({swui::button("Browse file...", [&] { browse(s); if (swsettings::resolve_shader(s, config, dir) != p) preview.reset(); }), swui::button("Built-in", [&] {s.shader.clear();preview.reset(); })});
         if (preview) {
             preview_panel();
@@ -875,10 +876,10 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     swlibrary::write(source, "void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}");
     shader_source::Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!stop.h) throw std::runtime_error("Library test event creation failed");
-    auto e = swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Test wallpaper", false, stop.h);
+    auto e = swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Test wallpaper", stop.h);
     if (swlibrary::scan(root / L"library").size() != 1) throw std::runtime_error("Library import missing");
     auto loaded = shader_source::prepare(e.payload, stop.h);
-    swpreview::Preview p(d, c, loaded, false);
+    swpreview::Preview p(d, c, loaded);
     p.tick(Clock::now());
     auto pixels = swlibrary::capture(d, c, p.image.Get());
     if (pixels.size() != swlibrary::thumbBytes || static_cast<unsigned char>(pixels[0]) != 255 || pixels[1] != 0 || pixels[2] != 0 || static_cast<unsigned char>(pixels[3]) != 255) throw std::runtime_error("Thumbnail readback mismatch");
@@ -901,7 +902,7 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     swlibrary::write(source, "not a shader");
     bool rejected = false;
     try {
-        (void)swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Invalid", false, stop.h);
+        (void)swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Invalid", stop.h);
     } catch (const std::exception&) {
         rejected = true;
     }
@@ -909,7 +910,7 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     SetEvent(stop.h);
     rejected = false;
     try {
-        (void)swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Cancelled", false, stop.h);
+        (void)swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Cancelled", stop.h);
     } catch (const std::exception&) {
         rejected = true;
     }
@@ -917,14 +918,14 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     if (offline) {
         ResetEvent(stop.h);
         auto dir = app_dir();
-        auto glsl = swlibrary::import_wallpaper(root / L"library", dir, dir / L"shaders" / L"static-gradient.glsl", {}, "GLSL", false, stop.h);
-        if (swlibrary::extension(glsl.payload) != ".dxbc") throw std::runtime_error("GLSL import did not produce DXBC");
-        auto graph = swlibrary::import_wallpaper(root / L"library", dir, dir / L"fixtures" / L"graph.json", dir / L"fixtures" / L"assets.json", "Graph", false, stop.h);
+        auto glsl = swlibrary::import_wallpaper(root / L"library", dir, dir / L"shaders" / L"static-gradient.glsl", {}, "GLSL", stop.h);
+        if (swlibrary::extension(glsl.payload) != ".swp" || swp::parse(swlibrary::read(glsl.payload, swp::MaxPackage)).hdr) throw std::runtime_error("GLSL import did not produce SDR SWP4");
+        auto graph = swlibrary::import_wallpaper(root / L"library", dir, dir / L"fixtures" / L"graph.json", dir / L"fixtures" / L"assets.json", "Graph", stop.h);
         auto pkg = swp::parse(swlibrary::read(graph.payload, swp::MaxPackage));
         if (pkg.passes.size() != 5 || pkg.assets.empty() || pkg.hdr) throw std::runtime_error("JSON import did not preserve graph/assets");
         rejected = false;
         try {
-            (void)swlibrary::import_wallpaper(root / L"library", dir, dir / L"fixtures" / L"graph.json", {}, "Missing assets", false, stop.h);
+            (void)swlibrary::import_wallpaper(root / L"library", dir, dir / L"fixtures" / L"graph.json", {}, "Missing assets", stop.h);
         } catch (const std::exception& ex) {
             rejected = std::string(ex.what()).find("Missing local asset mapping") != std::string::npos;
         }
@@ -936,7 +937,7 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
     auto sample = [&](ID3D11ShaderResourceView* view) {ComPtr<ID3D11Resource> resource;view->GetResource(&resource);ComPtr<ID3D11Texture2D> texture,staging;require(resource.As(&texture),"preview resource");D3D11_TEXTURE2D_DESC td{};texture->GetDesc(&td);td.Usage=D3D11_USAGE_STAGING;td.BindFlags=0;td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;td.MiscFlags=0;require(d->CreateTexture2D(&td,nullptr,&staging),"preview staging");c->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE map{};require(c->Map(staging.Get(),0,D3D11_MAP_READ,0,&map),"preview readback");std::array<unsigned char,4> pixel{};std::memcpy(pixel.data(),map.pData,4);c->Unmap(staging.Get(),0);return pixel; };
     shader_source::Loaded source{shader_source::Kind::Hlsl, "void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}", {}};
     {
-        swpreview::Preview p(d, c, source, false);
+        swpreview::Preview p(d, c, source);
         p.tick(Clock::now());
         if (sample(p.image.Get()) != std::array<unsigned char, 4>{255, 0, 0, 255}) throw std::runtime_error("SDR preview pixel mismatch");
         auto* old = p.renderer->ps.Get();
@@ -954,11 +955,11 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
         if (sample(p.image.Get()) != std::array<unsigned char, 4>{0, 255, 0, 255}) throw std::runtime_error("Replacement pixel mismatch");
     }
     {
-        source.source = "void mainImage(out float4 c,float2 p){c=float4(1,4,-0.25,1);}";
-        swpreview::Preview p(d, c, source, true);
+        source.source = "// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=float4(0.25,0.5,0.1,1);}";
+        swpreview::Preview p(d, c, source);
         p.tick(Clock::now());
         auto pixel = sample(p.image.Get());
-        if (pixel[0] < 187 || pixel[0] > 189 || pixel[1] < 230 || pixel[1] > 232 || pixel[2] != 0 || pixel[3] != 255) throw std::runtime_error("HDR preview tone mapping mismatch");
+        if (pixel[0] < 135 || pixel[0] > 139 || pixel[1] < 185 || pixel[1] > 189 || pixel[2] < 86 || pixel[2] > 90 || pixel[3] != 255) throw std::runtime_error("HDR preview tone mapping mismatch");
     }
 }
 struct Gui {

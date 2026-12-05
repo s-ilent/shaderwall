@@ -156,7 +156,7 @@ inline std::string serialize(const Settings& s) {
 }
 inline Settings load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "settings file")); }
 inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe) {
-    if (s.shader.empty()) return exe / "shaders" / (s.hdr ? "hdr-aurora.hlsl" : "aurora.hlsl");
+    if (s.shader.empty()) return exe / "shaders" / "aurora.hlsl";
     auto p = std::filesystem::u8path(s.shader);
     return p.is_absolute() ? p : (config.parent_path() / p).lexically_normal();
 }

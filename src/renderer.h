@@ -36,7 +36,9 @@ struct Renderer {
     ComPtr<IDCompositionVisual> visual;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
-    ComPtr<ID3D11Buffer> cb, dateBuffer;
+    ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
+    swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
+    bool displayBound = false;
     ComPtr<ID3D11RenderTargetView> rt;
     HANDLE ready = nullptr;
     UINT w, h;
@@ -138,12 +140,29 @@ struct Renderer {
         if (staged) {
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
+            displayBound = staged->displayBound;
             graph.swap(staged->graph);
             shaderLease.swap(staged->shaderLease);
             cadence = staged->cadence;
         }
         cadence.loaded(cadence.renderOnce);
         timing = std::move(newTiming);
+    }
+    void set_display(const swcolor::DisplayDescription& description) {
+        auto next = swcolor::shader_info(description);
+        if (swcolor::same_info(displayInfo, next)) return;
+        displayInfo = next;
+        if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
+        cadence.presented = false;
+    }
+    void create_display_buffer() {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = sizeof(swcolor::DisplayInfo);
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_SUBRESOURCE_DATA init{};
+        init.pSysMem = &displayInfo;
+        check(dev->CreateBuffer(&bd, &init, &displayBuffer), "display constants");
     }
     bool needs_frame(bool continuous = false) const noexcept { return cadence.needs_frame(continuous); }
     void classify(bool isStatic) {
@@ -190,6 +209,7 @@ struct Renderer {
         bd.Usage = D3D11_USAGE_DEFAULT;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         check(dev->CreateBuffer(&bd, nullptr, &cb), "constant buffer");
+        create_display_buffer();
         if (instrument || adaptive) {
             timing = std::make_unique<GpuTiming>(dev.Get());
             if (!timing->valid) std::cerr << "GPU timestamp queries unavailable\n";
@@ -206,6 +226,7 @@ struct Renderer {
         dev = device;
         ctx = context;
         if (stageOnly) return;
+        displayInfo = swcolor::shader_info(swcolor::preview_display());
         if (shared)
             vs = shared->vs;
         else {
@@ -217,6 +238,7 @@ struct Renderer {
         bd.Usage = D3D11_USAGE_DEFAULT;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         check(dev->CreateBuffer(&bd, nullptr, &cb), "preview constants");
+        create_display_buffer();
         D3D11_TEXTURE2D_DESC td{};
         td.Width = w;
         td.Height = h;
@@ -248,7 +270,8 @@ struct Renderer {
         }
     }
     void load_text(const std::string& source) {
-        auto code = compile(swnative::wrap(source, hdr), "ps_5_0");
+        auto code = compile(swnative::wrap(source), "ps_5_0");
+        auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()));
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
@@ -261,6 +284,7 @@ struct Renderer {
         ps = candidate;
         shaderLease = std::move(lease);
         dateBuffer.Reset();
+        displayBound = bindings.display;
         classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize()));
     }
     void load_prepared(const shader_source::Loaded& shader) {
@@ -270,7 +294,6 @@ struct Renderer {
         }
         if (shader.type == shader_source::Kind::Package) {
             auto parsed = swp::parse(shader.source);
-            swp::require_mode(parsed, hdr);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
             std::unique_ptr<GpuTiming> newTiming;
             if (instrumented || adaptive) {
@@ -283,11 +306,12 @@ struct Renderer {
             ps.Reset();
             shaderLease.reset();
             dateBuffer.Reset();
+            displayBound = false;
             classify(isStatic);
             return;
         }
         const auto& bytecode = shader.compiled_bytes();
-        bool date = shader_source::uses_date(bytecode);
+        auto bindings = shader_source::inspect_bindings(bytecode);
         ComPtr<ID3D11PixelShader> candidate;
         ComPtr<ID3D11Buffer> extra;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
@@ -296,7 +320,7 @@ struct Renderer {
             candidate = *lease;
         } else
             check(dev->CreatePixelShader(bytecode.data(), bytecode.size(), nullptr, &candidate), "compiled pixel shader");
-        if (date) {
+        if (bindings.date) {
             D3D11_BUFFER_DESC bd{};
             bd.ByteWidth = 16;
             bd.Usage = D3D11_USAGE_DEFAULT;
@@ -308,19 +332,22 @@ struct Renderer {
         ps = candidate;
         shaderLease = std::move(lease);
         dateBuffer = extra;
+        displayBound = bindings.display;
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
-    void load(const fs::path& path) { load_prepared(shader_source::prepare(path, stopEvent, hdr)); }
+    void load(const fs::path& path) { load_prepared(shader_source::prepare(path, stopEvent)); }
     void render(const Constants& data, int phase = -1) {
         if (graph) {
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             swgraph::Frame frameData{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
-            graph->draw(frameData, vs.Get(), rt.Get(), timing.get(), slot);
+            graph->draw(frameData, vs.Get(), rt.Get(), timing.get(), slot, displayInfo);
             if (slot) timing->end(ctx.Get(), slot);
         } else {
             ctx->UpdateSubresource(cb.Get(), 0, nullptr, &data, 0, 0);
             ID3D11Buffer* b = cb.Get();
             ctx->PSSetConstantBuffers(0, 1, &b);
+            ID3D11Buffer* display = displayBound ? displayBuffer.Get() : nullptr;
+            ctx->PSSetConstantBuffers(7, 1, &display);
             if (shared && !dateBuffer) {
                 ID3D11Buffer* empty = nullptr;
                 ctx->PSSetConstantBuffers(1, 1, &empty);

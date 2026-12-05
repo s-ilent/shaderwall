@@ -36,7 +36,7 @@ class CompilerTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return c.compile_source(wrapped or c.wrap(SIMPLE,'glsl'), self.out, self.cache, self.tools, runner=self.runner, **kw)
     def test_wrapper(self):
-        w=c.wrap(SIMPLE,'glsl');self.assertTrue(w.startswith('#version 450')); self.assertIn('iResolution.y - gl_FragCoord.y',w);self.assertIn('floatBitsToUint',w);self.assertIn('binding=1',w)
+        w=c.wrap(SIMPLE,'glsl');self.assertTrue(w.startswith('#version 450')); self.assertIn('iResolution.y - gl_FragCoord.y',w);self.assertIn('floatBitsToUint',w);self.assertIn('binding=1',w);self.assertIn('binding=7',w);self.assertIn('#define iDisplay (sw_display.info)',w)
     def test_json_matches_source(self):
         self.assertEqual(c.wrap((ROOT/'shaders/aurora.json').read_text(),'json'),c.wrap((ROOT/'shaders/aurora.glsl').read_text(),'glsl'))
     def test_common_order(self):

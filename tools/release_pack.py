@@ -23,7 +23,7 @@ DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', '
         'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md')
 # ABI fixtures stay in the source validation tree, not the distribution.
 TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))
-TOOLS = ('tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
+TOOLS = ('src/gt7_shader.h', 'tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -88,13 +88,13 @@ def create(root,build,out,include_tools=False):
     for name,subsystem in EXES.items():
         b=read_file(build/name);infos[name]=pe_info(b,subsystem);files[name]=b
     for name in NOTICES: files[name]=read_file(build/name)
-    for name in DOCS+(TOOLS if include_tools else ()):
+    for name in DOCS+('GT7-LICENSE.txt',)+(TOOLS if include_tools else ()):
         files[name]=read_file(root/name)
     for path in sorted((root/'shaders').glob('*')):
         if path.name not in TEST_SHADERS and path.suffix.lower() in (('.hlsl','.glsl','.json') if include_tools else ('.hlsl',)):files['shaders/'+path.name]=read_file(path)
     for name in ('shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'):
         if name not in files:raise ValueError('Missing default shader: '+name)
-    meta={'schema':1,'version':label,'status':'candidate-unverified','variant':'with-import-tools' if include_tools else 'runtime','pe':infos,'files':{n:{'bytes':len(b),'sha256':digest(b)} for n,b in sorted(files.items())}}
+    meta={'schema':2,'version':label,'status':'candidate-unverified','variant':'with-import-tools' if include_tools else 'runtime','pe':infos,'files':{n:{'bytes':len(b),'sha256':digest(b)} for n,b in sorted(files.items())}}
     files['manifest.json']=(json.dumps(meta,sort_keys=True,indent=2)+'\n').encode()
     if out.exists():raise ValueError('Output already exists; use a new path')
     if sum(map(len,files.values()))>MAX_TOTAL:raise ValueError('Archive size limit')
@@ -115,7 +115,7 @@ def verify(path):
         if len(names)>128 or len({n.casefold() for n in names})!=len(names) or not all(safe_name(n) for n in names):raise ValueError('Unsafe or duplicate archive paths')
         if sum(i.file_size for i in entries)>MAX_TOTAL or any(i.file_size>MAX_FILE or i.is_dir() or stat.S_ISLNK(i.external_attr>>16) for i in entries):raise ValueError('Archive size/type limit')
         m=json.loads(z.read('manifest.json'))
-        if m['schema']!=1 or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
+        if m['schema'] not in (1,2) or m['status']!='candidate-unverified' or m['variant'] not in ('runtime','with-import-tools'):raise ValueError('Unknown release manifest')
         if set(names)!=set(m['files'])|{'manifest.json'}:raise ValueError('Unexpected or missing files')
         # Both schema-1 inventories stay verifiable; a partial mix does not.
         actual_docs = {n for n in names if n in ('README.md', 'LICENSE') or n.startswith('docs/')}
@@ -125,6 +125,8 @@ def verify(path):
         if not required<=set(names):raise ValueError('Missing required files')
         for n in m['files']:
             if n in required:continue
+            # The GT7 shader licence ships with the payload but is not required.
+            if n=='GT7-LICENSE.txt':continue
             q=PurePosixPath(n)
             if len(q.parts)!=2 or q.parts[0]!='shaders' or (not legacy and q.name in TEST_SHADERS) or q.suffix.lower() not in (('.hlsl','.glsl','.json') if m['variant']=='with-import-tools' else ('.hlsl',)):raise ValueError('Unexpected distribution file: '+n)
         for n,info in m['files'].items():

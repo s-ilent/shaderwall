@@ -1,6 +1,7 @@
 #pragma once
-// Portable little-endian SWP1 package parser. No Windows dependencies.
+// Portable little-endian SWP4 package parser. No Windows dependencies.
 #include <array>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -15,15 +16,48 @@ struct Asset {
     uint32_t kind = 0, flags = 0;
     std::vector<std::string> faces;
 };
+// Stable wire IDs, not DXGI enum values. Formats describe numeric storage, not colour.
+enum class Format : uint32_t { RGBA32F,
+    R8,
+    R16F,
+    RG8,
+    R32F,
+    RG16F,
+    RGBA8,
+    RGB10A2,
+    R11G11B10F,
+    RG32F,
+    RGBA16F };
+inline constexpr uint32_t bytes_per_pixel(Format f) {
+    switch (f) {
+    case Format::RGBA32F: return 16;
+    case Format::R8: return 1;
+    case Format::R16F:
+    case Format::RG8: return 2;
+    case Format::R32F:
+    case Format::RG16F:
+    case Format::RGBA8:
+    case Format::RGB10A2:
+    case Format::R11G11B10F: return 4;
+    case Format::RG32F:
+    case Format::RGBA16F: return 8;
+    }
+    return 0;
+}
 struct Pass {
     uint32_t id = 0, scale = 1000;
+    Format format = Format::RGBA32F;
+    uint32_t width = 0, height = 0;
     std::array<Channel, 4> channels{};
     std::string code;
 };
+inline uint32_t extent(uint32_t base, uint32_t scale, uint32_t fixed) {
+    return fixed ? fixed : std::max(1u, static_cast<uint32_t>((uint64_t(base) * scale + 500) / 1000));
+}
 struct Package {
     std::vector<Asset> assets;
     std::vector<Pass> passes;
-    bool hdr = false;
+    bool hdr = false; // authored linear HDR; independent of target presentation
 };
 struct Reader {
     const std::string& bytes;
@@ -47,12 +81,13 @@ struct Reader {
     }
 };
 inline Package parse(const std::string& bytes) {
-    if (bytes.size() < 12 || bytes.size() > MaxPackage || (bytes.compare(0, 4, "SWP1") && bytes.compare(0, 4, "SWPH"))) throw std::runtime_error("Invalid SWP1/SWPH package");
+    if (bytes.size() < 16 || bytes.size() > MaxPackage || bytes.compare(0, 4, "SWP4")) throw std::runtime_error("Expected SWP4 package; recompile older packages from source");
     Reader r{bytes, 4};
-    auto ac = r.u32(), pc = r.u32();
+    auto ac = r.u32(), pc = r.u32(), flags = r.u32();
+    if (flags > 1) throw std::runtime_error("Invalid SWP output flags");
     if (ac > 20 || pc < 1 || pc > 5) throw std::runtime_error("Invalid SWP asset/pass count");
     Package p;
-    p.hdr = bytes.compare(0, 4, "SWPH") == 0;
+    p.hdr = flags == 1;
     for (uint32_t i = 0; i < ac; ++i) {
         Asset a;
         a.kind = r.u32();
@@ -67,7 +102,12 @@ inline Package parse(const std::string& bytes) {
         Pass q;
         q.id = r.u32();
         q.scale = r.u32();
-        if (q.id > 4 || (i && q.id <= previous) || q.scale < 100 || q.scale > 1000 || (q.id == 4 && q.scale != 1000)) throw std::runtime_error("Invalid SWP pass order/scale");
+        q.format = static_cast<Format>(r.u32());
+        q.width = r.u32();
+        q.height = r.u32();
+        if (q.id > 4 || (i && q.id <= previous)) throw std::runtime_error("Invalid SWP pass order");
+        if (!bytes_per_pixel(q.format) || q.scale < 100 || q.scale > 1000 || (q.width == 0) != (q.height == 0) || q.width > 16384 || q.height > 16384 || (q.width && q.scale != 1000)) throw std::runtime_error("Invalid SWP buffer resource");
+        if (q.id == 4 && (q.scale != 1000 || q.format != Format::RGBA32F || q.width)) throw std::runtime_error("Image presentation resource is host-owned");
         previous = q.id;
         found[q.id] = true;
         for (auto& c : q.channels) {
@@ -87,8 +127,8 @@ inline Package parse(const std::string& bytes) {
             if (c.kind == 1 && !found[c.index]) throw std::runtime_error("Missing buffer dependency");
     return p;
 }
-inline void require_mode(const Package& p, bool hdr) {
-    if (p.hdr != hdr) throw std::runtime_error(p.hdr ? "HDR package requires --hdr" : "SDR package requires SDR output (omit --hdr)");
+inline void require_authored_mode(const Package& p, bool hdr) {
+    if (p.hdr != hdr) throw std::runtime_error(p.hdr ? "Library metadata does not match authored HDR package" : "Library metadata does not match authored SDR package");
 }
 struct BufferPlan {
     bool used = false, history = false, mips = false;

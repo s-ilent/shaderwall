@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
     expect(lib::scan(root).empty());
     expect(lib::valid_id(id));
     expect(!lib::valid_id("../escape"));
-    expect(lib::output_extension("x.GLSL") == ".dxbc");
+    expect(lib::output_extension("x.GLSL") == ".swp");
     expect(lib::output_extension("x.json") == ".swp");
     expect(lib::output_extension("x.HLSL") == ".hlsl");
     expect(lib::output_extension("x.dxbc") == ".dxbc");
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     expect(lib::scan(root).size() == 1);
     {
         lib::Stage s(root, id2);
-        lib::write(s.path / "wallpaper.hlsl", "other");
+        lib::write(s.path / "wallpaper.hlsl", "// @shaderwall hdr\nother");
         auto e = s.commit("A second", true);
         expect(e.hdr);
         expect(lib::scan(root).front().title == "A second");
@@ -78,12 +78,16 @@ int main(int argc, char** argv) {
     lib::write(root / id2 / "mode.txt", "bad");
     expect(lib::scan(root).size() == 1);
     // Minimal structurally valid Image-only HDR package (dummy DXBC; no execution).
-    std::string package = "SWPH";
+    std::string package = "SWP4";
     auto u32 = [&](uint32_t v) {for(unsigned i=0;i<4;++i)package.push_back(static_cast<char>((v>>(8*i))&255)); };
     u32(0);
     u32(1);
+    u32(1); // current HDR output flag
     u32(4);
     u32(1000);
+    u32(0); // host-owned Image format
+    u32(0);
+    u32(0);
     for (unsigned i = 0; i < 16; ++i) u32(0);
     u32(32);
     package += "DXBC" + std::string(28, '\0');

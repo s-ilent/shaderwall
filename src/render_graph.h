@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include "package.h"
+#include "display_color.h"
 #include "gpu_timing.h"
 #include "immutable_cache.h"
 namespace swgraph {
@@ -24,7 +25,7 @@ struct alignas(16) Channels {
 };
 static_assert(sizeof(Channels) == 80);
 struct Binding {
-    bool date = false, channels = false;
+    bool date = false, channels = false, display = false;
 };
 inline Binding inspect(const swp::Pass& p) {
     ComPtr<ID3D11ShaderReflection> ref;
@@ -38,13 +39,14 @@ inline Binding inspect(const swp::Pass& p) {
         check(ref->GetResourceBindingDesc(i, &d), "Graph reflection binding");
         if (d.BindCount != 1) throw std::runtime_error("Graph resource arrays unsupported");
         if (d.Type == D3D_SIT_CBUFFER) {
-            if (d.BindPoint > 2) throw std::runtime_error("Graph constant buffer register invalid");
+            if (d.BindPoint > 2 && d.BindPoint != 7) throw std::runtime_error("Graph constant buffer register invalid");
             D3D11_SHADER_BUFFER_DESC cb{};
             check(ref->GetConstantBufferByName(d.Name)->GetDesc(&cb), "Graph CB reflection");
             const UINT sizes[] = {32, 16, 80};
-            if (cb.Size > sizes[d.BindPoint]) throw std::runtime_error("Graph constant buffer ABI mismatch");
+            if (cb.Size > (d.BindPoint == 7 ? sizeof(swcolor::DisplayInfo) : sizes[d.BindPoint])) throw std::runtime_error("Graph constant buffer ABI mismatch");
             b.date |= d.BindPoint == 1;
             b.channels |= d.BindPoint == 2;
+            b.display |= d.BindPoint == 7;
         } else if (d.Type == D3D_SIT_TEXTURE || d.Type == D3D_SIT_SAMPLER) {
             if (d.BindPoint < 3 || d.BindPoint > 6 || !p.channels[d.BindPoint - 3].kind) throw std::runtime_error("Graph channel register mismatch");
             if (d.Type == D3D_SIT_TEXTURE) {
@@ -94,6 +96,22 @@ inline Pixels decode(IWICImagingFactory* factory, const std::string& bytes, bool
             std::swap_ranges(a, a + size_t(p.w) * 4, b);
         }
     return p;
+}
+inline DXGI_FORMAT dxgi_format(swp::Format f) {
+    switch (f) {
+    case swp::Format::RGBA32F: return DXGI_FORMAT_R32G32B32A32_FLOAT;
+    case swp::Format::R8: return DXGI_FORMAT_R8_UNORM;
+    case swp::Format::R16F: return DXGI_FORMAT_R16_FLOAT;
+    case swp::Format::RG8: return DXGI_FORMAT_R8G8_UNORM;
+    case swp::Format::R32F: return DXGI_FORMAT_R32_FLOAT;
+    case swp::Format::RG16F: return DXGI_FORMAT_R16G16_FLOAT;
+    case swp::Format::RGBA8: return DXGI_FORMAT_R8G8B8A8_UNORM;
+    case swp::Format::RGB10A2: return DXGI_FORMAT_R10G10B10A2_UNORM;
+    case swp::Format::R11G11B10F: return DXGI_FORMAT_R11G11B10_FLOAT;
+    case swp::Format::RG32F: return DXGI_FORMAT_R32G32_FLOAT;
+    case swp::Format::RGBA16F: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    }
+    throw std::runtime_error("Unknown buffer format");
 }
 struct Surface {
     ComPtr<ID3D11RenderTargetView> rtv;
@@ -152,7 +170,8 @@ class Graph {
     std::array<Buffer, 4> buffers{};
     std::vector<std::shared_ptr<Asset>> assets;
     std::vector<Pass> passes;
-    ComPtr<ID3D11Buffer> frameCB, dateCB, channelCB;
+    ComPtr<ID3D11Buffer> frameCB, dateCB, channelCB, displayCB;
+    swcolor::DisplayInfo lastDisplay{};
     uint32_t frame = 0;
     float origin = 0;
     uint64_t allocated = 0;
@@ -181,16 +200,21 @@ class Graph {
         check(dev->CheckFormatSupport(format, &support), "Format support");
         if (!(support & D3D11_FORMAT_SUPPORT_MIP_AUTOGEN)) throw std::runtime_error("Adapter does not support automatic mip generation for this texture format");
     }
-    Surface surface(UINT x, UINT y, bool mips) {
-        if (mips) require_mips(DXGI_FORMAT_R32G32B32A32_FLOAT);
-        budget(x, y, 16, 1, mips);
+    Surface surface(UINT x, UINT y, swp::Format format, bool mips) {
+        const auto dxgi = dxgi_format(format);
+        UINT support = 0;
+        check(dev->CheckFormatSupport(dxgi, &support), "Buffer format support");
+        constexpr UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_SHADER_LOAD | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
+        if ((support & required) != required) throw std::runtime_error("Adapter cannot render and sample declared buffer format");
+        if (mips) require_mips(dxgi);
+        budget(x, y, swp::bytes_per_pixel(format), 1, mips);
         Surface s;
         D3D11_TEXTURE2D_DESC d{};
         d.Width = x;
         d.Height = y;
         d.MipLevels = mips ? 0u : 1u;
         d.ArraySize = 1;
-        d.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        d.Format = dxgi;
         d.SampleDesc.Count = 1;
         d.Usage = D3D11_USAGE_DEFAULT;
         d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -252,7 +276,7 @@ class Graph {
         auto plan = swp::plan(package);
         passes.reserve(package.passes.size());
         std::array<bool, 20> assetUsed{}, assetMips{};
-        bool date = false, channels = false;
+        bool date = false, channels = false, display = false;
         // Reflect and create all shaders before allocating render targets.
         for (const auto& p : package.passes) {
             Pass q;
@@ -261,6 +285,7 @@ class Graph {
             q.binding = inspect(p);
             date |= q.binding.date;
             channels |= q.binding.channels;
+            display |= q.binding.display;
             ids[p.id] = true;
             if (cache) {
                 q.shaderLease = cache->pixel(dev, p.code.data(), p.code.size());
@@ -288,15 +313,16 @@ class Graph {
         frameCB = constant(sizeof(Frame));
         if (date) dateCB = constant(16);
         if (channels) channelCB = constant(sizeof(Channels));
+        if (display) displayCB = constant(sizeof(swcolor::DisplayInfo));
         for (const auto& p : package.passes)
             if (p.id < 4) {
                 auto& b = buffers[p.id];
-                b.w = std::max(1u, static_cast<UINT>(std::lround(double(w) * p.scale / 1000)));
-                b.h = std::max(1u, static_cast<UINT>(std::lround(double(h) * p.scale / 1000)));
+                b.w = swp::extent(w, p.scale, p.width);
+                b.h = swp::extent(h, p.scale, p.height);
                 b.history = plan[p.id].history;
                 b.mips = plan[p.id].mips;
-                b.surface[0] = surface(b.w, b.h, b.mips);
-                if (b.history) b.surface[1] = surface(b.w, b.h, b.mips);
+                b.surface[0] = surface(b.w, b.h, p.format, b.mips);
+                if (b.history) b.surface[1] = surface(b.w, b.h, p.format, b.mips);
             }
         assets.resize(package.assets.size());
         if (std::any_of(assetUsed.begin(), assetUsed.end(), [](bool b) { return b; })) {
@@ -315,7 +341,7 @@ class Graph {
     }
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
-    void draw(Frame input, ID3D11VertexShader* vs, ID3D11RenderTargetView* image, GpuTiming* timing = nullptr, GpuTiming::Slot* slot = nullptr) {
+    void draw(Frame input, ID3D11VertexShader* vs, ID3D11RenderTargetView* image, GpuTiming* timing = nullptr, GpuTiming::Slot* slot = nullptr, swcolor::DisplayInfo display = swcolor::shader_info(swcolor::preview_display())) {
         if (frame == 0) {
             origin = input.t;
             input.dt = 0;
@@ -331,7 +357,12 @@ class Graph {
             bind(ctx, 1, dateCB.Get());
         }
         bind(ctx, 0, frameCB.Get());
-        if (channelCB) bind(ctx, 2, channelCB.Get());
+        bind(ctx, 2, channelCB.Get());
+        if (displayCB && !swcolor::same_info(lastDisplay, display)) {
+            ctx->UpdateSubresource(displayCB.Get(), 0, nullptr, &display, 0, 0);
+            lastDisplay = display;
+        }
+        bind(ctx, 7, displayCB.Get());
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs, nullptr, 0);
         ID3D11ShaderResourceView* nulls[4]{};
@@ -398,6 +429,7 @@ class Graph {
         bind(ctx, 0, nullptr);
         bind(ctx, 1, nullptr);
         bind(ctx, 2, nullptr);
+        bind(ctx, 7, nullptr);
         ctx->PSSetShader(nullptr, nullptr, 0);
         ++frame;
     }

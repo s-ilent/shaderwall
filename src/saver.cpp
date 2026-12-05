@@ -172,6 +172,7 @@ struct Output {
     std::unique_ptr<Renderer> renderer;
     std::shared_ptr<SharedGpu> gpu;
     bool hdr = false, reserved = false;
+    std::unique_ptr<swhdr::MonitorProbe> colorProbe;
     int width = 0, height = 0;
     uint32_t frame = 0;
     Clock::time_point due{}, last{}, start{};
@@ -197,6 +198,7 @@ void initialize(Output& o, const swsaver::Config& cfg) {
     o.frame = 0;
     const auto w = static_cast<UINT>(std::max(1., std::round(o.width * cfg.scale))), h = static_cast<UINT>(std::max(1., std::round(o.height * cfg.scale)));
     auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, o.hdr, o.gpu);
+    r->set_display(o.colorProbe ? o.colorProbe->read_target(o.hdr) : swcolor::preview_display());
     const auto& path = o.hdr ? cfg.hdr : cfg.sdr;
     if (path.empty())
         r->load_text(swsaver::default_shader);
@@ -262,9 +264,10 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         if (d.primary) primary = o->window;
         if (full) {
             o->power = RegisterPowerSettingNotification(o->window, &displayState, DEVICE_NOTIFY_WINDOW_HANDLE);
+            o->colorProbe = std::make_unique<swhdr::MonitorProbe>(d.name);
             if (cfg.advanced) {
                 try {
-                    o->hdr = swhdr::hdr_active(swhdr::MonitorProbe(d.name).read().ColorSpace);
+                    o->hdr = swhdr::hdr_active(o->colorProbe->read().ColorSpace);
                 } catch (const std::exception& e) {
                     diagnostic(e);
                 }
@@ -298,7 +301,7 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         ShowWindow(outputs.front()->window, SW_SHOWNOACTIVATE);
     auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / cfg.fps));
     shader_source::Handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
-    auto inspect = Clock::now();
+    auto inspect = Clock::now(), colorPoll = inspect + std::chrono::seconds(2);
     for (auto& o : outputs) o->start = o->last = o->due = inspect;
     while (!stopped()) {
         pump();
@@ -323,6 +326,20 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
             } else
                 for (auto& o : outputs)
                     if (!IsWindow(o->window)) stop();
+        }
+        if (stopped()) break;
+        if (full && now >= colorPoll) {
+            colorPoll = now + std::chrono::seconds(2);
+            for (auto& o : outputs) {
+                if (!o->renderer) continue;
+                try {
+                    o->renderer->set_display(o->colorProbe->read_target(o->hdr));
+                } catch (const std::exception& e) {
+                    diagnostic(e);
+                    stop();
+                    break;
+                }
+            }
         }
         if (stopped()) break;
         for (auto& o : outputs) {

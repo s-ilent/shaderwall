@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cmath>
 #include "shader_source.h"
+#include "display_color.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) {
@@ -25,7 +26,8 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc != 2) throw std::runtime_error("Usage: shader_abi_test.exe abi-test.dxbc");
         auto code = shader_source::read(argv[1]);
-        if (!shader_source::uses_date(code)) throw std::runtime_error("Expected date binding b1");
+        const auto bindings = shader_source::inspect_bindings(code);
+        if (!bindings.date || !bindings.display) throw std::runtime_error("Expected date binding b1 and display binding b7");
         ComPtr<ID3D11Device> dev;
         ComPtr<ID3D11DeviceContext> ctx;
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "WARP device");
@@ -68,11 +70,17 @@ int wmain(int argc, wchar_t** argv) {
         bd.Usage = D3D11_USAGE_IMMUTABLE;
         D3D11_SUBRESOURCE_DATA data{};
         data.pSysMem = &frame;
-        ComPtr<ID3D11Buffer> b0, b1;
+        ComPtr<ID3D11Buffer> b0, b1, b7;
         check(dev->CreateBuffer(&bd, &data, &b0), "frame CB");
         bd.ByteWidth = sizeof(date);
         data.pSysMem = date;
         check(dev->CreateBuffer(&bd, &data, &b1), "date CB");
+        auto display = swcolor::shader_info(swcolor::describe({swcolor::Mode::HDR, 200, 1000}));
+        bd.ByteWidth = sizeof(display);
+        data.pSysMem = &display;
+        check(dev->CreateBuffer(&bd, &data, &b7), "display CB");
+        ID3D11Buffer* displayBinding = b7.Get();
+        ctx->PSSetConstantBuffers(7, 1, &displayBinding);
         ID3D11Buffer* buffers[]{b0.Get(), b1.Get()};
         ctx->PSSetConstantBuffers(0, 2, buffers);
         ID3D11RenderTargetView* view = rtv.Get();
@@ -89,11 +97,18 @@ int wmain(int argc, wchar_t** argv) {
         ctx->CopyResource(staging.Get(), color.Get());
         D3D11_MAPPED_SUBRESOURCE map{};
         check(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map), "readback");
+        // The wrapper converts the authored sRGB value to linear and scales by
+        // whiteNits/80 for an HDR display, so the reference applies the same map.
+        const double gain = static_cast<double>(display.whiteNits) / double(swcolor::scrgbWhiteNits);
+        auto encode = [&](double authored) {
+            const double linear = authored <= 0.04045 ? authored / 12.92 : std::pow((authored + 0.055) / 1.055, 2.4);
+            return int(std::lround(std::min(1.0, linear * gain) * 255));
+        };
         unsigned errorsCount = 0;
         for (UINT y = 0; y < H; ++y)
             for (UINT x = 0; x < W; ++x) {
                 auto* p = static_cast<const uint8_t*>(map.pData) + size_t(y) * map.RowPitch + 4 * x;
-                int expected[]{int(std::lround((x + .5) * 255 / W)), int(std::lround((H - y - .5) * 255 / H)), 128, 255};
+                int expected[]{encode((x + .5) / W), encode((H - y - .5) / H), encode(0.5), 255};
                 for (int c = 0; c < 4; ++c)
                     if (std::abs(int(p[c]) - expected[c]) > 1) {
                         ++errorsCount;

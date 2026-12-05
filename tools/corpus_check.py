@@ -63,7 +63,7 @@ def run(root,out,tools=None,hdr=False):
                     dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools,metadata=metadata);c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
             row['bytecode']=[{'pass':i,'file':f'{n:04d}/pass-{i}.dxbc','sha256':sha(b)} for i,s,ch,b in compiled]
             if kind=='graph':
-                package=p.encode(assets,compiled,hdr);(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)
+                package=p.encode(assets,compiled,hdr or p.image_hdr(c.parse_json(c.read_source(path))));(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)
             row['status']='compiled'
         except (OSError,ValueError,TypeError,c.subprocess.SubprocessError) as e:row.update(status='compile-failed',reason=str(e))
     report={'schema':1,'root':str(root),'hdr':hdr,'compile_requested':bool(tools),'tools':metadata['tools'] if metadata else [],'rows':rows}

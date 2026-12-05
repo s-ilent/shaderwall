@@ -20,7 +20,7 @@
             }
           }
         ],
-        "code": "void mainImage(out vec4 c,vec2 p){ c=texelFetch(iChannel0,ivec2(p),0)+vec4(2.5,-0.25,0.5,0.125); }"
+        "code": "void mainImage(out vec4 c,vec2 p){ float expectedWhite=iFrame==0?200.0:100.0; bool ok=iDisplay.hdr==1u && iDisplay.preview==0u && iDisplay.whiteNits==expectedWhite && iDisplay.peakNits==1000.0 && iDisplay.headroom==1000.0/expectedWhite; c=texelFetch(iChannel0,ivec2(p),0)+(ok?vec4(2.5,-0.25,0.5,0.125):vec4(0.0)); }"
       },
       {
         "type": "image",
@@ -36,7 +36,7 @@
             }
           }
         ],
-        "code": "void mainImage(out vec4 c,vec2 p){ c=texelFetch(iChannel0,ivec2(p),0); }"
+        "code": "// @shaderwall hdr\nvoid mainImage(out vec4 c,vec2 p){ c=texelFetch(iChannel0,ivec2(p),0); }"
       }
     ]
   }

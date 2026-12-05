@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 HEADER = '''#version 450
-// ShaderWall ABI 0.3: b0 is two 16-byte registers, b1 is local date.
+// ShaderWall ABI: b0 frame, b1 date, b7 display target.
 layout(std140, set=0, binding=0) uniform SWFrame {
     vec3 resolution;
     float time;
@@ -25,6 +25,14 @@ layout(std140, set=0, binding=0) uniform SWFrame {
 layout(std140, set=0, binding=1) uniform SWDate {
     vec4 date;
 } sw_date;
+struct DisplayInfo {
+    float whiteNits; float peakNits; float headroom; uint hdr;
+    uint preview; uint _pad0; uint _pad1; uint _pad2;
+};
+layout(std140, set=0, binding=7) uniform SWDisplay {
+    DisplayInfo info;
+} sw_display;
+#define iDisplay (sw_display.info)
 #define iResolution (sw.resolution)
 #define iTime (sw.time)
 #define iTimeDelta (sw.delta_frame_padding.x)
@@ -37,11 +45,30 @@ const float iChannelTime[4] = float[4](0.0,0.0,0.0,0.0);
 const vec3 iChannelResolution[4] = vec3[4](vec3(0),vec3(0),vec3(0),vec3(0));
 layout(location=0) out vec4 sw_color;
 '''
+COLOR_LIBRARY = '''
+vec3 swSRGBToLinear(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+vec3 swLinearToSRGB(vec3 c) {
+    c = max(c, 0.0);
+    return mix(12.92*c, 1.055*pow(c, vec3(1.0/2.4))-0.055, step(0.0031308,c));
+}
+'''
+# D3D11 presentation epilogue. The 80-nit divisor belongs to Windows scRGB.
+# Shared host-owned GT7 implementation; included only for HDR Image passes.
+def gt7_library():
+    source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
+    body = source.split('R"SWGT7(', 1)[1].split(')SWGT7"', 1)[0]
+    return '\n#define float3 vec3\n' + body + '\n#undef float3\n'
+
+SDR_OUTPUT = 'iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : clamp(c.rgb, 0.0, 1.0)'
+HDR_OUTPUT = 'swPresentHDR(c.rgb)'
 FOOTER = '''
 void main() {
     vec4 c = vec4(0,0,0,1);
     mainImage(c, vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y));
-    sw_color = vec4(clamp(c.rgb, 0.0, 1.0), 1.0);
+    sw_color = vec4(SW_OUTPUT, 1.0);
 }
 '''
 
@@ -114,8 +141,46 @@ def source_parts(text, kind):
     return parts.get('common', ''), parts['image']
 
 
+def source_declarations(source):
+    """Read standalone // @shaderwall declarations before shader code.
+
+    Block comments and ordinary Shadertoy comments are not declarations.
+    Reject misplaced, duplicate or empty declarations instead of silently
+    compiling a shader with a different resource contract.
+    """
+    source = re.sub(r'\\\r?\n', '', source.removeprefix('\ufeff'))
+    declarations = {}
+    seen_code = False
+    for token in re.finditer(r'/\*.*?\*/|//[^\n]*|[^\s/]+|/', source, re.S):
+        text = token.group()
+        if text.startswith('/*'):
+            continue
+        if text.startswith('//'):
+            match = re.match(r'//[ \t]*@shaderwall(?:[ \t]+(.*)|$)', text)
+            if match:
+                if seen_code or source[source.rfind('\n', 0, token.start()) + 1:token.start()].strip():
+                    raise ValueError('ShaderWall declaration must precede shader code on its own line')
+                fields = (match.group(1) or '').split()
+                if not fields or fields[0] in declarations:
+                    raise ValueError('Empty or duplicate ShaderWall declaration')
+                declarations[fields[0]] = fields[1:]
+        else:
+            seen_code = True
+    return declarations
+
+
+def image_hdr(source):
+    declarations = source_declarations(source)
+    if set(declarations) - {'hdr'} or declarations.get('hdr', []):
+        raise ValueError('Image supports only the standalone @shaderwall hdr declaration')
+    return 'hdr' in declarations
+
+
 def wrap(text, kind, hdr=False):
     common, image = source_parts(text, kind)
+    if source_declarations(common):
+        raise ValueError('ShaderWall declarations belong on individual passes, not Common')
+    authored_hdr = image_hdr(image) or hdr
     # Strip comments for policy checks, including multiline preprocessor spelling.
     for part in (common, image):
         stripped = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', re.sub(r'\\\r?\n', '', part), flags=re.S)
@@ -123,7 +188,7 @@ def wrap(text, kind, hdr=False):
             raise ValueError('Use Shadertoy mainImage source without #include, #version or #extension')
         if re.search(r'\biChannel[0-3]\b', stripped):
             raise ValueError('Direct GLSL import has no channels; use a Shadertoy JSON package with explicit channel bindings')
-    return HEADER + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + (FOOTER.replace('clamp(c.rgb, 0.0, 1.0)', 'c.rgb') if hdr else FOOTER)
+    return HEADER + COLOR_LIBRARY + (gt7_library() if authored_hdr else '') + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER.replace('SW_OUTPUT', HDR_OUTPUT if authored_hdr else SDR_OUTPUT)
 
 
 def resolve(tool, override):
@@ -285,7 +350,7 @@ def main():
     p.add_argument('--spirv-cross', default=os.environ.get('SHADERWALL_SPIRV_CROSS'))
     p.add_argument('--fxc', default=os.environ.get('SHADERWALL_FXC'))
     p.add_argument('--cache-dir', type=Path, default=default_cache())
-    p.add_argument('--hdr', action='store_true', help='Image output is linear scRGB, white 1.0 = 80 nits; no SDR clamp')
+    p.add_argument('--hdr', action='store_true', help='Explicit authored-HDR metadata override (linear, 1.0 = reference white)')
     p.add_argument('--no-cache', action='store_true')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--translate-only', action='store_true', help='Emit generated HLSL without FXC')

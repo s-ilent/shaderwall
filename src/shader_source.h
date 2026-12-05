@@ -144,14 +144,14 @@ struct TempFile {
         std::filesystem::remove(path, ec);
     }
 };
-inline std::string translate(const std::string& source, Kind k, HANDLE stop, bool hdr = false, bool quiet = false) {
+inline std::string translate(const std::string& source, Kind k, HANDLE stop, bool quiet = false) {
     if (k != Kind::Glsl && k != Kind::Json) throw std::runtime_error("Not a GLSL input");
     auto python = python_exe();
     auto script = executable_dir() / L"tools" / L"compile_shader.py";
     if (!std::filesystem::is_regular_file(script)) throw std::runtime_error("Missing tools/compile_shader.py next to ShaderWall.exe");
     TempFile input, output;
     write(input.path, source);
-    std::wstring command = quote(python.wstring()) + L" -I " + quote(script.wstring()) + L" " + quote(input.path.wstring()) + L" --format " + (k == Kind::Glsl ? L"glsl" : L"json") + L" --output " + quote(output.path.wstring()) + (hdr ? L" --hdr" : L"");
+    std::wstring command = quote(python.wstring()) + L" -I " + quote(script.wstring()) + L" " + quote(input.path.wstring()) + L" --format " + (k == Kind::Glsl ? L"glsl" : L"json") + L" --output " + quote(output.path.wstring());
     STARTUPINFOW si{};
     si.cb = sizeof si;
     if (run_compiler_job(python, std::move(command), {}, si, false, quiet ? CREATE_NO_WINDOW : 0, stop) != 0) throw std::runtime_error("GLSL compiler failed; see preceding diagnostics");
@@ -166,30 +166,35 @@ struct Loaded {
     // while retaining the original source for benchmark snapshots.
     const std::string& compiled_bytes() const { return type == Kind::Dxbc ? source : bytecode; }
 };
-inline Loaded prepare(const Path& path, HANDLE stop, bool hdr = false, bool quiet = false) {
+inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
     const auto k = kind(path);
     Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
     if (k == Kind::Glsl || k == Kind::Json)
-        s.bytecode = translate(s.source, k, stop, hdr, quiet);
+        s.bytecode = translate(s.source, k, stop, quiet);
     return s;
 }
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
-inline bool uses_date(const std::string& bytes) {
+struct Bindings {
+    bool date = false, display = false;
+};
+inline Bindings inspect_bindings(const std::string& bytes) {
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Expected ShaderWall SM5 DXBC bytecode");
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;
     if (FAILED(D3DReflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(reflection.GetAddressOf())))) throw std::runtime_error("Cannot reflect DXBC; use ShaderWall compiler output with reflection retained");
     D3D11_SHADER_DESC desc{};
     if (FAILED(reflection->GetDesc(&desc))) throw std::runtime_error("Cannot inspect shader resources");
-    bool date = false;
+    Bindings result;
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
-        if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.Type != D3D_SIT_CBUFFER || bind.BindCount != 1 || bind.BindPoint > 1) throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports only b0/b1)");
+        if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.Type != D3D_SIT_CBUFFER || bind.BindCount != 1 || (bind.BindPoint > 1 && bind.BindPoint != 7)) throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports only b0/b1/b7)");
         auto* cb = reflection->GetConstantBufferByName(bind.Name);
         D3D11_SHADER_BUFFER_DESC buffer{};
-        if (!cb || FAILED(cb->GetDesc(&buffer)) || buffer.Size > (bind.BindPoint == 0 ? 32u : 16u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
-        if (bind.BindPoint == 1) date = true;
+        if (!cb || FAILED(cb->GetDesc(&buffer)) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
+        result.date |= bind.BindPoint == 1;
+        result.display |= bind.BindPoint == 7;
     }
-    return date;
+    return result;
 }
+inline bool uses_date(const std::string& bytes) { return inspect_bindings(bytes).date; }
 }

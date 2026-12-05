@@ -35,9 +35,10 @@ int wmain(int argc, wchar_t** argv) {
         const std::string resolution = "void mainImage(out float4 c,float2 p){c=float4(p/iResolution.xy,.1,1);}";
         auto code = compile(swnative::wrap(resolution));
         ok(classify(code), "HLSL resolution only");
-        ok(classify(compile(swnative::wrap(resolution, true))), "HDR resolution only");
+        ok(classify(compile(swnative::wrap("// @shaderwall hdr\n" + resolution))), "HDR resolution only");
         for (const std::string expr : {"iTime", "iTimeDelta", "float(iFrame)"}) ok(!classify(compile(swnative::wrap("void mainImage(out float4 c,float2 p){c=float4(" + expr + ",.1,.2,1);}"))), expr.c_str());
         ok(classify(compile(swnative::wrap("void mainImage(out float4 c,float2 p){c=float4(.1,.2,.3,1);}"))), "constant");
+        ok(classify(compile(swnative::wrap("void mainImage(out float4 c,float2 p){c=float4(iDisplay.headroom,iDisplay.whiteNits,iDisplay.peakNits,1);}"))), "display-dependent static shader");
         ok(!classify(compile("cbuffer D:register(b1){float4 d;} float4 main():SV_Target{return d;}")), "date");
         ok(!classify(compile("cbuffer F:register(b0){float4 packed;} float4 main():SV_Target{return float4(packed.xy,0,1);}")), "legacy ambiguous packed vector");
         ok(!classify("bad"), "missing reflection");

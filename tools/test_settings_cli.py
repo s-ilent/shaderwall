@@ -98,7 +98,7 @@ class SettingsCLI(unittest.TestCase):
     def test_saved_default_remains_dynamic(self):
         self.run_cli('--config',self.config,'--save-settings')
         self.assertIn(b'shader=\n',self.config.read_bytes())
-        self.assertEqual(Path(self.print_config('--hdr')['shader']).name,'hdr-aurora.hlsl')
+        self.assertEqual(Path(self.print_config('--hdr')['shader']).name,'aurora.hlsl')
         self.assertEqual(Path(self.print_config('--sdr')['shader']).name,'aurora.hlsl')
     def test_benchmark_does_not_save(self):
         self.run_cli('--config',self.config,'--shader',self.shader,'--save-settings')

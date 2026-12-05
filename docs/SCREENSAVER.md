@@ -14,7 +14,7 @@ Windows on-screen instructions may place Install under **Show more options**. In
 
 | Invocation | Behaviour |
 |---|---|
-| `ShaderWall.scr /c` | Configuration dialog. `/c:HWND` is also accepted. |
+| `ShaderWall.scr /c` | Opens the Screensaver page of ShaderWall Settings when installed beside the saver. The native dialog remains a fallback for core-only builds. `/c:HWND` is also accepted. |
 | `ShaderWall.scr /p HWND` | Windows child-preview protocol. Always SDR; resize and parent destruction are handled. |
 | `ShaderWall.scr /s` | Fullscreen across all active monitors. Mouse or keyboard input exits. |
 
@@ -22,7 +22,7 @@ Launching `/s` manually is not a lock test; Windows owns locking, authentication
 
 ## Settings
 
-Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.toml` and are written atomically only when OK is chosen. Version 2 fields:
+Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`, independently of the desktop profile. They are written atomically only on Apply in ShaderWall Settings or OK in the fallback dialog. Version 2 fields:
 
 | Field | Meaning |
 |---|---|
@@ -30,10 +30,11 @@ Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.toml` and are written at
 | `fps` | 1–60, default 20. |
 | `scale` | 0.1–1, default 0.5. |
 | `hdr` | Allow HDR when Windows HDR is active (default true). |
+| `packed_hdr` | Prefer packed 10-bit PQ HDR (default true); false requests FP16 scRGB. |
 
 Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl`, `.dxbc` or `.swp`; compile GLSL and JSON with the offline tools before use. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
 
-Presentation uses the same display policy as wallpapers: SDR on ordinary displays, FP16 scRGB when HDR is allowed and active. If display metadata cannot be queried, the saver uses the nominal SDR target. The preview always uses the virtual SDR target. Source-declared HDR shaders are mapped by the host for either destination. Older INI profiles are intentionally not migrated; reopen `/c` and select the shader once. Invalid settings fall back to defaults in memory; the file is untouched until the dialog is saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
+Presentation uses the same display policy as wallpapers: SDR on ordinary displays, packed PQ HDR when HDR is allowed and active, with FP16 scRGB fallback. If display metadata cannot be queried, the saver uses the nominal SDR target. The preview always uses the virtual SDR target. Source-declared HDR shaders are mapped by the host for either destination. Older INI profiles are intentionally not migrated; reopen `/c` and select the shader once. Invalid settings fall back to defaults in memory; the file is untouched until settings are explicitly saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
 
 ## Coordination and exit
 

@@ -50,8 +50,11 @@ inline Invocation parse_args(std::vector<std::wstring> a) {
 struct Config {
     std::string shader;
     double fps = 20, scale = .5;
-    bool allowHDR = true;
+    bool allowHDR = true, packedHDR = true;
 };
+inline bool same(const Config& a, const Config& b) {
+    return std::tie(a.shader, a.fps, a.scale, a.allowHDR, a.packedHDR) == std::tie(b.shader, b.fps, b.scale, b.allowHDR, b.packedHDR);
+}
 inline void validate(const Config& c) {
     if (!std::isfinite(c.fps) || c.fps < 1 || c.fps > 60 || !std::isfinite(c.scale) || c.scale < .1 || c.scale > 1) throw std::runtime_error("FPS must be 1..60 and scale 0.1..1");
     if (!swsettings::utf8(c.shader)) throw std::runtime_error("Invalid shader path");
@@ -77,6 +80,8 @@ inline Config parse(std::string text) {
             c.scale = swconfig::number(n, key.str());
         else if (key.str() == "hdr")
             c.allowHDR = swconfig::exact<bool>(n, key.str());
+        else if (key.str() == "packed_hdr")
+            c.packedHDR = swconfig::exact<bool>(n, key.str());
         else
             swconfig::unknown(key.str());
     }
@@ -85,7 +90,7 @@ inline Config parse(std::string text) {
 }
 inline std::string serialize(const Config& c) {
     validate(c);
-    toml::table t{{"version", 2}, {"shader", c.shader}, {"fps", c.fps}, {"scale", c.scale}, {"hdr", c.allowHDR}};
+    toml::table t{{"version", 2}, {"shader", c.shader}, {"fps", c.fps}, {"scale", c.scale}, {"hdr", c.allowHDR}, {"packed_hdr", c.packedHDR}};
     return swconfig::serialize(t, swsettings::max_bytes);
 }
 inline bool moved(int32_t x, int32_t y, int32_t a, int32_t b) { return std::abs(int64_t(x) - a) >= 4 || std::abs(int64_t(y) - b) >= 4; }

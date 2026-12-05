@@ -13,14 +13,14 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 
 | Area | Behaviour |
 |---|---|
-| Outputs | One composition surface per monitor, with independent shader, frame rate (1–60), render scale (0.1–1) and SDR or linear scRGB HDR output. A profile holds up to 16 monitor sections. |
+| Outputs | One composition surface per monitor, with independent shader, frame rate (1–60), render scale (0.1–1) and SDR or HDR output (packed PQ by default, FP16 scRGB selectable). A profile holds up to 16 monitor sections. |
 | Shaders | HLSL source, compiled DXBC, SWP/SWPH packages, GLSL through the offline compiler, and Shadertoy JSON through the packer with a local asset map. |
 | Graphs | Multi-pass graphs with buffers and feedback. Texture and cubemap inputs are WIC-decoded assets declared in the package. |
 | Static shaders | Shaders whose reflected constants exclude time and frame are drawn once and the composed frame is retained. |
 | Workload pause | Automatic suspension from WDDM GPU engine load and from recognised Steam games and demos; optional fullscreen rule, process list and window-coverage rule. |
 | Adaptive resolution | Opt-in per output and requires an active GPU budget. Render scale moves between the configured value and half of it. |
 | Screensaver | `ShaderWall.scr`, with independent settings and `/c`, `/p` and `/s` modes. |
-| Settings editor | `ShaderWallSettings.exe` with General, one tab per display and Library tabs; previews, diagnostics, appearance and live tuning. |
+| Settings editor | `ShaderWallSettings.exe` with General, one tab per display, Library and Screensaver tabs; previews, diagnostics, appearance and live tuning. |
 | Library | Seeds eight bundled wallpapers when the library is empty, and imports local shaders with titles, SDR/HDR mode and optional thumbnails. |
 | Tray and sign-in | Tray pause, reload, retry, edit and exit. An optional HKCU Run entry starts `ShaderWallStartup.exe`, which launches `ShaderWall.exe`. |
 
@@ -95,6 +95,7 @@ Run `ShaderWall.exe --help` for the single-output command line, including bounde
 - **General** holds launch, screensaver configuration, session log, sign-in registration, profile mode, workload suspension, shared adapter budget, defaults for new displays, appearance and system diagnostics.
 - **Each display tab** stages a shader from the library or a file, and edits frame rate, render scale, HDR, pause and recovery, GPU budget and adaptive resolution. Preview is explicit and bounded to 320 x 180.
 - **Library** manages imported wallpapers and captures preview thumbnails.
+- **Screensaver** edits the independent screensaver profile with the same library, preview and display controls.
 
 A compatible save can apply live to a running multi-output engine: shader path, render scale, HDR mode, per-output budget, frame rate, pause and recovery. Topology, the shared adapter budget, global workload policy and monitor sections still require a restart. Nothing is written by opening the editor; use **Save profile** to persist.
 

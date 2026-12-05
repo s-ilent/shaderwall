@@ -8,6 +8,7 @@ int main() {
     auto reject = [&](const std::string& s) {try{(void)parse(s);return false;}catch(const std::runtime_error&){return true;} };
     auto c = parse("version=2\nmode='all'\n[defaults]\nfps=20\nscale=0.5\n[[monitors]]\nname='dell'\ndevice='\\\\?\\DELL'\nhdr=true\nshader='hdr.hlsl'\n[[monitors]]\nname='spectrum'\ndevice='\\\\?\\EVE'\nfps=10\nscale=0.25\n");
     test(c.all && c.outputs.size() == 2);
+    test(c.defaults.packedHDR && c.outputs[0].settings.packedHDR && c.outputs[1].settings.packedHDR);
     test(c.outputs[0].settings.hdr);
     auto precision = parse("version=2\nmode='all'\n[defaults]\nhigh_precision_sdr=true\n[[monitors]]\nname='standard'\ndevice='\\\\?\\STANDARD'\nhigh_precision_sdr=false\n");
     test(precision.defaults.highPrecisionSDR && !precision.outputs[0].settings.highPrecisionSDR);

@@ -43,9 +43,10 @@ int main() {
     different(&Settings::scale, .25);
     different(&Settings::hdr, false);
     different(&Settings::highPrecisionSDR, true);
-    different(&Settings::packedHDR, true);
+    different(&Settings::packedHDR, false);
     test(parse("version=1\npacked_hdr=true\n").packedHDR);
-    test(!d.packedHDR && bad("version=1\npacked_hdr=1\n"));
+    test(!parse("version=1\npacked_hdr=false\n").packedHDR);
+    test(d.packedHDR && bad("version=1\npacked_hdr=1\n"));
     test(parse("version=1\nhigh_precision_sdr=true\n").highPrecisionSDR);
     test(!d.highPrecisionSDR && bad("version=1\nhigh_precision_sdr=1\n"));
     different(&Settings::pause, false);

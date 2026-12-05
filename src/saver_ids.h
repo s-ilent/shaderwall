@@ -9,3 +9,4 @@
 #define IDC_FPS_LABEL 1010
 #define IDC_SCALE_LABEL 1011
 #define IDC_NOTE 1012
+#define IDC_PACKED_HDR 1013

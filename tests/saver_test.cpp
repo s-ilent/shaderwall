@@ -17,7 +17,10 @@ int main() {
     ok(parse_args({L"/p:3"}).mode == Mode::Preview);
     for (auto a : std::vector<std::vector<std::wstring>>{{L"/p"}, {L"/p:0"}, {L"/p:-1"}, {L"/p:0x"}, {L"/p:xyz"}, {L"/s", L"1"}, {L"/a"}, {L"/c:"}, {L"/p:1", L"2"}, {L"/p:99999999999999999999999999999999"}}) rejects([&] { parse_args(a); });
     auto c = parse("version=2\n");
-    ok(c.fps == 20 && c.scale == .5 && c.allowHDR && c.shader.empty());
+    ok(c.fps == 20 && c.scale == .5 && c.allowHDR && c.packedHDR && c.shader.empty());
+    auto fp16 = parse("version=2\npacked_hdr=false\n");
+    ok(!fp16.packedHDR && !same(c, fp16) && same(fp16, parse(serialize(fp16))));
+    rejects([] { parse("version=2\npacked_hdr=1\n"); });
     c = parse("\xef\xbb\xbf"
               "version=2\r\nfps=30\r\nscale=0.25\r\nhdr=false\r\n");
     ok(c.fps == 30 && c.scale == .25 && !c.allowHDR);

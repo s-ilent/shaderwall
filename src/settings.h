@@ -20,7 +20,7 @@ struct Settings {
     std::string shader, monitor = "primary"; // monitor is primary or an OS monitor interface path.
     double fps = 20, scale = .5;
     bool hdr = true, pause = true, recovery = true; // Allow HDR when the OS enables it.
-    bool highPrecisionSDR = false, packedHDR = false;
+    bool highPrecisionSDR = false, packedHDR = true;
     bool adaptiveResolution = false;
     bool pauseFullscreen = false, pauseGpu = true;
     std::string pauseApps;

@@ -183,6 +183,32 @@ struct Output {
     }
 };
 fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.toml"; }
+#ifndef SW_SAVER_TEST
+bool open_editor(HWND parent) {
+    try {
+        const auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
+        if (!fs::is_regular_file(editor)) return false;
+        const auto directory = editor.parent_path();
+        SHELLEXECUTEINFOW launch{};
+        launch.cbSize = sizeof launch;
+        launch.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        launch.hwnd = parent;
+        launch.lpFile = editor.c_str();
+        launch.lpParameters = L"--screensaver";
+        launch.lpDirectory = directory.c_str();
+        launch.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&launch)) return false;
+        if (launch.hProcess) {
+            WaitForSingleObject(launch.hProcess, INFINITE);
+            CloseHandle(launch.hProcess);
+        }
+        return true;
+    } catch (const std::exception& e) {
+        diagnostic(e);
+        return false;
+    }
+}
+#endif
 swsaver::Config load_config() {
 #ifdef SW_SAVER_TEST
     return {};
@@ -195,7 +221,7 @@ swsaver::Config load_config() {
 swcolor::Presentation saver_presentation(Output& o, const swsaver::Config& cfg) {
     if (!o.colorProbe) return swcolor::select_presentation({}, false, false, true);
     try {
-        return o.colorProbe->read_presentation(cfg.allowHDR, false);
+        return o.colorProbe->read_presentation(cfg.allowHDR, false, false, cfg.packedHDR);
     } catch (const std::runtime_error& e) {
         diagnostic(e);
         // Missing display metadata must not prevent the ordinary SDR saver.
@@ -414,6 +440,7 @@ void populate(HWND w, const swsaver::Config& c) {
     SetDlgItemTextW(w, IDC_FPS, std::to_wstring(c.fps).c_str());
     SetDlgItemTextW(w, IDC_SCALE, std::to_wstring(c.scale).c_str());
     CheckDlgButton(w, IDC_ENABLE_HDR, c.allowHDR ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(w, IDC_PACKED_HDR, c.packedHDR ? BST_CHECKED : BST_UNCHECKED);
 }
 void browse(HWND w, int id) {
     std::wstring path(32768, L'\0');
@@ -444,6 +471,7 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                 c.fps = swcli::number(edit(w, IDC_FPS));
                 c.scale = swcli::number(edit(w, IDC_SCALE));
                 c.allowHDR = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
+                c.packedHDR = IsDlgButtonChecked(w, IDC_PACKED_HDR) == BST_CHECKED;
                 swsaver::validate(c);
                 if (!c.shader.empty() && !fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected shader file does not exist");
                 swsettings::atomic_save_bytes(config_path(), swsaver::serialize(c));
@@ -474,6 +502,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         LocalFree(raw);
         auto inv = swsaver::parse_args(std::move(args));
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+#ifndef SW_SAVER_TEST
+        if (inv.mode == swsaver::Mode::Config) {
+            HWND parent = reinterpret_cast<HWND>(inv.parent);
+            if (parent && !IsWindow(parent)) return 1;
+            if (open_editor(parent)) return 0;
+        }
+#endif
         swsaver::Config cfg;
         try {
             cfg = load_config();

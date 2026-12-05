@@ -15,13 +15,14 @@ The fetch pins Dear ImGui 1.92.5 to commit `6d910d5487d11ca567b61c7824b0c78c569d
 
 ## Pages
 
-The editor opens with one tab per connected display, plus General and Library.
+The editor opens with one tab per connected display, plus General, Library and Screensaver. Use `ShaderWallSettings.exe --screensaver` to open directly to the screensaver page.
 
 | Page | Contents |
 |---|---|
-| General | Launch ShaderWall, open the screensaver dialog, open the session log, enable or disable start at sign-in, refresh displays, profile mode and disconnected-profile removal, workload suspension, shared adapter budget, defaults for new displays, appearance, system diagnostics. |
-| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, Allow HDR, high-precision SDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
+| General | Launch ShaderWall, open the Screensaver page, open the session log, enable or disable start at sign-in, refresh displays, profile mode and disconnected-profile removal, workload suspension, shared adapter budget, defaults for new displays, appearance, system diagnostics. |
+| Display tab | Resolution and runtime state, the wallpaper gallery, preview, frame rate, render scale, Allow HDR, HDR output format, high-precision SDR, pause and recovery, GPU budget, adaptive resolution, and a collapsible diagnostics panel. |
 | Library | Local wallpaper collection, import, search, filters and thumbnail capture. See [wallpaper library](WALLPAPER-LIBRARY.md). |
+| Screensaver | Shared wallpaper gallery and SDR preview, built-in dim animation, frame rate, render scale, Allow HDR and HDR output format. |
 
 Displays are named from their EDID description. A display with no saved section uses the General defaults in all mode; editing it creates an override tied to its device interface path. Monitor identity is never guessed from enumeration order.
 
@@ -29,7 +30,7 @@ Displays are named from their EDID description. A display with no saved section 
 
 The editor edits the default profile unless launched with `--config PATH`. Single-output TOML version-1 settings can be converted to a version-2 multi-output TOML profile only when explicitly saved as the default multi profile; the old file is not overwritten.
 
-Save validates the complete profile, checks that shader files exist, detects an external edit since load and writes atomically. It is not a concurrent filesystem compare-and-swap. Reload and window close guard unsaved edits. A failed save keeps the window open.
+Save validates the selected profile, checks that shader files exist, detects an external edit since load and writes atomically. It is not a concurrent filesystem compare-and-swap. Reload and window close guard unsaved edits. A failed save keeps the window open. The Screensaver page edits `screensaver.toml` independently of the desktop profile; Apply and Reload affect only the selected settings. Closing with unsaved edits in either profile prompts to save both.
 
 ## Live changes
 
@@ -46,7 +47,7 @@ A compatible save notifies the running multi-output engine, which independently 
 
 An accepted save starts a new animation and feedback simulation for a shader change and re-arms static presentation. Invalid replacements retain the known-good source; the saved profile still contains the requested path. Outputs apply independently, so a live update is not an all-monitor atomic commit. Loading is deferred during global pause, manual pause, lock and display-off. Shader compilation remains synchronous on the render thread, so an expensive import can delay other outputs.
 
-An optional profile-only `packed_hdr=true` preference (also `--packed-hdr`) requests opaque packed PQ HDR rather than FP16. It is included in the live surface request. It is experimental and has no dedicated editor control yet; the default remains FP16.
+Packed 10-bit PQ/Rec.2020 HDR is the default for new or unspecified settings. Use HDR output format in the editor, `packed_hdr=false` in the profile or `--fp16-hdr` for FP16 scRGB. Existing explicit preferences are preserved. Packed PQ falls back to FP16 when unsupported. The preference is included in live surface requests.
 
 ## Preview
 

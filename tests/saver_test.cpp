@@ -30,6 +30,9 @@ int main() {
 #else
     c.shader = u8"/shaders/\u65e5\u672c.hlsl";
 #endif
+    c.parameters = {{"gain", .5f}, {"enabled", true}};
+    ok(same(c, parse(serialize(c))));
+    c.parameters.clear();
     ok(parse(serialize(c)).shader == c.shader);
     ok(!parse(serialize(c)).allowHDR);
     c.shader = std::filesystem::u8path(c.shader).replace_extension(".swp").u8string();

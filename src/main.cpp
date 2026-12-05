@@ -27,6 +27,7 @@
 #include <memory>
 #include <cstddef>
 #include "shader_source.h"
+#include "parameter_file.h"
 #include "render_graph.h"
 #include "native_shader.h"
 #include "hdr_output.h"
@@ -354,7 +355,10 @@ int wmain(int argc, wchar_t** argv) {
         settings.pause = pause;
         settings.recovery = recovery;
         swsettings::validate(settings);
-        if (!explicitShader) path = swsettings::resolve_shader(settings, config, shader_source::executable_dir());
+        if (!explicitShader)
+            path = swsettings::resolve_shader(settings, config, shader_source::executable_dir());
+        else
+            settings.parameters.clear();
         path = fs::absolute(path).lexically_normal();
         if ((saveSettings || printSettings) && (preview || list || hdrInfo || stats || benchmark || seconds || resident || !prefix.empty())) throw std::runtime_error("Settings commands cannot be combined with transient run modes");
         if (!std::isfinite(fps) || !std::isfinite(scale) || fps < 1 || fps > 60 || scale < .1 || scale > 1 || seconds < 0) throw std::runtime_error("Invalid FPS, scale or duration");
@@ -392,6 +396,7 @@ int wmain(int argc, wchar_t** argv) {
             if (saveSettings) {
                 if (!fs::is_regular_file(path)) throw std::runtime_error("Cannot save missing shader file");
                 (void)shader_source::kind(path);
+                swparam::validate_file_overrides(path, settings.parameters);
                 swsettings::atomic_save(config, settings);
                 std::wcout << L"Settings saved: " << config.wstring() << L'\n';
             } else
@@ -477,12 +482,12 @@ int wmain(int argc, wchar_t** argv) {
             std::unique_ptr<shader_source::Loaded> lastGood;
             auto r = makeRenderer(scale);
             if (benchmark)
-                r->load_prepared(*benchmarkSource);
+                r->load_prepared(*benchmarkSource, settings.parameters);
             else if (canRecover) {
                 lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
-                r->load_prepared(*lastGood);
+                r->load_prepared(*lastGood, settings.parameters);
             } else
-                r->load(path);
+                r->load(path, settings.parameters);
             auto desc = r->desc;
             std::unique_ptr<Nvml> nv;
             if (instrument) {
@@ -561,7 +566,7 @@ int wmain(int argc, wchar_t** argv) {
                         hwnd = wallpaper_window(instance, host, monitor, false, outW, outH);
                         r = makeRenderer(scale);
                         results.surface = r->surface;
-                        r->load_prepared(*lastGood);
+                        r->load_prepared(*lastGood, settings.parameters);
                         desc = r->desc;
                         if (stats) nv = std::make_unique<Nvml>(telemetry, desc);
                         pump_messages();
@@ -613,7 +618,7 @@ int wmain(int argc, wchar_t** argv) {
                     if (p.kind == "solid")
                         r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
                     else
-                        r->load_prepared(*benchmarkSource);
+                        r->load_prepared(*benchmarkSource, settings.parameters);
                     show();
                 }
                 period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / p.fps));
@@ -741,10 +746,10 @@ int wmain(int argc, wchar_t** argv) {
                         try {
                             if (canRecover) {
                                 auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
-                                r->load_prepared(*candidate);
+                                r->load_prepared(*candidate, settings.parameters);
                                 lastGood = std::move(candidate);
                             } else
-                                r->load(path);
+                                r->load(path, settings.parameters);
                             budget.reset(fps, adaptive ? settings.gpuBudget : 0, frame);
                             period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
                             std::cout << "Shader reloaded\n";

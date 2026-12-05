@@ -31,6 +31,7 @@ Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`, independently of 
 | `scale` | 0.1–1, default 0.5. |
 | `hdr` | Allow HDR when Windows HDR is active (default true). |
 | `packed_hdr` | Prefer packed 10-bit PQ HDR (default true); false requests FP16 scRGB. |
+| `parameters` | Named native HLSL parameter overrides, edited in ShaderWall Settings; missing keys use the shader defaults. |
 
 Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl`, `.dxbc` or `.swp`; compile GLSL and JSON with the offline tools before use. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
 

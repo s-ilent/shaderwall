@@ -2,6 +2,7 @@
 // The settings editor uses exactly the renderer's profile schema. No ImGui or
 // Win32 dependencies here; these operations are exercised by portable tests.
 #include "multi_settings.h"
+#include "parameter_file.h"
 #include <optional>
 namespace sweditor {
 namespace fs = std::filesystem;
@@ -57,7 +58,7 @@ inline bool supported(const fs::path& p) {
 }
 inline void validate_paths(const Config& c, const fs::path& profile, const fs::path& exe) {
     swmulti::validate(c);
-    auto check = [&](const Settings& s) {auto p=swsettings::resolve_shader(s,profile,exe);if(!supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Missing or unsupported shader: "+p.u8string()); };
+    auto check = [&](const Settings& s) {auto p=swsettings::resolve_shader(s,profile,exe);if(!supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Missing or unsupported shader: "+p.u8string());swparam::validate_file_overrides(p,s.parameters); };
     if (c.all) check(c.defaults);
     for (const auto& p : c.outputs) check(p.settings);
 }

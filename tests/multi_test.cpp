@@ -8,6 +8,11 @@ int main() {
     auto reject = [&](const std::string& s) {try{(void)parse(s);return false;}catch(const std::runtime_error&){return true;} };
     auto c = parse("version=2\nmode='all'\n[defaults]\nfps=20\nscale=0.5\n[[monitors]]\nname='dell'\ndevice='\\\\?\\DELL'\nhdr=true\nshader='hdr.hlsl'\n[[monitors]]\nname='spectrum'\ndevice='\\\\?\\EVE'\nfps=10\nscale=0.25\n");
     test(c.all && c.outputs.size() == 2);
+    auto parameters = parse("version=2\nmode='all'\n[defaults]\nshader='a.hlsl'\n[defaults.parameters]\ngain=0.5\n[[monitors]]\nname='a'\ndevice='\\\\?\\A'\n[[monitors]]\nname='b'\ndevice='\\\\?\\B'\nshader='b.hlsl'\n[[monitors]]\nname='c'\ndevice='\\\\?\\C'\n[monitors.parameters]\n");
+    test(parameters.outputs[0].settings.parameters.size() == 1);
+    test(parameters.outputs[1].settings.parameters.empty());
+    test(parameters.outputs[2].settings.parameters.empty());
+    test(same(parameters, parse(serialize(parameters))));
     test(c.defaults.packedHDR && c.outputs[0].settings.packedHDR && c.outputs[1].settings.packedHDR);
     test(c.outputs[0].settings.hdr);
     auto precision = parse("version=2\nmode='all'\n[defaults]\nhigh_precision_sdr=true\n[[monitors]]\nname='standard'\ndevice='\\\\?\\STANDARD'\nhigh_precision_sdr=false\n");

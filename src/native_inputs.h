@@ -25,7 +25,9 @@ struct NativeInputs {
         if (useCursor) cursorBuffer = buffer(dev, static_cast<UINT>(sizeof(Cursor)), &cursor);
     }
     bool set_parameters(ID3D11DeviceContext* ctx, const Overrides& overrides) {
-        auto next = pack_overrides(schema, overrides);
+        return apply_packed(ctx, pack_overrides(schema, overrides));
+    }
+    bool apply_packed(ID3D11DeviceContext* ctx, std::vector<Slot> next) {
         bool changed = next.size() != values.size();
         for (size_t i = 0; !changed && i < next.size(); ++i) changed = next[i].words != values[i].words;
         if (!changed) return false;

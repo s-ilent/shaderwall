@@ -14,6 +14,7 @@
 #include "performance_policy.h"
 #include "file_io.h"
 #include "config_toml.h"
+#include "parameter_toml.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -25,6 +26,7 @@ struct Settings {
     bool pauseFullscreen = false, pauseGpu = true;
     std::string pauseApps;
     double gpuBudget = 0;
+    swparam::Overrides parameters{};
 };
 inline bool utf8(const std::string& s) {
     for (size_t i = 0; i < s.size();) {
@@ -59,6 +61,7 @@ inline bool utf8(const std::string& s) {
     return true;
 }
 inline void validate(const Settings& s) {
+    swparam::validate_overrides(s.parameters);
     if (!std::isfinite(s.fps) || s.fps < 1 || s.fps > 60 || !std::isfinite(s.scale) || s.scale < .1 || s.scale > 1) throw std::runtime_error("Settings FPS must be 1..60 and scale 0.1..1");
     if (!std::isfinite(s.gpuBudget) || s.gpuBudget < 0 || s.gpuBudget > 1000) throw std::runtime_error("GPU budget must be 0..1000 ms/s");
     if (!utf8(s.pauseApps)) throw std::runtime_error("Invalid UTF-8 in pause applications");
@@ -90,6 +93,8 @@ inline toml::array write_apps(const std::string& names) {
 inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
     if (key == "shader")
         s.shader = swconfig::exact<std::string>(n, key);
+    else if (key == "parameters")
+        s.parameters = swparam::read_overrides(n);
     else if (key == "fps")
         s.fps = swconfig::number(n, key);
     else if (key == "scale")
@@ -120,6 +125,7 @@ inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
 inline toml::table write_fields(const Settings& s) {
     toml::table t;
     t.insert("shader", s.shader);
+    t.insert("parameters", swparam::write_overrides(s.parameters));
     t.insert("fps", s.fps);
     t.insert("scale", s.scale);
     t.insert("hdr", s.hdr);
@@ -138,7 +144,7 @@ inline toml::table write_fields(const Settings& s) {
 // be considered dirty; validation remains at the save/commit boundary.
 inline bool same(const Settings& a, const Settings& b) {
     auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget); };
-    return fields(a) == fields(b);
+    return fields(a) == fields(b) && swparam::same_overrides(a.parameters, b.parameters);
 }
 inline Settings parse(std::string text) {
     const auto t = swconfig::parse(text, max_bytes);

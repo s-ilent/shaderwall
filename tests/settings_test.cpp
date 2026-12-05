@@ -32,6 +32,15 @@ int main() {
     test(apps.pauseApps == "Game.exe;Other Game.exe");
     test(same(apps, parse(serialize(apps))));
     for (const auto* badApps : {"pause_apps='Game.exe'", "pause_apps=[1]", "pause_apps=['Game.exe;Other.exe']", "pause_apps=['']"}) test(bad(std::string("version=1\n") + badApps));
+    auto typed = parse("version=1\n[parameters]\ngain=0.75\ncount=3\nactive=true\ntint=[0.1,0.2,0.3]\n");
+    test(typed.parameters.size() == 4);
+    test(same(typed, parse(serialize(typed))));
+    auto reversed = typed;
+    std::reverse(reversed.parameters.begin(), reversed.parameters.end());
+    test(same(typed, reversed));
+    reversed.parameters.clear();
+    test(!same(typed, reversed));
+    for (auto invalid : {"gain=nan", "gain=inf", "gain=1e100", "count=2147483648", "tint=[1,0,2]", "tint=[0,1]", "name='wrong'", "bad-key=true"}) test(bad(std::string("version=1\n[parameters]\n") + invalid));
     auto bytes = serialize(d);
     test(parse(bytes).shader.empty());
     // All fields are part of the same cheap equality used by the editor.

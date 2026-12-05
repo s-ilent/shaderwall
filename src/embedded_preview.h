@@ -12,15 +12,23 @@ struct Preview {
     uint32_t frame = 0;
     bool pending = false, ended = false;
     double time = 0;
-    Preview(ID3D11Device* dev, ID3D11DeviceContext* ctx, const shader_source::Loaded& source) {
+    Preview(ID3D11Device* dev, ID3D11DeviceContext* ctx, const shader_source::Loaded& source, const swparam::Overrides& values = {}) {
         renderer = std::make_unique<Renderer>(dev, ctx, width, height, false);
-        renderer->load_prepared(source);
+        renderer->load_prepared(source, values);
         ComPtr<ID3D11Resource> resource;
         renderer->rt->GetResource(&resource);
         check(dev->CreateShaderResourceView(resource.Get(), nullptr, &image), "preview SRV");
         D3D11_QUERY_DESC q{D3D11_QUERY_EVENT, 0};
         check(dev->CreateQuery(&q, &fence), "preview completion query");
         start = due = last = Clock::now();
+    }
+    void update_parameters(const swparam::Overrides& values) {
+        if (renderer->set_parameters(values)) {
+            // A finished preview gets a fresh bounded window, without resetting time.
+            start = Clock::now();
+            due = start;
+            ended = false;
+        }
     }
     void tick(Clock::time_point now) {
         auto* c = renderer->ctx.Get();

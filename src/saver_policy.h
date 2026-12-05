@@ -51,11 +51,14 @@ struct Config {
     std::string shader;
     double fps = 20, scale = .5;
     bool allowHDR = true, packedHDR = true;
+    swparam::Overrides parameters{};
 };
 inline bool same(const Config& a, const Config& b) {
-    return std::tie(a.shader, a.fps, a.scale, a.allowHDR, a.packedHDR) == std::tie(b.shader, b.fps, b.scale, b.allowHDR, b.packedHDR);
+    return std::tie(a.shader, a.fps, a.scale, a.allowHDR, a.packedHDR) == std::tie(b.shader, b.fps, b.scale, b.allowHDR, b.packedHDR) && swparam::same_overrides(a.parameters, b.parameters);
 }
 inline void validate(const Config& c) {
+    swparam::validate_overrides(c.parameters);
+    if (c.shader.empty() && !c.parameters.empty()) throw std::runtime_error("Built-in saver has no parameters");
     if (!std::isfinite(c.fps) || c.fps < 1 || c.fps > 60 || !std::isfinite(c.scale) || c.scale < .1 || c.scale > 1) throw std::runtime_error("FPS must be 1..60 and scale 0.1..1");
     if (!swsettings::utf8(c.shader)) throw std::runtime_error("Invalid shader path");
     if (c.shader.empty()) return;
@@ -74,6 +77,8 @@ inline Config parse(std::string text) {
         if (key.str() == "version") continue;
         if (key.str() == "shader")
             c.shader = swconfig::exact<std::string>(n, key.str());
+        else if (key.str() == "parameters")
+            c.parameters = swparam::read_overrides(n);
         else if (key.str() == "fps")
             c.fps = swconfig::number(n, key.str());
         else if (key.str() == "scale")
@@ -91,6 +96,7 @@ inline Config parse(std::string text) {
 inline std::string serialize(const Config& c) {
     validate(c);
     toml::table t{{"version", 2}, {"shader", c.shader}, {"fps", c.fps}, {"scale", c.scale}, {"hdr", c.allowHDR}, {"packed_hdr", c.packedHDR}};
+    t.insert("parameters", swparam::write_overrides(c.parameters));
     return swconfig::serialize(t, swsettings::max_bytes);
 }
 inline bool moved(int32_t x, int32_t y, int32_t a, int32_t b) { return std::abs(int64_t(x) - a) >= 4 || std::abs(int64_t(y) - b) >= 4; }

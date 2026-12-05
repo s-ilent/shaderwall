@@ -123,13 +123,15 @@ struct Renderer {
         m._22 = float(outputH) / height;
         return m;
     }
-    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, SurfaceFormat format, const shader_source::Loaded* replacement) {
+    void reconfigure(UINT width, UINT height, UINT outputW, UINT outputH, SurfaceFormat format, const shader_source::Loaded* replacement, const swparam::Overrides* values = nullptr) {
         if (!swap || !visual || !comp || !width || !height) throw std::runtime_error("Invalid live output reconfiguration");
         if (graph && (width != w || height != h) && !replacement) throw std::runtime_error("Replacement shader required for graph resize");
+        std::vector<swparam::Slot> packed;
+        if (values && !replacement) packed = swparam::pack_overrides(inputs.schema, *values);
         std::unique_ptr<Renderer> staged;
         if (replacement) {
             staged = std::make_unique<Renderer>(dev.Get(), ctx.Get(), width, height, swcolor::hdr_surface(format), true, shared);
-            staged->load_prepared(*replacement);
+            staged->load_prepared(*replacement, values ? *values : swparam::Overrides{});
         }
         std::unique_ptr<GpuTiming> newTiming;
         if (adaptive || instrumented) {
@@ -183,6 +185,7 @@ struct Renderer {
             shaderLease.swap(staged->shaderLease);
             cadence = staged->cadence;
         }
+        if (values && !replacement) inputs.apply_packed(ctx.Get(), std::move(packed));
         cadence.loaded(cadence.renderOnce);
         timing = std::move(newTiming);
     }
@@ -347,12 +350,14 @@ struct Renderer {
         if (value.x >= static_cast<float>(w) || value.y >= static_cast<float>(h)) value = {};
         inputs.set_cursor(ctx.Get(), value);
     }
-    void load_text(const std::string& source) {
+    void load_text(const std::string& source, const swparam::Overrides& values = {}) {
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         auto metadata = swcolor::authored_metadata(source);
+        auto packed = swparam::pack_overrides(metadata.schema, values);
         auto code = compile(swnative::wrap(source, metadata), "ps_5_0");
         auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()), &metadata.schema);
         swparam::NativeInputs nextInputs(dev.Get(), std::move(metadata.schema), bindings.parameters, bindings.cursor);
+        nextInputs.apply_packed(ctx.Get(), std::move(packed));
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
@@ -373,11 +378,12 @@ struct Renderer {
         if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize(), false, bindings.parameters));
     }
-    void load_prepared(const shader_source::Loaded& shader) {
+    void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& values = {}) {
         if (shader.type == shader_source::Kind::Hlsl) {
-            load_text(shader.source);
+            load_text(shader.source, values);
             return;
         }
+        if (!values.empty()) throw std::runtime_error("Shader parameters require native HLSL");
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         if (shader.type == shader_source::Kind::Package) {
             auto parsed = swp::parse(shader.source);
@@ -432,7 +438,7 @@ struct Renderer {
         if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
-    void load(const fs::path& path) { load_prepared(shader_source::prepare(path, stopEvent)); }
+    void load(const fs::path& path, const swparam::Overrides& values = {}) { load_prepared(shader_source::prepare(path, stopEvent), values); }
     void render(const Constants& data, int phase = -1) {
         if (graph) {
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;

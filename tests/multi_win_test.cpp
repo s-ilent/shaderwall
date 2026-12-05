@@ -275,6 +275,51 @@ int main() {
         output.switch_shader();
         assert(output.renderer.get() == renderer && output.path == good.path && output.frame == 0 && output.animation == 0 && output.renderer->needs_frame() && output.lastGood->source == shader_source::read(good.path));
     }
+    {
+        Output output;
+        output.renderer = std::make_unique<Renderer>(gpu->dev.Get(), gpu->ctx.Get(), 32, 16, false);
+        output.lastGood = std::make_unique<shader_source::Loaded>(shader_source::Loaded{shader_source::Kind::Hlsl,
+            "// @shaderwall param float gain .5 0 1 \"Gain\"\nvoid mainImage(out float4 c,float2 p){c=float4(swParam_gain,0,0,1);}", {}});
+        output.path = L"parameter-test.hlsl";
+        output.settings.shader = output.path.u8string();
+        output.settings.parameters = {{"gain", .25f}};
+        output.renderer->load_prepared(*output.lastGood, output.settings.parameters);
+        output.frame = 21;
+        output.animation = 7;
+        output.resolution.current = .25;
+        output.renderer->cadence.presented_ok();
+        auto* previous = output.lastGood.get();
+        auto* shader = output.renderer->ps.Get();
+        auto* renderer = output.renderer.get();
+        auto* constants = output.renderer->inputs.parameters.Get();
+        auto queue = [&](float gain) {
+            output.pendingPath = output.path;
+            output.pendingParameters = swparam::Overrides{{"gain", gain}};
+            output.requestedShader = output.settings.shader;
+        };
+        assert(output.renderer->inputs.values.at(0).words[0] == swparam::bits(.25f));
+        queue(.75f);
+        output.switch_shader();
+        assert(output.lastGood.get() == previous && output.renderer.get() == renderer && renderer->ps.Get() == shader && renderer->inputs.parameters.Get() == constants);
+        assert(output.frame == 21 && output.animation == 7 && output.resolution.current == .25 && renderer->needs_frame());
+        assert(renderer->inputs.values.at(0).words[0] == swparam::bits(.75f));
+        renderer->cadence.presented_ok();
+        queue(2.f);
+        bool rejected = false;
+        try {
+            output.switch_shader();
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        assert(rejected && !renderer->needs_frame() && output.frame == 21 && output.animation == 7);
+        assert(renderer->inputs.values.at(0).words[0] == swparam::bits(.75f) && std::get<float>(output.settings.parameters.at(0).second) == .75f);
+        output.pendingPath = output.path;
+        output.pendingParameters = swparam::Overrides{};
+        output.requestedShader = output.settings.shader;
+        output.switch_shader();
+        assert(output.settings.parameters.empty() && renderer->needs_frame() && renderer->inputs.values.at(0).words[0] == swparam::bits(.5f));
+        assert(output.frame == 21 && output.animation == 7 && output.resolution.current == .25);
+    }
     // Diagnostic lease only allocates aggregate queries; never presents or changes cadence.
     {
         Output output;

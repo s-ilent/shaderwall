@@ -31,6 +31,7 @@
 #include "hdr_output.h"
 #include "settings_win.h"
 #include "saver_policy.h"
+#include "parameter_file.h"
 #include "cli.h"
 #include "saver_coord.h"
 #include "saver_ids.h"
@@ -241,7 +242,7 @@ void initialize(Output& o, const swsaver::Config& cfg) {
         r->load_text(swsaver::default_shader);
     else {
         try {
-            r->load(fs::u8path(path));
+            r->load(fs::u8path(path), cfg.parameters);
         } catch (const std::exception& e) {
             diagnostic(e);
             r->load_text(swsaver::default_shader);
@@ -457,23 +458,30 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     try {
         if (m == WM_INITDIALOG) {
             auto* c = reinterpret_cast<swsaver::Config*>(b);
+            SetWindowLongPtrW(w, DWLP_USER, reinterpret_cast<LONG_PTR>(c));
             populate(w, *c);
             return TRUE;
         }
         if (m == WM_COMMAND) {
             switch (LOWORD(a)) {
             case IDCANCEL: EndDialog(w, 0); return TRUE;
-            case IDC_RESET: populate(w, {}); return TRUE;
+            case IDC_RESET:
+                SetWindowLongPtrW(w, DWLP_USER, 0);
+                populate(w, {});
+                return TRUE;
             case IDC_BROWSE_SHADER: browse(w, IDC_SHADER); return TRUE;
             case IDOK: {
                 swsaver::Config c;
                 c.shader = fs::path(edit(w, IDC_SHADER)).u8string();
+                const auto* previous = reinterpret_cast<const swsaver::Config*>(GetWindowLongPtrW(w, DWLP_USER));
+                if (previous && c.shader == previous->shader) c.parameters = previous->parameters;
                 c.fps = swcli::number(edit(w, IDC_FPS));
                 c.scale = swcli::number(edit(w, IDC_SCALE));
                 c.allowHDR = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
                 c.packedHDR = IsDlgButtonChecked(w, IDC_PACKED_HDR) == BST_CHECKED;
                 swsaver::validate(c);
                 if (!c.shader.empty() && !fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected shader file does not exist");
+                swparam::validate_file_overrides(fs::u8path(c.shader), c.parameters);
                 swsettings::atomic_save_bytes(config_path(), swsaver::serialize(c));
                 EndDialog(w, 0);
                 return TRUE;

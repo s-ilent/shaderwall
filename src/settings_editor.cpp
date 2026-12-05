@@ -52,6 +52,7 @@ static void check(HRESULT hr, const char* message) {
 #include "editor_layout.h"
 #include "authored_color.h"
 #include "display_controls.h"
+#include "parameter_controls.h"
 #include "saver_policy.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 namespace {
@@ -225,6 +226,11 @@ struct Editor {
     ID3D11DeviceContext* context = nullptr;
     fs::path previewPath, libraryBrowseFolder;
     bool previewHdr = false;
+    fs::path parameterPath;
+    std::optional<fs::file_time_type> parameterStamp;
+    Clock::time_point parameterPoll{};
+    swparam::Schema parameterSchema;
+    std::string parameterError;
     std::optional<std::string> diagnosticText;
     Clock::time_point diagnosticPoll{};
     swdiag::History diagnosticHistory;
@@ -297,6 +303,7 @@ struct Editor {
             swsaver::validate(saverDraft);
             if (!saverDraft.shader.empty() && !fs::is_regular_file(fs::u8path(saverDraft.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
             sweditor::assert_unchanged(saverPath, saverOriginal);
+            swparam::validate_file_overrides(fs::u8path(saverDraft.shader), saverDraft.parameters);
             auto bytes = swsaver::serialize(saverDraft);
             swsettings::atomic_save_bytes(saverPath, bytes);
             saverOriginal = std::move(bytes);
@@ -414,13 +421,13 @@ struct Editor {
         });
     }
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",saverOnly?L"*.hlsl;*.dxbc;*.swp":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",saverOnly?L"*.hlsl;*.dxbc;*.swp":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
-    void launch_preview_path(const fs::path& p, bool hdr) {
+    void launch_preview_path(const fs::path& p, bool hdr, const swparam::Overrides& values = {}) {
         action([&] {
             if (!sweditor::supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Shader is missing or unsupported");
             auto candidate = shader_source::prepare(p, stopEvent, true);
-            auto replacement = std::make_unique<swpreview::Preview>(device, context, candidate);
+            auto replacement = std::make_unique<swpreview::Preview>(device, context, candidate, values);
             preview = std::move(replacement);
             previewPath = p;
             previewHdr = candidate.type == shader_source::Kind::Hlsl
@@ -662,6 +669,7 @@ struct Editor {
                 const auto& e = library.at(static_cast<size_t>(choice));
                 preview.reset();
                 if (assignment) {
+                    assignment->parameters.clear();
                     assignment->shader = e.payload.u8string();
                     status = "Wallpaper selected. Save to apply.";
                 } else
@@ -748,6 +756,34 @@ struct Editor {
     void autostart(bool enable) {
         action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original||dirty())throw std::runtime_error("Save default profile before enabling autostart");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status=enable?"Start at sign-in enabled.":"Start at sign-in disabled."; });
     }
+    void shader_parameters(const fs::path& p, swparam::Overrides& values) {
+        const auto now = Clock::now();
+        if (p != parameterPath || now >= parameterPoll) {
+            parameterPoll = now + std::chrono::seconds(1);
+            std::error_code ec;
+            const auto stamp = p.empty() ? fs::file_time_type{} : fs::last_write_time(p, ec);
+            const auto nextStamp = ec ? std::optional<fs::file_time_type>{} : std::optional<fs::file_time_type>{stamp};
+            if (p != parameterPath || nextStamp != parameterStamp) {
+                if (p == parameterPath && preview && previewPath == p) preview.reset();
+                parameterPath = p;
+                parameterStamp = nextStamp;
+                parameterSchema = {};
+                parameterError.clear();
+                try {
+                    if (!p.empty()) parameterSchema = swparam::file_schema(p);
+                } catch (const std::exception& e) {
+                    parameterError = e.what();
+                }
+            }
+        }
+        if (!parameterError.empty()) {
+            swui::caption(parameterError.c_str());
+            return;
+        }
+        if (swui::parameter_controls(parameterSchema, values) && preview && previewPath == p) {
+            action([&] { preview->update_parameters(values); });
+        }
+    }
     void monitor_settings(swsettings::Settings& s, int di) {
         swui::section("Wallpaper settings");
         int chosen = find_wallpaper(s);
@@ -758,8 +794,9 @@ struct Editor {
             ImGui::TextWrapped("%s", s.shader.empty() ? "Built-in shader" : fs::u8path(s.shader).filename().u8string().c_str());
         auto p = swsettings::resolve_shader(s, config, dir);
         if (preview && previewPath != p) preview.reset();
-        swui::row({swui::button("Preview", [&] { launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
-        swui::row({swui::button("Browse file...", [&] { browse(s); if (swsettings::resolve_shader(s, config, dir) != p) preview.reset(); }), swui::button("Built-in", [&] {s.shader.clear();preview.reset(); })});
+        swui::row({swui::button("Preview", [&] { launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr, s.parameters); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
+        swui::row({swui::button("Browse file...", [&] { browse(s); if (swsettings::resolve_shader(s, config, dir) != p) preview.reset(); }), swui::button("Built-in", [&] {s.shader.clear();s.parameters.clear();preview.reset(); })});
+        shader_parameters(swsettings::resolve_shader(s, config, dir), s.parameters);
         if (preview) {
             preview_panel();
         }
@@ -874,6 +911,7 @@ struct Editor {
         // The gallery selects a shader path; its other desktop settings are not used here.
         swsettings::Settings selection;
         selection.shader = saverDraft.shader;
+        selection.parameters = saverDraft.parameters;
         swui::split("screensaver-browser", [&] { library_panel(&selection); }, [&] {
             swui::section("Screensaver wallpaper");
             const int chosen = find_wallpaper(selection);
@@ -885,7 +923,7 @@ struct Editor {
             if (preview && previewPath != p) preview.reset();
             swui::row({swui::button("Preview", [&] {
                 if (!p.empty()) {
-                    launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr);
+                    launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr, selection.parameters);
                 } else {
                     action([&] {
                         shader_source::Loaded source{shader_source::Kind::Hlsl, swsaver::default_shader, {}};
@@ -896,12 +934,14 @@ struct Editor {
                     });
                 }
             }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr)});
-            swui::row({swui::button("Browse file...", [&] { browse(selection, true); if (fs::u8path(selection.shader) != p) preview.reset(); }), swui::button("Built-in", [&] {selection.shader.clear();preview.reset(); })});
+            swui::row({swui::button("Browse file...", [&] { browse(selection, true); if (fs::u8path(selection.shader) != p) preview.reset(); }), swui::button("Built-in", [&] {selection.shader.clear();selection.parameters.clear();preview.reset(); })});
+            shader_parameters(fs::u8path(selection.shader), selection.parameters);
             preview_panel();
             swui::section("Display");
             swui::form("screensaver-display", {swui::range("Frame rate (FPS)", saverDraft.fps, 1, 60, 1, "%.1f"), swui::range("Render scale (%)", saverDraft.scale, .1, 1, 100, "%.0f"), swui::toggle("Allow HDR", saverDraft.allowHDR), swui::hdr_output(saverDraft.packedHDR)}, 132);
             swui::caption("Preview is SDR. For an unattended OLED, prefer display standby over a screensaver."); });
         saverDraft.shader = std::move(selection.shader);
+        saverDraft.parameters = std::move(selection.parameters);
     }
     void general_page() {
         general();
@@ -1128,6 +1168,13 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         };
         auto* shader = a.renderer->ps.Get();
         auto base = draw(a);
+        bool invalidReplacement = false;
+        try {
+            a.renderer->load_text("void mainImage(out float4 c,float2 p){c=float4(0,0,0,1);}", {{"gain", .5f}});
+        } catch (const std::exception&) {
+            invalidReplacement = true;
+        }
+        if (!invalidReplacement || a.renderer->ps.Get() != shader || a.renderer->needs_frame() || draw(a) != base) throw std::runtime_error("Invalid replacement parameters altered active shader");
         if (base != std::array<unsigned char, 4>{64, 64, 255, 255} || a.renderer->needs_frame() || a.renderer->inputs.parameters.Get() == b.renderer->inputs.parameters.Get()) throw std::runtime_error("Native parameter defaults/static state");
         const swparam::Overrides values{{"gain", .75f}, {"count", int32_t(2)}, {"enabled", true}, {"mode", int32_t(1)}, {"tint", swparam::Color{.5f, 0, 0}}};
         if (!a.renderer->set_parameters(values) || !a.renderer->needs_frame() || a.renderer->ps.Get() != shader) throw std::runtime_error("Parameter edit did not rearm static shader");

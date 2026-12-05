@@ -81,6 +81,7 @@ struct Output {
         bool hdr, highPrecisionSDR, packedHDR = false;
     };
     std::optional<SurfaceMode> pendingMode;
+    std::optional<swparam::Overrides> pendingParameters;
     swresolution::Policy resolution;
     std::string switchStatus;
     std::string requestedShader;
@@ -174,7 +175,7 @@ struct Output {
     }
     void reload() {
         auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
-        if (renderer) renderer->load_prepared(*candidate);
+        if (renderer) renderer->load_prepared(*candidate, settings.parameters);
         lastGood = std::move(candidate);
         resolution.blocked = false;
         resolution.expensive = resolution.cheap = 0;
@@ -200,9 +201,21 @@ struct Output {
         if (!pendingPath || !renderer) return;
         auto candidatePath = *pendingPath;
         pendingPath.reset();
+        auto requestedValues = std::move(pendingParameters);
+        pendingParameters.reset();
+        if (requestedValues && !pendingMode && candidatePath == path && lastGood) {
+            const bool changed = renderer->set_parameters(*requestedValues);
+            settings.parameters = std::move(*requestedValues);
+            settings.shader = std::move(requestedShader);
+            if (changed) due = Clock::now();
+            switchStatus = "Shader parameters applied";
+            return;
+        }
         auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR, settings.packedHDR});
         pendingMode.reset();
         const bool pathChanged = candidatePath != path;
+        auto values = requestedValues ? std::move(*requestedValues) : pathChanged ? swparam::Overrides{}
+                                                                                  : settings.parameters;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
         const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
@@ -211,13 +224,16 @@ struct Output {
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr);
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values);
         } else if (candidate)
-            renderer->load_prepared(*candidate);
+            renderer->load_prepared(*candidate, values);
+        else
+            renderer->set_parameters(values);
         if (candidate) lastGood = std::move(candidate);
         renderer->set_display(target.display);
         path = std::move(candidatePath);
         settings.shader = std::move(requestedShader);
+        settings.parameters = std::move(values);
         settings.scale = mode.scale;
         settings.hdr = mode.hdr;
         settings.highPrecisionSDR = mode.highPrecisionSDR;
@@ -260,7 +276,7 @@ struct Output {
         if (!lastGood)
             reload();
         else
-            renderer->load_prepared(*lastGood);
+            renderer->load_prepared(*lastGood, settings.parameters);
         pump_messages();
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0 || locked || !displayOn || !valid_host(host, hwnd) || !safe_order(host, hwnd)) throw std::runtime_error("Attachment invalidated before show");
         if (host.raised) {
@@ -294,6 +310,8 @@ struct Output {
             return;
         }
         auto newPath = *pendingPath;
+        auto requestedValues = std::move(pendingParameters);
+        pendingParameters.reset();
         auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR, settings.packedHDR});
         pendingPath.reset();
         pendingMode.reset();
@@ -306,6 +324,8 @@ struct Output {
                 lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent));
             } else
                 lastGood = std::move(oldGood);
+            settings.parameters = requestedValues ? std::move(*requestedValues) : replace ? swparam::Overrides{}
+                                                                                          : settings.parameters;
             path = std::move(newPath);
             settings.shader = requestedShader;
             settings.scale = mode.scale;
@@ -333,9 +353,10 @@ struct Options {
 };
 inline void override_settings(swsettings::Settings& s, const std::vector<std::pair<std::wstring, std::wstring>>& opts) {
     for (auto& v : opts) {
-        if (v.first == L"--shader")
+        if (v.first == L"--shader") {
             s.shader = fs::absolute(v.second).lexically_normal().u8string();
-        else if (v.first == L"--fps")
+            s.parameters.clear();
+        } else if (v.first == L"--fps")
             s.fps = swcli::number(v.second);
         else if (v.first == L"--scale")
             s.scale = swcli::number(v.second);
@@ -582,6 +603,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     for (auto& p : outputs) {
                         p->pendingPath.reset();
                         p->pendingMode.reset();
+                        p->pendingParameters.reset();
                         p->switchStatus = "Profile requires restart";
                     }
                 } else {
@@ -604,23 +626,31 @@ inline int run(swmulti::Config config, const Options& opts) {
                         auto* target = targets[i];
                         const bool modeChanged = p->settings.scale != target->scale || p->settings.hdr != target->hdr || p->settings.highPrecisionSDR != target->highPrecisionSDR || p->settings.packedHDR != target->packedHDR;
                         const bool restoreScale = (!target->adaptiveResolution || (target->gpuBudget <= 0 && next.adapterBudget <= 0)) && p->renderer && p->resolution.current != target->scale;
-                        if (paths[i] != p->path || modeChanged || restoreScale) {
+                        const bool parametersChanged = !swparam::same_overrides(p->settings.parameters, target->parameters);
+                        const bool surfaceRequest = paths[i] != p->path || modeChanged || restoreScale;
+                        if (surfaceRequest || parametersChanged) {
                             if (!p->renderer && !p->lastGood) {
                                 p->path = paths[i];
                                 p->settings.shader = target->shader;
+                                p->settings.parameters = target->parameters;
                                 p->settings.scale = target->scale;
                                 p->settings.hdr = target->hdr;
                                 p->settings.highPrecisionSDR = target->highPrecisionSDR;
                                 p->settings.packedHDR = target->packedHDR;
                                 p->pendingPath.reset();
                                 p->pendingMode.reset();
+                                p->pendingParameters.reset();
                                 p->retry = {};
                                 p->terminal = false;
                                 p->attempt = now;
                                 p->switchStatus = "Waiting for attachment";
                             } else {
                                 p->pendingPath = paths[i];
-                                p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR, target->packedHDR};
+                                if (surfaceRequest)
+                                    p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR, target->packedHDR};
+                                else
+                                    p->pendingMode.reset();
+                                p->pendingParameters = target->parameters;
                                 p->requestedShader = target->shader;
                                 p->switchStatus = "Waiting to apply output settings";
                                 if (!p->renderer) {
@@ -632,6 +662,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                         } else {
                             p->pendingPath.reset();
                             p->pendingMode.reset();
+                            p->pendingParameters.reset();
                             p->switchStatus = "Profile current";
                             p->settings.shader = target->shader;
                         }

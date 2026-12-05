@@ -72,6 +72,9 @@ inline Config parse(std::string text) {
             for (const auto& [key, value] : *table) {
                 if (key.str() != "name" && key.str() != "device") swsettings::set_field(p.settings, key.str(), value);
             }
+            // Values inherit only for the same authored shader. An explicit
+            // parameters table (including an empty one) replaces inheritance.
+            if (p.settings.shader != c.defaults.shader && !table->contains("parameters")) p.settings.parameters.clear();
             c.outputs.push_back(std::move(p));
         }
     }

@@ -49,6 +49,26 @@ An accepted save starts a new animation and feedback simulation for a shader cha
 
 Packed 10-bit PQ/Rec.2020 HDR is the default for new or unspecified settings. Use HDR output format in the editor, `packed_hdr=false` in the profile or `--fp16-hdr` for FP16 scRGB. Existing explicit preferences are preserved. Packed PQ falls back to FP16 when unsupported. The preference is included in live surface requests.
 
+## Shader parameters
+
+Native HLSL shaders may declare parameters before their Image code, alongside the existing colour declarations:
+
+```hlsl
+// @shaderwall param float flow 0.36 0.05 0.9 "Flow speed"
+// @shaderwall param int samples 9 3 12 "Samples"
+// @shaderwall param bool glints true "Glints"
+// @shaderwall param enum film 0 "Film" "Pure" "Oil" "Soap"
+// @shaderwall param color tint 0.1 0.3 0.6 "Tint"
+```
+
+The shader uses `swParam_flow`, `swParam_samples`, etc. A colour picker stores sRGB values; the GPU constant is linear Rec.709. Bool is a 32-bit unsigned 0/1; enum is a zero-based integer (keep existing option order stable). Other parameters use their declared types. There are at most 16 parameters per shader.
+
+Desktop defaults, monitor overrides and the screensaver have independent `parameters` TOML tables. For example `parameters = { flow = 0.4, samples = 6, glints = true, film = 1, tint = [0.1, 0.3, 0.6] }`. Floats must be TOML floating-point values (`1.0`, not `1`); int and enum use integers, colours use a three-component array. Missing keys use shader defaults. A monitor using a different shader does not inherit unrelated parameters; an explicit empty table also clears inherited overrides. A shader selection change in the editor clears that assignment's old parameter values. The CLI `--shader` override clears saved values as well. Old profiles without the field remain readable.
+
+The generated controls stage changes in the selected profile. Preview uses the draft values and updates its constant buffer as controls change. Apply queues a parameter-only update for the running multi-output engine; it keeps the shader, animation time, current render scale and timing state, and rearms static rendering if necessary. Invalid or stale overrides are reported and can be reset explicitly. Combined shader/surface/parameter changes are validated before committing the replacement. Screensaver changes apply on its next launch. Automatic library thumbnails use defaults; the explicit Thumbnail button captures the current preview.
+
+These controls currently support native HLSL only. DXBC and SWP have no parameter metadata carrier yet. The cursor buffer remains neutral; OS sampling and interactive previews are not enabled by this change. Flow speed edits may change phase if the shader multiplies `iTime` directly.
+
 ## Preview
 
 Preview is explicit, uses the product renderer and graph implementation, and renders to a 320 x 180 application-owned target at most five times per second for 15 seconds. A static shader is drawn once and retained. Animated previews keep their final image. All previews render directly to the virtual SDR target; the generated shader wrapper maps HDR-authored colour to SDR using the common display transform. No shader executes merely by selecting it.

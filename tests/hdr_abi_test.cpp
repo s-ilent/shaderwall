@@ -147,6 +147,41 @@ int wmain(int argc, wchar_t** argv) {
             read(2 + i);
             if (graph.lut_bakes() != unsigned(i + 1)) throw std::runtime_error("Graph LUT must rebake after white changes");
         }
+        {
+            swgraph::ImmutableGpu cache;
+            swcolor::DisplayLut first, second;
+            const auto target = swcolor::shader_info(swcolor::describe({swcolor::Mode::HDR, 200, 1000}));
+            auto bind = [&](swcolor::DisplayLut& instance, const swcolor::DisplayInfo& info, unsigned slot) {
+                instance.bind(dev.Get(), ctx.Get(), info, slot, &cache.luts);
+                ComPtr<ID3D11ShaderResourceView> result;
+                ctx->PSGetShaderResources(slot, 1, &result);
+                swcolor::DisplayLut::unbind(ctx.Get());
+                return result;
+            };
+            auto a = bind(first, target, 8);
+            auto b = bind(second, target, 8);
+            if (!a || a.Get() != b.Get() || first.bake_count() != 1 || second.bake_count() != 0)
+                throw std::runtime_error("Matching outputs did not share LUT");
+            auto c = bind(first, target, 9);
+            if (c.Get() == b.Get() || first.bake_count() != 2)
+                throw std::runtime_error("Different gamut reused mutable LUT");
+            auto changed = target;
+            changed.whiteNits = 100;
+            auto d = bind(first, changed, 8);
+            if (d.Get() == b.Get() || first.bake_count() != 3)
+                throw std::runtime_error("Different white reused mutable LUT");
+            if (bind(first, target, 8).Get() != b.Get() || first.bake_count() != 3)
+                throw std::runtime_error("Live matching LUT was rebaked");
+            {
+                swgraph::Graph sharedGraph(dev.Get(), ctx.Get(), W, H, package, &cache);
+                sharedGraph.draw(frame, vs.Get(), rtv.Get(), nullptr, nullptr, target);
+                if (sharedGraph.lut_bakes() != 0) throw std::runtime_error("Native and graph LUTs not shared");
+            }
+            first.reset();
+            second.reset();
+            cache.luts.textures.prune();
+            if (cache.luts.textures.count() || !cache.luts.baker.expired()) throw std::runtime_error("Unused LUT resources pinned by cache");
+        }
         // Exercise native and translated HDR/SDR wrappers on a packed WARP target.
         d.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
         d.Usage = D3D11_USAGE_DEFAULT;

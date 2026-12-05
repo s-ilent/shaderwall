@@ -1,4 +1,6 @@
 #include "display_color.h"
+#include "lut_cache_key.h"
+#include "immutable_cache.h"
 #include <cassert>
 #include <limits>
 #include <iostream>
@@ -130,5 +132,31 @@ int main() {
     auto other = hdrKey;
     other.preview = 1;
     assert(same_lut_target(hdrKey, lut_target(other)));
+    // Same mapping key regardless of presentation transport or preview.
+    const auto key = lut_bake_target(hdrKey, 8);
+    other.encoding = SurfaceEncoding::PQ2020;
+    assert(lut_cache_key(key) == lut_cache_key(lut_bake_target(other, 8)));
+    assert(lut_cache_key(key) != lut_cache_key(lut_bake_target(other, 9)));
+    other.whiteNits = 100;
+    assert(lut_cache_key(key) != lut_cache_key(lut_bake_target(other, 8)));
+    other = hdrKey;
+    other.peakNits = 800;
+    assert(lut_cache_key(key) != lut_cache_key(lut_bake_target(other, 8)));
+    assert(lut_cache_key(lut_bake_target(wide, 8)) == lut_cache_key(lut_bake_target(i, 8)));
+    assert(!same_lut_bake_target(key, lut_bake_target(hdrKey, 9)));
+    swimmutable::Cache<int> cache;
+    unsigned loads = 0;
+    auto load = [&] { return int(++loads); };
+    auto first = cache.get(lut_cache_key(key), load);
+    auto second = cache.get(lut_cache_key(key), load);
+    auto wideLease = cache.get(lut_cache_key(lut_bake_target(hdrKey, 9)), load);
+    assert(first == second && first != wideLease && loads == 2);
+    first.reset();
+    cache.prune();
+    assert(cache.count() == 2);
+    second.reset();
+    wideLease.reset();
+    cache.prune();
+    assert(cache.count() == 0 && cache.key_bytes() == 0);
     std::cout << "PASS: display metadata, SDR/WCG/HDR separation, white scaling, invalid metadata, preview and ABI layout\n";
 }

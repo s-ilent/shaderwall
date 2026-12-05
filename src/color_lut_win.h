@@ -3,25 +3,27 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <stdexcept>
+#include "immutable_cache.h"
+#include "lut_cache_key.h"
 #include "display_color.h"
 #include "native_shader.h"
 namespace swcolor {
-// A lazy, per-output cache. Reuse the same allocation on display metadata
-// changes; never bake for SDR-authored shaders or intermediate data passes.
-class DisplayLut {
+// Device-local resources. The immediate context is used serially by the host.
+struct LutTexture {
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+};
+class LutBaker {
     using Blob = Microsoft::WRL::ComPtr<ID3DBlob>;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> baker;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants;
-    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
-    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
-    DisplayInfo last{};
-    bool valid = false;
-    unsigned bakes = 0;
     static void require(HRESULT hr, const char* what) {
         if (FAILED(hr)) throw std::runtime_error(std::string(what) + " failed (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
     }
-    void initialize(ID3D11Device* dev) {
+
+  public:
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+    explicit LutBaker(ID3D11Device* dev) {
         const std::string source = std::string(swnative::header) + swnative::colorLibrary + "\n#define SW_LUT_SIZE " + std::to_string(lutSize) + "\n" + pqLibrary + gt7Common + gt7Library + R"(
 RWTexture3D<float4> swLutOut : register(u0);
 [numthreads(4,4,4)]
@@ -38,16 +40,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         if (FAILED(hr) && errors) throw std::runtime_error("Colour LUT baker: " + std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()));
         require(hr, "Colour LUT compilation");
         require(dev->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &baker), "Colour LUT compute shader");
-        D3D11_TEXTURE3D_DESC tex{};
-        tex.Width = tex.Height = tex.Depth = lutSize;
-        tex.MipLevels = 1;
-        tex.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        tex.Usage = D3D11_USAGE_DEFAULT;
-        tex.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-        Microsoft::WRL::ComPtr<ID3D11Texture3D> texture;
-        require(dev->CreateTexture3D(&tex, nullptr, &texture), "Colour LUT texture");
-        require(dev->CreateUnorderedAccessView(texture.Get(), nullptr, &uav), "Colour LUT UAV");
-        require(dev->CreateShaderResourceView(texture.Get(), nullptr, &srv), "Colour LUT SRV");
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(DisplayInfo);
         bd.Usage = D3D11_USAGE_DEFAULT;
@@ -60,42 +52,102 @@ void main(uint3 id : SV_DispatchThreadID) {
         sd.MaxAnisotropy = 1;
         require(dev->CreateSamplerState(&sd, &sampler), "Colour LUT sampler");
     }
+    static LutTexture allocate(ID3D11Device* dev) {
+        LutTexture result;
+        D3D11_TEXTURE3D_DESC tex{};
+        tex.Width = tex.Height = tex.Depth = lutSize;
+        tex.MipLevels = 1;
+        tex.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        tex.Usage = D3D11_USAGE_DEFAULT;
+        tex.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        Microsoft::WRL::ComPtr<ID3D11Texture3D> texture;
+        require(dev->CreateTexture3D(&tex, nullptr, &texture), "Colour LUT texture");
+        require(dev->CreateUnorderedAccessView(texture.Get(), nullptr, &result.uav), "Colour LUT UAV");
+        require(dev->CreateShaderResourceView(texture.Get(), nullptr, &result.srv), "Colour LUT SRV");
+        return result;
+    }
+    void bake(ID3D11DeviceContext* ctx, const DisplayInfo& key, const LutTexture& texture) {
+        ctx->UpdateSubresource(constants.Get(), 0, nullptr, &key, 0, 0);
+        auto* cb = constants.Get();
+        auto* output = texture.uav.Get();
+        ctx->CSSetConstantBuffers(7, 1, &cb);
+        ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+        ctx->CSSetShader(baker.Get(), nullptr, 0);
+        constexpr UINT groups = (lutSize + 3) / 4;
+        ctx->Dispatch(groups, groups, groups);
+        output = nullptr;
+        cb = nullptr;
+        ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+        ctx->CSSetConstantBuffers(7, 1, &cb);
+        ctx->CSSetShader(nullptr, nullptr, 0);
+    }
+};
+// Cache entries are immutable once published. Device and immediate-context
+// ownership is the same as the other per-adapter immutable GPU resources.
+struct SharedLuts {
+    swimmutable::Cache<LutTexture> textures{4096, 256};
+    std::weak_ptr<LutBaker> baker;
+    std::shared_ptr<LutBaker> acquire_baker(ID3D11Device* dev) {
+        if (auto existing = baker.lock()) return existing;
+        auto created = std::make_shared<LutBaker>(dev);
+        baker = created;
+        return created;
+    }
+};
+class DisplayLut {
+    std::shared_ptr<LutBaker> baker;
+    std::shared_ptr<LutTexture> texture;
+    SharedLuts* cache = nullptr;
+    DisplayInfo last{};
+    bool valid = false;
+    unsigned bakes = 0;
 
   public:
+    DisplayLut() = default;
+    DisplayLut(const DisplayLut&) = delete;
+    DisplayLut& operator=(const DisplayLut&) = delete;
     unsigned bake_count() const { return bakes; }
-    void reset() { *this = DisplayLut{}; }
+    void reset() {
+        texture.reset();
+        baker.reset();
+        cache = nullptr;
+        valid = false;
+        bakes = 0;
+    }
     static void unbind(ID3D11DeviceContext* ctx) {
         ID3D11ShaderResourceView* v[2]{};
         ID3D11SamplerState* s[2]{};
         ctx->PSSetShaderResources(8, 2, v);
         ctx->PSSetSamplers(8, 2, s);
     }
-    void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display, unsigned slot = 8) {
-        if (!sampler) initialize(dev);
+    void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display, unsigned slot = 8, SharedLuts* shared = nullptr) {
         if (slot != 8 && slot != 9) throw std::runtime_error("Invalid colour LUT slot");
-        auto key = lut_target(display);
-        key.padding[0] = slot == 9 ? 1u : 0u; // private compute-baker flag
-        if (!valid || !same_lut_target(last, key) || last.padding[0] != key.padding[0]) {
+        if (shared != cache) {
+            reset();
+            cache = shared;
+        }
+        const auto key = lut_bake_target(display, slot);
+        if (!valid || !same_lut_bake_target(last, key)) {
+            if (!baker) baker = shared ? shared->acquire_baker(dev) : std::make_shared<LutBaker>(dev);
             unbind(ctx);
-            ctx->UpdateSubresource(constants.Get(), 0, nullptr, &key, 0, 0);
-            auto* cb = constants.Get();
-            auto* output = uav.Get();
-            ctx->CSSetConstantBuffers(7, 1, &cb);
-            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
-            ctx->CSSetShader(baker.Get(), nullptr, 0);
-            constexpr UINT groups = (lutSize + 3) / 4;
-            ctx->Dispatch(groups, groups, groups);
-            output = nullptr;
-            cb = nullptr;
-            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
-            ctx->CSSetConstantBuffers(7, 1, &cb);
-            ctx->CSSetShader(nullptr, nullptr, 0);
+            if (shared) {
+                texture = shared->textures.get(lut_cache_key(key), [&] {
+                    auto result = LutBaker::allocate(dev);
+                    baker->bake(ctx, key, result);
+                    ++bakes;
+                    return result;
+                });
+            } else {
+                // A private LUT can still be rebaked in place.
+                if (!texture) texture = std::make_shared<LutTexture>(LutBaker::allocate(dev));
+                baker->bake(ctx, key, *texture);
+                ++bakes;
+            }
             last = key;
             valid = true;
-            ++bakes;
         }
-        auto* v = srv.Get();
-        auto* s = sampler.Get();
+        auto* v = texture->srv.Get();
+        auto* s = baker->sampler.Get();
         ctx->PSSetShaderResources(slot, 1, &v);
         ctx->PSSetSamplers(slot, 1, &s);
     }

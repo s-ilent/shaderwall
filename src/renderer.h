@@ -318,9 +318,11 @@ struct Renderer {
         if (ready) CloseHandle(ready);
         if (shared) {
             graph.reset();
+            colorLut.reset();
             shaderLease.reset();
             shared->immutable.shaders.prune();
             shared->immutable.textures.prune();
+            shared->immutable.luts.textures.prune();
         }
     }
     void load_text(const std::string& source) {
@@ -429,7 +431,7 @@ struct Renderer {
             ctx->OMSetRenderTargets(1, &view, nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
-            if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo, lutSlot);
+            if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo, lutSlot, shared ? &shared->immutable.luts : nullptr);
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);

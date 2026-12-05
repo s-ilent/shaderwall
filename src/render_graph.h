@@ -146,6 +146,7 @@ struct Asset {
 struct ImmutableGpu {
     swimmutable::Cache<ComPtr<ID3D11PixelShader>> shaders;
     swimmutable::Cache<Asset> textures;
+    swcolor::SharedLuts luts;
     std::shared_ptr<ComPtr<ID3D11PixelShader>> pixel(ID3D11Device* d, const void* code, size_t size) {
         return shaders.get(std::string(static_cast<const char*>(code), size), [&] {ComPtr<ID3D11PixelShader> ps;check(d->CreatePixelShader(code,size,nullptr,&ps),"Shared pixel shader");return ps; });
     }
@@ -188,6 +189,7 @@ class Graph {
     std::vector<Pass> passes;
     ComPtr<ID3D11Buffer> frameCB, dateCB, channelCB, displayCB;
     swcolor::DisplayInfo lastDisplay{};
+    swcolor::SharedLuts* sharedLuts = nullptr; // The device cache outlives its graphs.
     swcolor::DisplayLut colorLut;
     uint32_t frame = 0;
     float origin = 0;
@@ -290,7 +292,7 @@ class Graph {
   public:
     std::array<bool, 5> ids{};
     unsigned lut_bakes() const { return colorLut.bake_count(); }
-    Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height) {
+    Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height), sharedLuts(cache ? &cache->luts : nullptr) {
         auto plan = swp::plan(package);
         passes.reserve(package.passes.size());
         std::array<bool, 20> assetUsed{}, assetMips{};
@@ -433,7 +435,7 @@ class Graph {
             ctx->OMSetRenderTargets(1, &target, nullptr);
             ctx->PSSetShaderResources(3, 4, views);
             ctx->PSSetSamplers(3, 4, samplers);
-            if (p.binding.lut) colorLut.bind(dev, ctx, display, p.binding.lutSlot);
+            if (p.binding.lut) colorLut.bind(dev, ctx, display, p.binding.lutSlot, sharedLuts);
             ctx->PSSetShader(p.ps.Get(), nullptr, 0);
             if (slot) timing->pass_start(ctx, slot, p.id);
             ctx->Draw(3, 0);

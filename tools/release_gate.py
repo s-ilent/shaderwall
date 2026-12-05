@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import tomllib
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,12 @@ def main():
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+    rel = Path('third_party/tomlplusplus/toml.hpp')
+    src = ROOT / rel
+    dest = build / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    manifest[rel.as_posix()] = hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
@@ -84,7 +91,7 @@ def main():
         step('staged-list',[stage/'ShaderWall.exe','--no-config','--list'],cwd=out)
         step('staged-multi-list',[stage/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
         step('staged-default-shader',[stage/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)
-        settings=dict(line.split('=',1) for line in (out/'staged-default-shader.log').read_text(encoding='utf-8').splitlines())
+        settings=tomllib.loads((out/'staged-default-shader.log').read_text(encoding='utf-8'))
         if Path(settings['shader']).resolve()!=(stage/'shaders'/'aurora.hlsl').resolve():raise RuntimeError('Default shader does not resolve relative to executable')
         step('verify-package',[py,'tools/release_pack.py','verify',archive]);return 0
     except (OSError,RuntimeError,ValueError,KeyError) as e:print('Gate:',e,file=sys.stderr);save();return 1

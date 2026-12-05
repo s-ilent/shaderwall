@@ -20,8 +20,8 @@ The build writes `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and
 ## First wallpaper
 
 1. Run `ShaderWall.exe --all --list`. Note the `device=` path printed for each display.
-2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits.
-3. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. Existing saved `hdr=false` preferences are retained. `--hdr` allows HDR when active; `--sdr` forces SDR.
+2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
+3. Open the profile and set each monitor's `device`, `shader`, `fps`, `scale` and `hdr` values. The default `hdr=true` follows Windows HDR on each monitor; set `hdr=false` to force SDR. Set this explicitly in your new TOML profile if desired. `--hdr` allows HDR when active; `--sdr` forces SDR.
 4. Run `ShaderWall.exe --multi`.
 
 For high-precision SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. Advanced Color SDR/WCG uses FP16 linear; conventional SDR uses packed 10-bit. This is ignored while HDR presentation is active; use `--standard-sdr` to restore the 8-bit SDR path.
@@ -56,3 +56,5 @@ Right-click `ShaderWall.scr` and choose Install, then select it in Windows Scree
 - [docs/COMPATIBILITY.md](COMPATIBILITY.md)
 - [docs/SETTINGS-EDITOR.md](SETTINGS-EDITOR.md)
 - [docs/RELEASE-GATES.md](RELEASE-GATES.md)
+
+Configuration files now use TOML. Recreate old INI profiles in the editor or with `--save-settings`; the old files are not deleted. `--print-settings` emits TOML. Quote text values and use `[[monitors]]` entries with `name` and `device`.

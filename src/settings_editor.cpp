@@ -128,7 +128,7 @@ struct Appearance {
         return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS && value != 0;
     }
     void setup(HWND hwnd, const fs::path& config, bool custom) {
-        path = custom ? fs::path(config.wstring() + L".appearance.ini") : swsettings::default_path().parent_path() / L"appearance.ini";
+        path = custom ? fs::path(config.wstring() + L".appearance.toml") : swsettings::default_path().parent_path() / L"appearance.toml";
         std::error_code ec;
         bool exists = fs::exists(path, ec);
         if (ec) throw std::runtime_error("Cannot inspect appearance preferences");
@@ -765,9 +765,9 @@ struct Editor {
             require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)), "Export appearance dialog");
         else
             require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)), "Import appearance dialog");
-        COMDLG_FILTERSPEC filter[] = {{L"ShaderWall appearance", L"*.ini"}};
+        COMDLG_FILTERSPEC filter[] = {{L"ShaderWall appearance", L"*.toml"}};
         require(dlg->SetFileTypes(1, filter), "Appearance filter");
-        require(dlg->SetDefaultExtension(L"ini"), "Appearance extension");
+        require(dlg->SetDefaultExtension(L"toml"), "Appearance extension");
         require(dlg->SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (write ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST)), "Appearance options");
         auto hr = dlg->Show(hwnd);
         if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return std::nullopt;
@@ -1209,7 +1209,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 throw std::runtime_error("Expected --config FILE, --self-test, --self-test-import or --export-pages DIR [--tall] [--ui-scale N]");
         }
         if ((test && custom) || ((tallExport || scaleExport) && exportDir.empty())) throw std::runtime_error("Conflicting editor arguments");
-        if (!custom && !test) config = swsettings::default_path().parent_path() / L"multi.ini";
+        if (!custom && !test) config = swsettings::default_path().parent_path() / L"multi.toml";
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Gui state;
         gui = &state;
@@ -1230,7 +1230,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 AdjustWindowRect(&framed, WS_OVERLAPPEDWINDOW, FALSE);
                 SetWindowPos(hwnd, nullptr, 0, 0, framed.right - framed.left, framed.bottom - framed.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            auto probe = fs::temp_directory_path() / (L"ShaderWall-event-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".ini");
+            auto probe = fs::temp_directory_path() / (L"ShaderWall-event-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".toml");
             HANDLE event = CreateEventW(nullptr, FALSE, FALSE, sweditor::event_name(probe).c_str());
             if (!event) throw std::runtime_error("Hidden profile event creation failed");
             bool notified = sweditor::notify(probe) && WaitForSingleObject(event, 0) == WAIT_OBJECT_0 && WaitForSingleObject(event, 0) == WAIT_TIMEOUT;
@@ -1313,9 +1313,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             {
                 if (!exportDir.empty()) {
                     std::ofstream seeded(probe, std::ios::binary);
-                    seeded << "version=2\nmode=independent\n[defaults]\nshader=\nfps=20\nscale=0.5\nhdr=false\npause=true\nrecovery=true\n"
-                              "\n[monitor:Dell S3225QC]\ndevice=\\\\?\\DISPLAY#DELD1B9#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}\nfps=20\nhdr=true\n"
-                              "\n[monitor:Spectrum One]\ndevice=\\\\?\\DISPLAY#EVE0001#5&11551abe&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}\nfps=15\n";
+                    seeded << "version=2\nmode='independent'\n[defaults]\nshader=''\nfps=20\nscale=0.5\nhdr=false\npause=true\nrecovery=true\n"
+                              "\n[[monitors]]\nname='Dell S3225QC'\ndevice='\\\\?\\DISPLAY#DELD1B9#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}'\nfps=20\nhdr=true\n"
+                              "\n[[monitors]]\nname='Spectrum One'\ndevice='\\\\?\\DISPLAY#EVE0001#5&11551abe&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}'\nfps=15\n";
                 }
                 Editor fixture(hwnd, probe, true, state.dev.Get(), state.ctx.Get(), state.appearance, true);
                 state.editor = &fixture;

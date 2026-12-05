@@ -182,7 +182,7 @@ struct Output {
         if (window && IsWindow(window)) DestroyWindow(window);
     }
 };
-fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.ini"; }
+fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.toml"; }
 swsaver::Config load_config() {
 #ifdef SW_SAVER_TEST
     return {};

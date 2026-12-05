@@ -30,3 +30,5 @@ The implementation notes in `docs/` remain source-only. For specific subsystems,
 ## Historical records
 
 `CHANGELOG.md` is the maintained version history. The earlier per-version READMEs and baseline, maintenance and UI-refinement notes were removed during the 0.17 documentation cleanup.
+
+The statically compiled toml++ 3.4.0 header and MIT notice are vendored; builds do not fetch it. The source checkout also contains `docs/CONFIGURATION.md`.

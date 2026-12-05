@@ -46,16 +46,16 @@ int main() {
     test(p.update(0, t + milliseconds(700)) == 0);
     test(p.update(1, t + seconds(1)) == 1);
     test(p.update(0, t + seconds(2)) == 0);
-    auto s = swsettings::parse("version=1\npause_fullscreen=false\npause_apps=Game.exe;Other.exe\ngpu_budget=50\n");
+    auto s = swsettings::parse("version=1\npause_fullscreen=false\npause_apps=['Game.exe','Other.exe']\ngpu_budget=50\n");
     test(!s.pauseFullscreen && s.gpuBudget == 50 && names(s.pauseApps).size() == 2);
     test(swsettings::serialize(swsettings::parse(swsettings::serialize(s))) == swsettings::serialize(s));
     auto old = swsettings::parse("version=1\n");
     test(!old.pauseFullscreen && old.pauseGpu && old.pauseApps.empty() && old.gpuBudget == 0);
-    auto c = swmulti::parse("version=2\nmode=all\n[defaults]\ngpu_budget=30\npause_apps=game.exe\n[monitor:a]\ndevice=\\\\?\\ID\ngpu_budget=10\n");
+    auto c = swmulti::parse("version=2\nmode='all'\n[defaults]\ngpu_budget=30\npause_apps=['game.exe']\n[[monitors]]\nname='a'\ndevice='\\\\?\\ID'\ngpu_budget=10\n");
     test(c.defaults.gpuBudget == 30 && c.outputs[0].settings.gpuBudget == 10 && c.outputs[0].settings.pauseApps == "game.exe");
     test(swmulti::serialize(swmulti::parse(swmulti::serialize(c))) == swmulti::serialize(c));
     test(swmulti::migrate(s).outputs[0].settings.pauseApps == s.pauseApps);
-    for (auto x : {"gpu_budget=-1", "gpu_budget=1001", "gpu_budget=nan", "pause_fullscreen=1", "pause_gpu=1", "pause_apps=*.exe"}) {
+    for (auto x : {"gpu_budget=-1", "gpu_budget=1001", "gpu_budget=nan", "pause_fullscreen=1", "pause_gpu=1", "pause_apps=['*.exe']"}) {
         bool bad = false;
         try {
             (void)swsettings::parse(std::string("version=1\n") + x);
@@ -89,7 +89,7 @@ int main() {
     test(!disabled.pauseGpu);
     test(!swsettings::parse(swsettings::serialize(disabled)).pauseGpu);
     test(!swmulti::migrate(disabled).outputs[0].settings.pauseGpu);
-    auto gc = swmulti::parse("version=2\nmode=independent\n[defaults]\npause_gpu=false\n[monitor:a]\ndevice=primary\npause_gpu=true\n");
+    auto gc = swmulti::parse("version=2\nmode='independent'\n[defaults]\npause_gpu=false\n[[monitors]]\nname='a'\ndevice='primary'\npause_gpu=true\n");
     test(!gc.defaults.pauseGpu && gc.outputs[0].settings.pauseGpu);
     test(swmulti::serialize(swmulti::parse(swmulti::serialize(gc))) == swmulti::serialize(gc));
     test(share_budget(50, {}).empty());
@@ -123,14 +123,14 @@ int main() {
     b.reset(20, 50);
     test(!b.retarget(25) && b.rate == 20);
     test(b.observe(0, 1000) && b.floor_limited());
-    auto shared = swmulti::parse("version=2\nmode=all\nadapter_budget=50\n");
+    auto shared = swmulti::parse("version=2\nmode='all'\nadapter_budget=50\n");
     test(shared.adapterBudget == 50);
     test(swmulti::parse(swmulti::serialize(shared)).adapterBudget == 50);
-    test(swmulti::parse("version=2\nmode=all\n").adapterBudget == 0);
+    test(swmulti::parse("version=2\nmode='all'\n").adapterBudget == 0);
     for (auto v : {"nan", "-1", "1001", "0.01"}) {
         bool bad = false;
         try {
-            (void)swmulti::parse(std::string("version=2\nmode=all\nadapter_budget=") + v);
+            (void)swmulti::parse(std::string("version=2\nmode='all'\nadapter_budget=") + v);
         } catch (...) {
             bad = true;
         }

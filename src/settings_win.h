@@ -19,7 +19,7 @@ inline std::filesystem::path default_path() {
         throw;
     }
     CoTaskMemFree(raw);
-    return base / L"ShaderWall" / L"settings.ini";
+    return base / L"ShaderWall" / L"settings.toml";
 }
 inline void atomic_save_bytes(const std::filesystem::path& path, const std::string& bytes) {
     auto dir = path.parent_path();

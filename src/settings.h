@@ -1,5 +1,5 @@
 #pragma once
-// Portable, strict, versioned UTF-8 key=value settings. No external parser dependency.
+// Portable typed settings; TOML syntax is handled by toml++.
 #include <string>
 #include <sstream>
 #include <iomanip>
@@ -13,6 +13,7 @@
 #include <tuple>
 #include "performance_policy.h"
 #include "file_io.h"
+#include "config_toml.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -65,55 +66,73 @@ inline void validate(const Settings& s) {
     if (!utf8(s.shader) || !utf8(s.monitor) || s.monitor.empty()) throw std::runtime_error("Invalid UTF-8 or control character in settings path/monitor");
     if (s.monitor != "primary" && s.monitor.rfind("\\\\?\\", 0) != 0) throw std::runtime_error("Settings monitor must be primary or a monitor interface path (use --monitor N --save-settings)");
 }
-inline double number(const std::string& v) {
-    std::istringstream in(v);
-    in.imbue(std::locale::classic());
-    double n = 0;
-    in >> std::noskipws >> n;
-    if (!in || in.peek() != std::char_traits<char>::eof() || !std::isfinite(n)) throw std::runtime_error("Invalid settings number: " + v);
-    return n;
+// TOML arrays at the storage boundary; the existing editor and CLI still use
+// the same semicolon-delimited executable list internally.
+inline std::string read_apps(const toml::node& n) {
+    const auto* list = n.as_array();
+    if (!list || list->size() > 64) throw std::runtime_error("pause_apps must be an array of at most 64 executable names");
+    std::string out;
+    for (const auto& item : *list) {
+        auto name = swconfig::exact<std::string>(item, "pause_apps");
+        if (name.empty() || name.find(';') != std::string::npos) throw std::runtime_error("Invalid pause application name");
+        if (!out.empty()) out += ';';
+        out += name;
+        if (out.size() > 4096) throw std::runtime_error("Pause application list exceeds 4096 bytes");
+    }
+    (void)swperf::names(out);
+    return out;
 }
-inline bool boolean(const std::string& v) {
-    if (v == "true") return true;
-    if (v == "false") return false;
-    throw std::runtime_error("Settings boolean must be true or false");
+inline toml::array write_apps(const std::string& names) {
+    toml::array a;
+    for (const auto& n : swperf::names(names)) a.push_back(n);
+    return a;
 }
-// Shared by the v1 settings and v2 profile readers. Monitor/device is handled
-// by each format separately so their accepted keys remain unchanged.
-inline void set_field(Settings& s, const std::string& k, const std::string& v) {
-    if (k == "shader")
-        s.shader = v;
-    else if (k == "fps")
-        s.fps = number(v);
-    else if (k == "scale")
-        s.scale = number(v);
-    else if (k == "hdr")
-        s.hdr = boolean(v);
-    else if (k == "high_precision_sdr")
-        s.highPrecisionSDR = boolean(v);
-    else if (k == "packed_hdr")
-        s.packedHDR = boolean(v);
-    else if (k == "adaptive_resolution")
-        s.adaptiveResolution = boolean(v);
-    else if (k == "pause")
-        s.pause = boolean(v);
-    else if (k == "recovery")
-        s.recovery = boolean(v);
-    else if (k == "pause_fullscreen")
-        s.pauseFullscreen = boolean(v);
-    else if (k == "pause_gpu")
-        s.pauseGpu = boolean(v);
-    else if (k == "pause_apps")
-        s.pauseApps = v;
-    else if (k == "gpu_budget")
-        s.gpuBudget = number(v);
+inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
+    if (key == "shader")
+        s.shader = swconfig::exact<std::string>(n, key);
+    else if (key == "fps")
+        s.fps = swconfig::number(n, key);
+    else if (key == "scale")
+        s.scale = swconfig::number(n, key);
+    else if (key == "hdr")
+        s.hdr = swconfig::exact<bool>(n, key);
+    else if (key == "high_precision_sdr")
+        s.highPrecisionSDR = swconfig::exact<bool>(n, key);
+    else if (key == "packed_hdr")
+        s.packedHDR = swconfig::exact<bool>(n, key);
+    else if (key == "adaptive_resolution")
+        s.adaptiveResolution = swconfig::exact<bool>(n, key);
+    else if (key == "pause")
+        s.pause = swconfig::exact<bool>(n, key);
+    else if (key == "recovery")
+        s.recovery = swconfig::exact<bool>(n, key);
+    else if (key == "pause_fullscreen")
+        s.pauseFullscreen = swconfig::exact<bool>(n, key);
+    else if (key == "pause_gpu")
+        s.pauseGpu = swconfig::exact<bool>(n, key);
+    else if (key == "pause_apps")
+        s.pauseApps = read_apps(n);
+    else if (key == "gpu_budget")
+        s.gpuBudget = swconfig::number(n, key);
     else
-        throw std::runtime_error("Unknown settings key: " + k);
+        swconfig::unknown(key);
 }
-inline void write_fields(std::ostream& out, const Settings& s, bool monitor = false) {
-    out << "shader=" << s.shader << '\n';
-    if (monitor) out << "monitor=" << s.monitor << '\n';
-    out << "fps=" << s.fps << "\nscale=" << s.scale << "\nhdr=" << s.hdr << "\nhigh_precision_sdr=" << s.highPrecisionSDR << "\npacked_hdr=" << s.packedHDR << "\nadaptive_resolution=" << s.adaptiveResolution << "\npause=" << s.pause << "\nrecovery=" << s.recovery << "\npause_fullscreen=" << s.pauseFullscreen << "\npause_gpu=" << s.pauseGpu << "\npause_apps=" << s.pauseApps << "\ngpu_budget=" << s.gpuBudget << '\n';
+inline toml::table write_fields(const Settings& s) {
+    toml::table t;
+    t.insert("shader", s.shader);
+    t.insert("fps", s.fps);
+    t.insert("scale", s.scale);
+    t.insert("hdr", s.hdr);
+    t.insert("high_precision_sdr", s.highPrecisionSDR);
+    t.insert("packed_hdr", s.packedHDR);
+    t.insert("adaptive_resolution", s.adaptiveResolution);
+    t.insert("pause", s.pause);
+    t.insert("recovery", s.recovery);
+    t.insert("pause_fullscreen", s.pauseFullscreen);
+    t.insert("pause_gpu", s.pauseGpu);
+    t.insert("pause_apps", write_apps(s.pauseApps));
+    t.insert("gpu_budget", s.gpuBudget);
+    return t;
 }
 // Semantic equality, not serialization or validation. Invalid edits must still
 // be considered dirty; validation remains at the save/commit boundary.
@@ -122,42 +141,25 @@ inline bool same(const Settings& a, const Settings& b) {
     return fields(a) == fields(b);
 }
 inline Settings parse(std::string text) {
-    if (text.size() > max_bytes) throw std::runtime_error("Settings exceeds 64 KiB");
-    if (text.compare(0, 3, "\xef\xbb\xbf") == 0) text.erase(0, 3);
+    const auto t = swconfig::parse(text, max_bytes);
+    swconfig::version(t, 1);
     Settings s;
-    std::istringstream input(text);
-    std::string line;
-    std::set<std::string> seen;
-    unsigned n = 0;
-    while (std::getline(input, line)) {
-        ++n;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!utf8(line)) throw std::runtime_error("Invalid UTF-8 or control character in settings line " + std::to_string(n));
-        if (line.empty() || line[0] == '#') continue;
-        auto eq = line.find('=');
-        if (eq == std::string::npos) throw std::runtime_error("Expected key=value in settings line " + std::to_string(n));
-        auto k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (!seen.insert(k).second) throw std::runtime_error("Duplicate settings key: " + k);
-        if (k == "version") {
-            if (v != "1") throw std::runtime_error("Unsupported settings version");
-        } else if (k == "monitor")
-            s.monitor = v;
+    for (const auto& [key, n] : t) {
+        if (key.str() == "version") continue;
+        if (key.str() == "monitor")
+            s.monitor = swconfig::exact<std::string>(n, key.str());
         else
-            set_field(s, k, v);
+            set_field(s, key.str(), n);
     }
-    if (!seen.count("version")) throw std::runtime_error("Settings version=1 is required");
     validate(s);
     return s;
 }
 inline std::string serialize(const Settings& s) {
     validate(s);
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha << "version=1\n";
-    write_fields(out, s, true);
-    auto bytes = out.str();
-    if (bytes.size() > max_bytes) throw std::runtime_error("Settings exceeds 64 KiB");
-    return bytes;
+    auto t = write_fields(s);
+    t.insert("version", 1);
+    t.insert("monitor", s.monitor);
+    return swconfig::serialize(t, max_bytes);
 }
 inline Settings load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "settings file")); }
 inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe) {

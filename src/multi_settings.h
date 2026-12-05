@@ -32,17 +32,6 @@ inline void validate(const Config& c) {
         if (c.all && p.settings.monitor == "primary") throw std::runtime_error("All mode requires physical IDs for monitor overrides");
     }
 }
-using Fields = std::map<std::string, std::string>;
-inline swsettings::Settings fields(const Fields& f, swsettings::Settings base) {
-    for (const auto& kv : f) {
-        if (kv.first == "device")
-            base.monitor = kv.second;
-        else
-            swsettings::set_field(base, kv.first, kv.second);
-    }
-    swsettings::validate(base);
-    return base;
-}
 inline Config migrate(const swsettings::Settings& s) {
     Config c;
     c.all = false;
@@ -53,45 +42,38 @@ inline Config migrate(const swsettings::Settings& s) {
     return c;
 }
 inline Config parse(std::string text) {
-    if (text.size() > swsettings::max_bytes) throw std::runtime_error("Profile exceeds 64 KiB");
-    if (text.compare(0, 3, "\xef\xbb\xbf") == 0) text.erase(0, 3);
-    std::istringstream in(text);
-    std::string l;
-    Fields root, defaults;
-    std::vector<std::pair<std::string, Fields>> sections;
-    Fields* current = &root;
-    bool haveDefaults = false;
-    while (std::getline(in, l)) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        if (!swsettings::utf8(l)) throw std::runtime_error("Invalid UTF-8 in profile");
-        if (l.empty() || l[0] == '#') continue;
-        if (l == "[defaults]") {
-            if (haveDefaults) throw std::runtime_error("Duplicate defaults section");
-            haveDefaults = true;
-            current = &defaults;
-            continue;
-        }
-        if (l.rfind("[monitor:", 0) == 0 && l.back() == ']') {
-            if (sections.size() >= maxOutputs) throw std::runtime_error("Too many monitor sections");
-            sections.push_back({l.substr(9, l.size() - 10), {}});
-            current = &sections.back().second;
-            continue;
-        }
-        auto eq = l.find('=');
-        if (eq == std::string::npos || !current->emplace(l.substr(0, eq), l.substr(eq + 1)).second) throw std::runtime_error("Invalid or duplicate profile field");
-    }
-    if (root.count("version") && root.at("version") == "1") return migrate(swsettings::parse(text));
-    if ((root.size() != 2 && !(root.size() == 3 && root.count("adapter_budget"))) || !root.count("version") || root.at("version") != "2" || !root.count("mode")) throw std::runtime_error("Expected version=2 and mode=all|independent");
+    const auto t = swconfig::parse(text, swsettings::max_bytes);
+    const auto v = swconfig::exact<int64_t>(swconfig::required(t, "version"), "version");
+    if (v == 1) return migrate(swsettings::parse(text));
+    swconfig::version(t, 2);
     Config c;
-    if (root.count("adapter_budget")) c.adapterBudget = swsettings::number(root.at("adapter_budget"));
-    auto mode = root.at("mode");
+    const auto mode = swconfig::exact<std::string>(swconfig::required(t, "mode"), "mode");
     if (mode != "all" && mode != "independent") throw std::runtime_error("Unknown profile mode");
     c.all = mode == "all";
-    if (defaults.count("device")) throw std::runtime_error("Device belongs in monitor section");
-    c.defaults = fields(defaults, {});
-    for (auto& section : sections) {
-        if (!section.second.count("device")) throw std::runtime_error("Monitor section requires device");
-        c.outputs.push_back({section.first, fields(section.second, c.defaults)});
+    for (const auto& [key, n] : t) {
+        if (key.str() == "version" || key.str() == "mode") continue;
+        if (key.str() == "adapter_budget")
+            c.adapterBudget = swconfig::number(n, key.str());
+        else if (key.str() == "defaults") {
+            const auto* d = n.as_table();
+            if (!d) throw std::runtime_error("defaults must be a table");
+            for (const auto& [k, value] : *d) swsettings::set_field(c.defaults, k.str(), value);
+        } else if (key.str() != "monitors")
+            swconfig::unknown(key.str());
+    }
+    if (const auto* n = t.get("monitors")) {
+        const auto* monitors = n->as_array();
+        if (!monitors || monitors->size() > maxOutputs) throw std::runtime_error("monitors must be an array of at most 16 tables");
+        for (const auto& item : *monitors) {
+            const auto* table = item.as_table();
+            if (!table) throw std::runtime_error("Monitor entry must be a table");
+            Profile p{swconfig::exact<std::string>(swconfig::required(*table, "name"), "name"), c.defaults};
+            p.settings.monitor = swconfig::exact<std::string>(swconfig::required(*table, "device"), "device");
+            for (const auto& [key, value] : *table) {
+                if (key.str() != "name" && key.str() != "device") swsettings::set_field(p.settings, key.str(), value);
+            }
+            c.outputs.push_back(std::move(p));
+        }
     }
     validate(c);
     return c;
@@ -99,19 +81,22 @@ inline Config parse(std::string text) {
 inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, swsettings::max_bytes, "profile")); }
 inline std::string serialize(const Config& c) {
     validate(c);
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out << std::boolalpha << std::setprecision(std::numeric_limits<double>::max_digits10) << "version=2\nmode=" << (c.all ? "all" : "independent") << '\n';
-    if (c.adapterBudget > 0) out << "adapter_budget=" << c.adapterBudget << '\n';
-    out << "[defaults]\n";
-    swsettings::write_fields(out, c.defaults);
-    for (const auto& p : c.outputs) {
-        out << "\n[monitor:" << p.name << "]\ndevice=" << p.settings.monitor << '\n';
-        swsettings::write_fields(out, p.settings);
+    toml::table t;
+    t.insert("version", 2);
+    t.insert("mode", c.all ? "all" : "independent");
+    if (c.adapterBudget > 0) t.insert("adapter_budget", c.adapterBudget);
+    t.insert("defaults", swsettings::write_fields(c.defaults));
+    if (!c.outputs.empty()) {
+        toml::array monitors;
+        for (const auto& p : c.outputs) {
+            auto item = swsettings::write_fields(p.settings);
+            item.insert("name", p.name);
+            item.insert("device", p.settings.monitor);
+            monitors.push_back(std::move(item));
+        }
+        t.insert("monitors", std::move(monitors));
     }
-    auto text = out.str();
-    if (text.size() > swsettings::max_bytes) throw std::runtime_error("Profile exceeds 64 KiB");
-    return text;
+    return swconfig::serialize(t, swsettings::max_bytes);
 }
 inline bool same(const Config& a, const Config& b) {
     if (a.all != b.all || a.adapterBudget != b.adapterBudget || !swsettings::same(a.defaults, b.defaults) || a.outputs.size() != b.outputs.size()) return false;

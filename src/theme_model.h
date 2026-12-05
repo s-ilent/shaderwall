@@ -90,43 +90,32 @@ inline RGB unhex(const std::string& s) {
 }
 inline std::string serialize(const Preferences& p) {
     validate(p);
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out << "version=1\ntheme=" << p.theme << "\ndensity=" << (p.compact ? "compact" : "comfortable") << "\nscale=" << std::setprecision(17) << p.scale << "\ncustom_accent=" << std::boolalpha << p.customAccent << "\naccent=" << hex(p.accent) << '\n';
-    return out.str();
+    toml::table t{{"version", 1}, {"theme", p.theme}, {"density", p.compact ? "compact" : "comfortable"},
+        {"scale", p.scale}, {"custom_accent", p.customAccent}, {"accent", hex(p.accent)}};
+    return swconfig::serialize(t, 4096);
 }
 inline Preferences parse(std::string bytes) {
-    if (bytes.size() > 4096) throw std::runtime_error("Appearance file exceeds 4 KiB");
-    if (bytes.compare(0, 3, "\xef\xbb\xbf") == 0) bytes.erase(0, 3);
+    const auto t = swconfig::parse(bytes, 4096);
+    swconfig::version(t, 1);
     Preferences p;
-    std::set<std::string> seen;
-    std::istringstream in(bytes);
-    std::string line;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!swsettings::utf8(line)) throw std::runtime_error("Invalid appearance text");
-        if (line.empty() || line[0] == '#') continue;
-        auto eq = line.find('=');
-        if (eq == std::string::npos) throw std::runtime_error("Expected appearance key=value");
-        auto k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (!seen.insert(k).second) throw std::runtime_error("Duplicate appearance key: " + k);
-        if (k == "version") {
-            if (v != "1") throw std::runtime_error("Unsupported appearance version");
-        } else if (k == "theme")
-            p.theme = v;
+    for (const auto& [key, n] : t) {
+        const auto k = key.str();
+        if (k == "version") continue;
+        if (k == "theme")
+            p.theme = swconfig::exact<std::string>(n, k);
         else if (k == "density") {
+            const auto v = swconfig::exact<std::string>(n, k);
             if (v != "compact" && v != "comfortable") throw std::runtime_error("Unknown appearance density");
             p.compact = v == "compact";
         } else if (k == "scale")
-            p.scale = swsettings::number(v);
+            p.scale = swconfig::number(n, k);
         else if (k == "custom_accent")
-            p.customAccent = swsettings::boolean(v);
+            p.customAccent = swconfig::exact<bool>(n, k);
         else if (k == "accent")
-            p.accent = unhex(v);
+            p.accent = unhex(swconfig::exact<std::string>(n, k));
         else
-            throw std::runtime_error("Unknown appearance key: " + k);
+            swconfig::unknown(k);
     }
-    if (!seen.count("version")) throw std::runtime_error("Appearance version required");
     validate(p);
     return p;
 }

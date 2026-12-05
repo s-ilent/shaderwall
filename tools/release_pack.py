@@ -88,7 +88,7 @@ def create(root,build,out,include_tools=False):
     for name,subsystem in EXES.items():
         b=read_file(build/name);infos[name]=pe_info(b,subsystem);files[name]=b
     for name in NOTICES: files[name]=read_file(build/name)
-    for name in DOCS+('GT7-LICENSE.txt',)+(TOOLS if include_tools else ()):
+    for name in DOCS+('GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt')+(TOOLS if include_tools else ()):
         files[name]=read_file(root/name)
     for path in sorted((root/'shaders').glob('*')):
         if path.name not in TEST_SHADERS and path.suffix.lower() in (('.hlsl','.glsl','.json') if include_tools else ('.hlsl',)):files['shaders/'+path.name]=read_file(path)
@@ -126,7 +126,7 @@ def verify(path):
         for n in m['files']:
             if n in required:continue
             # The GT7 shader licence ships with the payload but is not required.
-            if n=='GT7-LICENSE.txt':continue
+            if n in ('GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt'):continue
             q=PurePosixPath(n)
             if len(q.parts)!=2 or q.parts[0]!='shaders' or (not legacy and q.name in TEST_SHADERS) or q.suffix.lower() not in (('.hlsl','.glsl','.json') if m['variant']=='with-import-tools' else ('.hlsl',)):raise ValueError('Unexpected distribution file: '+n)
         for n,info in m['files'].items():

@@ -20,11 +20,11 @@ struct SessionLease {
 inline bool requested(int argc, wchar_t** argv) {
     if (argc == 1) {
         std::error_code ec;
-        return fs::is_regular_file(swsettings::default_path().parent_path() / L"multi.ini", ec);
+        return fs::is_regular_file(swsettings::default_path().parent_path() / L"multi.toml", ec);
     }
     return swcli::requests_multi(argc, argv);
 }
-inline fs::path default_profile() { return swsettings::default_path().parent_path() / L"multi.ini"; }
+inline fs::path default_profile() { return swsettings::default_path().parent_path() / L"multi.toml"; }
 inline std::wstring startup_command() { return swmulti::startup_command((shader_source::executable_dir() / L"ShaderWallStartup.exe").wstring()); }
 inline void startup(bool enable) {
     if (enable) {

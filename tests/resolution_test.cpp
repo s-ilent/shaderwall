@@ -91,7 +91,7 @@ int main() {
     auto binary = c.get(std::string("a\0", 2), load);
     auto plain = c.get("a", load);
     check(binary != plain && c.key_bytes() == 3);
-    auto cfg = swmulti::parse("version=2\nmode=all\n[defaults]\nadaptive_resolution=true\n[monitor:x]\ndevice=\\\\?\\X\nadaptive_resolution=false\n");
+    auto cfg = swmulti::parse("version=2\nmode='all'\n[defaults]\nadaptive_resolution=true\n[[monitors]]\nname='x'\ndevice='\\\\?\\X'\nadaptive_resolution=false\n");
     check(cfg.defaults.adaptiveResolution && !cfg.outputs[0].settings.adaptiveResolution);
     check(swmulti::serialize(swmulti::parse(swmulti::serialize(cfg))) == swmulti::serialize(cfg));
     check(!swsettings::parse("version=1\n").adaptiveResolution);

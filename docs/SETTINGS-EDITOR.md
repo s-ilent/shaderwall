@@ -27,7 +27,7 @@ Displays are named from their EDID description. A display with no saved section 
 
 ## Profiles
 
-The editor edits the default profile unless launched with `--config PATH`. Existing version-1 settings are migrated to a version-2 profile only when explicitly saved as the default multi profile; the old file is not overwritten.
+The editor edits the default profile unless launched with `--config PATH`. Single-output TOML version-1 settings can be converted to a version-2 multi-output TOML profile only when explicitly saved as the default multi profile; the old file is not overwritten.
 
 Save validates the complete profile, checks that shader files exist, detects an external edit since load and writes atomically. It is not a concurrent filesystem compare-and-swap. Reload and window close guard unsaved edits. A failed save keeps the window open.
 

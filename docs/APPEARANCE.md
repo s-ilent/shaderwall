@@ -17,17 +17,17 @@ This is not an accessibility certification.
 
 ## Files
 
-**Save appearance** writes `%LOCALAPPDATA%\ShaderWall\appearance.ini` atomically. With `--config FILE`, preferences are isolated at `FILE.appearance.ini`. Opening the editor never creates either file. An invalid file leaves the default palette in place and reports the error; saving replaces it. Unsaved changes are session-only, and **Reset** restores defaults in memory until saved. **Save profile** writes wallpaper settings only and does not touch appearance.
+**Save appearance** writes `%LOCALAPPDATA%\ShaderWall\appearance.toml` atomically. With `--config FILE`, preferences are isolated at `FILE.appearance.toml`. Opening the editor never creates either file. An invalid file leaves the default palette in place and reports the error; saving replaces it. Unsaved changes are session-only, and **Reset** restores defaults in memory until saved. **Save profile** writes wallpaper settings only and does not touch appearance.
 
 Import and Export use native file dialogs. The file carries the theme, density, scale and optional accent, not shader data or code.
 
-```ini
-version=1
-theme=graphite
-density=comfortable
-scale=1
-custom_accent=false
-accent=76aaa5
+```toml
+version = 1
+theme = 'graphite'
+density = 'comfortable'
+scale = 1
+custom_accent = false
+accent = '76aaa5'
 ```
 
 Installed Segoe UI and Consolas are used when present; otherwise the editor uses ImGui's default font. No fonts are bundled. Unicode profile names are preserved, but the chosen fonts may not contain every glyph.

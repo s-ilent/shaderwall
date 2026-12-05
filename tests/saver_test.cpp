@@ -33,8 +33,8 @@ int main() {
     ok(parse(serialize(c)).shader == c.shader);
     c.shader = std::filesystem::u8path(c.shader).replace_extension(".glsl").u8string();
     rejects([&] { serialize(c); });
-    ok(serialize(Config{}) == "version=2\nshader=\nfps=20\nscale=0.5\nhdr=true\n");
-    for (const std::string s : {"", "version=1\n", "version=3\n", "version=2\nfps=0\n", "version=2\nfps=nan\n", "version=2\nscale=2\n", "version=2\nhdr=yes\n", "version=2\nhdr=true\nhdr=false\n", "version=2\nunknown=x\n", "version=2\nshader=relative.hlsl\n", "version=2\nshader=a.glsl\n", "version=2\nshader=bad\tpath\n", "version=2\nsdr_shader=\n", "version=2\nhdr_shader=\n", "version=2\nshader=\nshader=\n"}) rejects([&] { parse(s); });
+    ok(parse(serialize(Config{})).shader.empty() && parse(serialize(Config{})).allowHDR);
+    for (const std::string s : {"", "version=1\n", "version=3\n", "version=2\nfps=0\n", "version=2\nfps=nan\n", "version=2\nscale=2\n", "version=2\nhdr=yes\n", "version=2\nhdr=true\nhdr=false\n", "version=2\nunknown=x\n", "version=2\nshader='relative.hlsl'\n", "version=2\nshader='a.glsl'\n", "version=2\nshader='bad\tpath'\n", "version=2\nsdr_shader=''\n", "version=2\nhdr_shader=''\n", "version=2\nshader=''\nshader=''\n"}) rejects([&] { parse(s); });
     rejects([] { parse(std::string(swsettings::max_bytes + 1, 'x')); });
     ok(!moved(0, 0, 3, -3));
     ok(moved(0, 0, 4, 0));

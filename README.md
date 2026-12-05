@@ -46,35 +46,36 @@ The build produces `ShaderWall.exe`, `ShaderWallStartup.exe` and `ShaderWall.scr
 ## First run
 
 1. Run `ShaderWall.exe --all --list`. Each connected display is printed with its index, name, resolution and `device=` path.
-2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.ini` and exits.
-3. Edit the profile. Set `hdr=true` only on a monitor whose Windows HDR mode is already active. Use the `device=` paths printed in step 1.
+2. Run `ShaderWall.exe --all --save-settings`. This writes `%LOCALAPPDATA%\ShaderWall\multi.toml` and exits.
+3. Edit the profile. The default `hdr=true` follows Windows HDR; set `hdr=false` to force SDR. Use the `device=` paths printed in step 1.
 4. Run `ShaderWall.exe --multi`. With a saved default profile, `ShaderWall.exe` without arguments selects the same controller.
 
-A profile is literal UTF-8 `key=value` text; lines beginning with `#` are comments. This excerpt shows the shape written by `--all --save-settings`:
+A profile is a UTF-8 TOML document. Quote strings; single quotes preserve literal Windows backslashes. `#` introduces a comment outside strings. This excerpt shows the shape written by `--all --save-settings`:
 
-```ini
-version=2
-mode=all
+```toml
+version = 2
+mode = 'all'
 
 [defaults]
-shader=
-fps=20
-scale=0.5
-hdr=false
-adaptive_resolution=false
-pause=true
-recovery=true
-pause_fullscreen=false
-pause_gpu=true
-pause_apps=
-gpu_budget=0
+shader = ''
+fps = 20
+scale = 0.5
+hdr = false
+adaptive_resolution = false
+pause = true
+recovery = true
+pause_fullscreen = false
+pause_gpu = true
+pause_apps = []
+gpu_budget = 0
 
-[monitor:dell]
-device=\\?\DISPLAY#DEL_EXAMPLE
-hdr=true
+[[monitors]]
+name = "dell"
+device = '\\?\DISPLAY#DEL_EXAMPLE'
+hdr = true
 ```
 
-An empty `shader` selects the built-in aurora shader for the output mode. Relative paths resolve from the profile directory. `mode=all` applies `[defaults]` to newly detected displays and uses named sections as overrides; `mode=independent` manages only the named sections. Do not apply a global `--hdr` override on a mixed SDR/HDR setup, because it applies to every selected output.
+An empty `shader` selects the built-in aurora shader for the output mode. Relative paths resolve from the profile directory. `mode=all` applies `[defaults]` to newly detected displays and uses the ordered `[[monitors]]` entries as overrides; `mode=independent` manages only those entries. `--hdr` allows HDR on each selected output when Windows HDR is active.
 
 Run `ShaderWall.exe --help` for the single-output command line, including bounded runs, preview, listing, statistics and benchmarks. `--multi --benchmark` is rejected; benchmark one monitor through the single-output path after exiting the multi controller.
 
@@ -90,7 +91,7 @@ A compatible save can apply live to a running multi-output engine: shader path, 
 
 ## Screensaver
 
-`ShaderWall.scr` is a standalone screensaver with settings in `%LOCALAPPDATA%\ShaderWall\screensaver.ini`. Right-click the file and choose **Install**, or select it in Windows Screen Saver Settings. It accepts `/c` for configuration, `/p HWND` for the preview protocol and `/s` for fullscreen across the active monitors. The default is an embedded moving shader; custom inputs are restricted to `.hlsl`, `.dxbc` and `.swp`. The fullscreen saver holds a session-local mutex that suspends wallpaper drawing for its lifetime.
+`ShaderWall.scr` is a standalone screensaver with settings in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`. Right-click the file and choose **Install**, or select it in Windows Screen Saver Settings. It accepts `/c` for configuration, `/p HWND` for the preview protocol and `/s` for fullscreen across the active monitors. The default is an embedded moving shader; custom inputs are restricted to `.hlsl`, `.dxbc` and `.swp`. The fullscreen saver holds a session-local mutex that suspends wallpaper drawing for its lifetime.
 
 ## Verification
 

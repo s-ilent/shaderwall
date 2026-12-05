@@ -169,6 +169,7 @@ struct Renderer {
             if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
         }
         if (staged) {
+            release_shader_bindings();
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
             displayBound = staged->displayBound;
@@ -320,12 +321,20 @@ struct Renderer {
             graph.reset();
             colorLut.reset();
             shaderLease.reset();
-            shared->immutable.shaders.prune();
-            shared->immutable.textures.prune();
-            shared->immutable.luts.textures.prune();
+            shared->immutable.prune();
         }
     }
+    // The immediate context retains references to the last native shader and
+    // date buffer. Clear them only after preparation has succeeded; staging
+    // must not disturb the currently published renderer.
+    void release_shader_bindings() {
+        if (stageOnly || !ps) return;
+        ctx->PSSetShader(nullptr, nullptr, 0);
+        ID3D11Buffer* empty = nullptr;
+        ctx->PSSetConstantBuffers(1, 1, &empty);
+    }
     void load_text(const std::string& source) {
+        swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         auto code = compile(swnative::wrap(source), "ps_5_0");
         auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()));
         ComPtr<ID3D11PixelShader> candidate;
@@ -336,6 +345,7 @@ struct Renderer {
         } else
             check(dev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &candidate), "pixel shader");
         if ((graph && instrumented) || (adaptive && !instrumented)) timing = std::make_unique<GpuTiming>(dev.Get());
+        release_shader_bindings();
         graph.reset();
         ps = candidate;
         shaderLease = std::move(lease);
@@ -351,6 +361,7 @@ struct Renderer {
             load_text(shader.source);
             return;
         }
+        swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         if (shader.type == shader_source::Kind::Package) {
             auto parsed = swp::parse(shader.source);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
@@ -360,6 +371,7 @@ struct Renderer {
                 if (!newTiming->valid) std::cerr << "Graph GPU timing unavailable\n";
             }
             bool isStatic = swstatic::package_static(parsed);
+            release_shader_bindings();
             graph = std::move(candidate);
             if (instrumented || adaptive) timing = std::move(newTiming);
             ps.Reset();
@@ -390,6 +402,7 @@ struct Renderer {
             check(dev->CreateBuffer(&bd, nullptr, &extra), "date constant buffer");
         }
         if ((graph && instrumented) || (adaptive && !instrumented)) timing = std::make_unique<GpuTiming>(dev.Get());
+        release_shader_bindings();
         graph.reset();
         ps = candidate;
         shaderLease = std::move(lease);

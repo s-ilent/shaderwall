@@ -147,6 +147,19 @@ struct ImmutableGpu {
     swimmutable::Cache<ComPtr<ID3D11PixelShader>> shaders;
     swimmutable::Cache<Asset> textures;
     swcolor::SharedLuts luts;
+    void prune() noexcept {
+        shaders.prune();
+        textures.prune();
+        luts.textures.prune();
+    }
+    // Declare before temporary leases so failed and successful replacements
+    // both discard expired keys after those leases have been released.
+    struct PruneOnExit {
+        ImmutableGpu* cache;
+        ~PruneOnExit() {
+            if (cache) cache->prune();
+        }
+    };
     std::shared_ptr<ComPtr<ID3D11PixelShader>> pixel(ID3D11Device* d, const void* code, size_t size) {
         return shaders.get(std::string(static_cast<const char*>(code), size), [&] {ComPtr<ID3D11PixelShader> ps;check(d->CreatePixelShader(code,size,nullptr,&ps),"Shared pixel shader");return ps; });
     }

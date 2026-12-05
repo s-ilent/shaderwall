@@ -73,6 +73,23 @@ int main() {
         assert(&loaded.compiled_bytes() == &loaded.source);
         third.load_prepared(loaded);
         assert(third.ps.Get() == first.ps.Get());
+        // Dropping the final lease during a replacement releases its exact-byte
+        // key immediately, without waiting for another shader or texture lookup.
+        const auto cachedShaders = gpu->immutable.shaders.count();
+        const auto cachedBytes = gpu->immutable.shaders.key_bytes();
+        first.load_text("void mainImage(out float4 c,float2 p){c=float4(.71,.31,.11,1);}");
+        assert(gpu->immutable.shaders.count() == cachedShaders + 1);
+        first.render({64, 32, 1, 0, 0, 0, {0, 0}});
+        ComPtr<ID3D11PixelShader> bound;
+        first.ctx->PSGetShader(&bound, nullptr, nullptr);
+        assert(bound.Get() == first.ps.Get());
+        bound.Reset();
+        first.load_text(sameSource);
+        first.ctx->PSGetShader(&bound, nullptr, nullptr);
+        assert(!bound);
+        assert(gpu->immutable.shaders.count() == cachedShaders);
+        assert(gpu->immutable.shaders.key_bytes() == cachedBytes);
+        assert(first.ps.Get() == third.ps.Get());
         HANDLE previousReady = first.ready;
         auto* oldShader = first.ps.Get();
         auto* oldVisual = first.visual.Get();

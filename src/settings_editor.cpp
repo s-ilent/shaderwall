@@ -448,7 +448,10 @@ struct Editor {
         if (preview->ended) ImGui::TextDisabled("Preview finished; last frame retained.");
     }
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
-    void seed_library() {
+    // Bundled wallpapers are offered once each. A title recorded in seeded.txt or
+    // already present is skipped, so deleting one stays deleted while a new seed
+    // still arrives with an upgrade.
+    void seed_library(const std::vector<swlibrary::Entry>& existing) {
         struct Seed {
             const wchar_t* file;
             const char* title;
@@ -472,20 +475,67 @@ struct Editor {
             {L"spectra-plasma.hlsl", "SPECTRA: Plasma"},
             {L"spectra-biolume.hlsl", "SPECTRA: Biolume"},
             {L"spectra-ferro.hlsl", "SPECTRA: Ferro"}};
+        const fs::path root = library_root();
+        const fs::path marker = root / L"seeded.txt";
+        std::vector<std::string> offered;
+        {
+            std::ifstream in(marker, std::ios::binary);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (!line.empty()) offered.push_back(line);
+            }
+        }
+        auto contains = [](const std::vector<std::string>& v, const std::string& s) {
+            for (const auto& item : v)
+                if (item == s) return true;
+            return false;
+        };
+        // Titles are user-editable text; a stray newline must not create a duplicate.
+        auto trim = [](std::string s) {
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t'))
+                s.pop_back();
+            size_t start = 0;
+            while (start < s.size() && (s[start] == ' ' || s[start] == '\t')) ++start;
+            return s.substr(start);
+        };
+        auto present = [&](const std::string& title) {
+            for (const auto& e : existing)
+                if (trim(e.title) == title) return true;
+            return false;
+        };
         const fs::path dir = app_dir() / L"shaders";
         int added = 0, failed = 0;
         std::string firstError;
         for (const auto& s : seeds) {
+            const std::string title = s.title;
+            if (present(title) || contains(offered, title)) continue;
             const fs::path source = dir / s.file;
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
-                swlibrary::import_wallpaper(library_root(), app_dir(), source, {}, s.title, stopEvent);
+                swlibrary::import_wallpaper(root, app_dir(), source, {}, s.title, stopEvent);
                 ++added;
+                offered.push_back(title);
             } catch (const std::exception& e) {
                 ++failed;
-                if (firstError.empty()) firstError = std::string(s.title) + ": " + e.what();
+                if (firstError.empty()) firstError = title + ": " + e.what();
             }
+        }
+        // Record every seed that now exists so a later deletion is respected.
+        for (const auto& s : seeds) {
+            const std::string title = s.title;
+            if (contains(offered, title) || !present(title)) continue;
+            offered.push_back(title);
+        }
+        if (!offered.empty()) {
+            const fs::path temp = fs::path(marker.wstring() + L".tmp");
+            {
+                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+                for (const auto& title : offered) out << title << '\n';
+            }
+            std::error_code ec;
+            fs::rename(temp, marker, ec);
         }
         if (added || failed) {
             status = "Added " + std::to_string(added) + " bundled wallpapers to the library.";
@@ -885,7 +935,7 @@ struct Editor {
         if (seedLibrary) {
             seedLibrary = false;
             libraryLoaded = true;
-            action([&] {library=swlibrary::scan(library_root());if(library.empty()){seed_library();library=swlibrary::scan(library_root());}queue_thumbnails(); });
+            action([&] {library=swlibrary::scan(library_root());seed_library(library);library=swlibrary::scan(library_root());queue_thumbnails(); });
         }
         pump_thumbnails();
         galleryCache.begin_frame();

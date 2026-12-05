@@ -16,4 +16,6 @@ rem creation resources when every test executable compiles at once.
 set "ZIG_JOBS="
 if defined SHADERWALL_JOBS set "ZIG_JOBS=-j%SHADERWALL_JOBS%"
 zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% || exit /b 1
+rem Stage a copy so a running instance never blocks the next build.
+if not defined SHADERWALL_NO_INSTALL python tools\install.py || exit /b 1
 exit /b 0

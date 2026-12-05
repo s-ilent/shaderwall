@@ -267,17 +267,31 @@ def sanitizer():
 
 
 def build_and_tests():
-    if not which('cl'):
-        record('release-gate', 'UNAVAILABLE', 'cl.exe not on PATH; run verify.cmd')
+    # The gate builds with Zig now, so the toolchain that matters is Zig, not MSVC.
+    zig = which('zig')
+    if not zig:
+        candidate = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'WinGet' / 'Links' / 'zig.exe'
+        if candidate.is_file():
+            zig = str(candidate)
+    if not zig:
+        record('release-gate', 'UNAVAILABLE', 'zig.exe not found; install Zig or add it to PATH')
         return False
     # The isolated gate builds all binaries itself. Do not also build in the working tree.
-    out = Path(tempfile.mkdtemp(prefix='sw-verify-')) / 'gate'
-    gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'), '--out', str(out)], timeout=3600)
-    ok = gate.returncode == 0
-    detail = f'output {out}'
-    if not ok:
-        lines = (gate.stdout + gate.stderr).strip().splitlines()
-        detail += '; ' + (lines[-1][:160] if lines else f'exit {gate.returncode}')
+    staging = Path(tempfile.mkdtemp(prefix='sw-verify-'))
+    out = staging / 'gate'
+    ok = False
+    try:
+        gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'), '--out', str(out)], timeout=3600)
+        ok = gate.returncode == 0
+        detail = f'output {out}'
+        if not ok:
+            lines = (gate.stdout + gate.stderr).strip().splitlines()
+            detail += '; ' + (lines[-1][:160] if lines else f'exit {gate.returncode}')
+    finally:
+        # A passing run leaves nothing behind; a failing one keeps its logs for inspection.
+        if ok:
+            shutil.rmtree(staging, ignore_errors=True)
+            detail = 'isolated build and validators passed'
     record('release-gate', 'PASS' if ok else 'FAIL', detail)
     return ok
 

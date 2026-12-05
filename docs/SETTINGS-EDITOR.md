@@ -4,14 +4,14 @@
 
 ## Build
 
-In an x64 MSVC tools prompt with Git and Python installed:
+With Zig 0.17.1, Git and Python on `PATH`:
 
 ```
 python tools\imgui_dependency.py fetch
 build.cmd
 ```
 
-The fetch pins Dear ImGui 1.92.5 to commit `6d910d5487d11ca567b61c7824b0c78c569d62f0`, copies only the required source blobs and the MIT notice, records SHA-256 hashes and verifies the local manifest before building. The manifest is not a signature against local tampering. `build.cmd` never downloads anything: without the dependency it builds the core binaries only. `build_settings.cmd` requires the dependency, and the release gate requires it and hashes the dependency sources in its isolated tree.
+The fetch pins Dear ImGui 1.92.5 to commit `6d910d5487d11ca567b61c7824b0c78c569d62f0`, copies only the required source blobs and the MIT notice, records SHA-256 hashes and verifies the local manifest before building. The manifest is not a signature against local tampering. `build.cmd` never downloads anything: without the dependency it builds the core binaries only. `build_settings.cmd` fetches the dependency if needed and calls `build.cmd`. The release gate requires it and hashes the dependency sources in its isolated tree.
 
 ## Pages
 
@@ -70,3 +70,4 @@ Supervised checks: open from the tray, one tab per display, edit and save tempor
 - [docs/APPEARANCE.md](APPEARANCE.md)
 - [docs/WALLPAPER-LIBRARY.md](WALLPAPER-LIBRARY.md)
 - [docs/LIVE-OUTPUT.md](LIVE-OUTPUT.md)
+

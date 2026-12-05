@@ -30,13 +30,14 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 |---|---|
 | Runtime | 64-bit Windows 10 or later. Validated on Windows 11. Windows 10 untested. |
 | GPU | A Direct3D 11 adapter that supports shader model 5.0. |
-| Build | Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK. |
+| Build | Zig 0.17.1 on `PATH`. The build targets `x86_64-windows-gnu` and needs no Visual Studio or Windows SDK. |
+| Verification | Visual Studio 2022 with the C++ workload and LLVM 23.1.5 for the syntax and clang-tidy stages. |
 | Tooling | Python 3.11 or later for the verification pipeline and compiler tools. Git to fetch the pinned Dear ImGui dependency for the settings editor. |
 | Shader import | Python, glslangValidator, SPIRV-Cross and fxc on `PATH` for GLSL and Shadertoy JSON. |
 
 ## Build
 
-1. Install the Visual Studio workload and Windows SDK, then open an x64 Native Tools Command Prompt for VS 2022.
+1. Install Zig 0.17.1 and put `zig` on `PATH`.
 2. Change to the repository root.
 3. Optional, for the settings editor: run `python tools\imgui_dependency.py fetch`. This needs Git and network access and pins Dear ImGui 1.92.5.
 4. Run `build.cmd`.

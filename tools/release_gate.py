@@ -35,7 +35,7 @@ def main():
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md'):
+        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
@@ -62,11 +62,10 @@ def main():
     try:
         cmd('build','build.cmd')
         for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor'):
-            cmd(name,'validate_'+name+'.cmd',*(['--already-built'] if name in ('settings','multi') else []))
+            cmd(name,'validate_'+name+'.cmd','--already-built')
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):
             binary=val_dir/(name+'_test.exe')
-            step('build-'+name,['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/I','src','/Fo:'+str(val_dir)+os.sep,'tests/'+name+'_test.cpp','/Fe:'+str(binary)])
             args=[binary] if name in ('pacing','metrics') else [binary,out/(name+'-synthetic')]
             step('run-'+name,args)
         step('check-report',[py,'tests/check_report.py',out/'report-synthetic'])
@@ -76,7 +75,6 @@ def main():
         r=json.loads((corpus/'corpus.json').read_text(encoding='utf-8'));cases={x['path']:x for x in r['rows']}
         expected={'arrays.glsl','common.json','derivatives.glsl','graph.json','integer.glsl','math.glsl'}
         if set(cases)!=expected|{'unsupported-audio.json'} or any(cases[n]['status']!='compiled' for n in expected) or cases['unsupported-audio.json']['status']!='unsupported':raise RuntimeError('Fixture classification mismatch')
-        step('build-corpus-probe',['cl.exe','/nologo','/std:c++17','/EHsc','/O2','/MT','/W4','/Fo:'+str(val_dir)+os.sep,'tests/corpus_probe.cpp','/Fe:'+str(val_dir/'corpus_probe.exe'),'/link','d3d11.lib'])
         step('corpus-warp-create',[val_dir/'corpus_probe.exe',*[corpus/b['file'] for n in sorted(expected) for b in cases[n]['bytecode']]])
         step('version',[bin_dir/'ShaderWall.exe','--version']);expected_version='ShaderWall '+rp.version(ROOT)
         if (out/'version.log').read_text().strip()!=expected_version:raise RuntimeError('Binary version mismatch')

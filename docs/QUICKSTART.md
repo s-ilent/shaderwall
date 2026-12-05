@@ -5,13 +5,14 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 ## Requirements
 
 - 64-bit Windows 10 or later, with a Direct3D 11 adapter that supports shader model 5.0.
-- Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK.
+- Zig 0.17.1 on `PATH`. The build needs no Visual Studio or Windows SDK.
+- Visual Studio 2022 and LLVM 23.1.5 only for the full verification stages.
 - Python 3.11 or later for the verification pipeline and shader import tools.
 - Git only if you want the settings editor, whose pinned Dear ImGui dependency is fetched through Git.
 
 ## Build
 
-1. Open an x64 Native Tools Command Prompt for VS 2022 in the repository root.
+1. Open a terminal in the repository root with `zig` on `PATH`.
 2. Optional: `python tools\imgui_dependency.py fetch` to prepare the settings editor build.
 3. `build.cmd`.
 

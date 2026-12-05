@@ -2,7 +2,7 @@
 
 ## Build and verify
 
-Use an x64 Visual Studio Native Tools prompt with the Windows SDK and Python 3.11 or later. Fetch the pinned build-only Dear ImGui dependency explicitly before building the settings application:
+Use Zig 0.17.1 and Python 3.11 or later on `PATH`. Visual Studio and LLVM are needed only for the verification stages. Fetch the pinned build-only Dear ImGui dependency explicitly before building the settings application:
 
 ```bat
 python tools\imgui_dependency.py fetch
@@ -17,12 +17,12 @@ Without ImGui, the build produces only the renderer, startup launcher and screen
 
 | Path | Contents |
 |---|---|
-| `build\obj` | Object and resource intermediates. |
+| `.zig-cache` | Compiler cache and intermediates. |
 | `build\bin` | Executables, the ImGui notice, and copies of `shaders` and `fixtures` so the directory runs directly. |
 | `build\validation` | Test executables and generated fixtures. |
 | `dist\ShaderWall-<version>-win-x64` | Staged portable tree; add `-import` for the compiler-tool variant. |
 
-`build.cmd` writes only under `build`. Stage a portable tree with `python tools\stage.py --variant runtime` or `--variant import`, then package it with `tools\release_pack.py create --stage <tree> --out <zip>`. `clean.cmd` removes `build`, `dist` and the legacy `validation` directory.
+`build.cmd` writes only under `build`. `build\validation` holds the test executables compiled by `zig build`. Stage a portable tree with `python tools\stage.py --variant runtime` or `--variant import`, then package it with `tools\release_pack.py create --stage <tree> --out <zip>`. `clean.cmd` removes `build`, `dist`, `.zig-cache` and the legacy `validation` directory.
 
 For automated validation, use private off-screen targets and explicit isolated profiles. Do not capture the desktop, change display settings, register startup, restart Explorer or manipulate focus without separate approval. A clean release gate is an off-screen result, not approval to publish.
 
@@ -43,3 +43,4 @@ The implementation notes in `docs/` remain source-only. For specific subsystems,
 `CHANGELOG.md` is the maintained version history. The earlier per-version READMEs and baseline, maintenance and UI-refinement notes were removed during the 0.17 documentation cleanup.
 
 The statically compiled toml++ 3.4.0 header and MIT notice are vendored; builds do not fetch it. The source checkout also contains `docs/CONFIGURATION.md`.
+

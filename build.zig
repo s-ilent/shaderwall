@@ -9,10 +9,35 @@ const cxx_flags: []const []const u8 = &.{
     "zig-shim.h",
 };
 
-const gui_libs: []const []const u8 = &.{
+const test_flags: []const []const u8 = &.{"-UNDEBUG"};
+
+const windows_libs: []const []const u8 = &.{
     "d3d11", "dxgi", "dcomp", "d3dcompiler_47", "dxguid", "dwmapi",
     "user32", "wtsapi32", "psapi", "windowscodecs", "ole32", "shell32",
-    "uuid", "advapi32", "pdh", "gdi32", "comdlg32",
+    "uuid", "advapi32", "pdh", "gdi32", "comdlg32", "imm32",
+};
+
+const imgui_sources: []const []const u8 = &.{
+    "third_party/imgui/imgui.cpp",
+    "third_party/imgui/imgui_draw.cpp",
+    "third_party/imgui/imgui_tables.cpp",
+    "third_party/imgui/imgui_widgets.cpp",
+    "third_party/imgui/backends/imgui_impl_win32.cpp",
+    "third_party/imgui/backends/imgui_impl_dx11.cpp",
+    "third_party/imgui/misc/cpp/imgui_stdlib.cpp",
+};
+
+const Program = struct {
+    name: []const u8,
+    out_name: []const u8,
+    sources: []const []const u8,
+    flags: []const []const u8 = &.{},
+    resources: []const std.Build.LazyPath = &.{},
+    gui: bool = false,
+    wide_entry: bool = false,
+    imgui: bool = false,
+    strip: bool = true,
+    dir: std.Build.InstallDir = .bin,
 };
 
 fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.LazyPath {
@@ -27,73 +52,160 @@ fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.La
     return out;
 }
 
-fn addApp(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.Optimize,
-    name: []const u8,
-    out_name: []const u8,
-    sources: []const []const u8,
-    libs: []const []const u8,
-    resources: []const std.Build.LazyPath,
-    extra_flags: []const []const u8,
-    with_imgui: bool,
-) void {
+fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
     const mod = b.createModule(.{
         .target = target,
         .optimize = optimize,
         .link_libc = true,
         .link_libcpp = true,
-        .strip = optimize != .debug,
+        .strip = p.strip,
     });
     const exe = b.addExecutable(.{
-        .name = name,
+        .name = p.name,
         .root_module = mod,
     });
-    exe.subsystem = .windows;
-    exe.mingw_unicode_entry_point = true;
-    const flags = b.allocator.alloc([]const u8, cxx_flags.len + extra_flags.len) catch @panic("out of memory");
+    exe.subsystem = if (p.gui) .windows else .console;
+    exe.mingw_unicode_entry_point = p.wide_entry;
+    const flags = b.allocator.alloc([]const u8, cxx_flags.len + p.flags.len) catch @panic("out of memory");
     @memcpy(flags[0..cxx_flags.len], cxx_flags);
-    @memcpy(flags[cxx_flags.len..], extra_flags);
-    mod.addCSourceFiles(.{ .files = sources, .flags = flags });
+    @memcpy(flags[cxx_flags.len..], p.flags);
+    mod.addCSourceFiles(.{ .files = p.sources, .flags = flags });
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("."));
-    if (with_imgui) mod.addIncludePath(b.path("third_party/imgui"));
-    for (libs) |lib| mod.linkSystemLibrary(lib, .{});
-    for (resources) |res| mod.addObjectFile(res);
-    const installed = b.addInstallFileWithDir(exe.getEmittedBin(), .bin, out_name);
+    if (p.imgui) mod.addIncludePath(b.path("third_party/imgui"));
+    for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
+    for (p.resources) |res| mod.addObjectFile(res);
+    const installed = b.addInstallFileWithDir(exe.getEmittedBin(), p.dir, p.out_name);
     b.getInstallStep().dependOn(&installed.step);
+}
+
+fn product(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
+    addProgram(b, target, optimize, p);
+}
+
+fn testProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
+    var copy = p;
+    copy.dir = .{ .custom = "validation" };
+    copy.strip = false;
+    const flags = b.allocator.alloc([]const u8, test_flags.len + p.flags.len) catch @panic("out of memory");
+    @memcpy(flags[0..test_flags.len], test_flags);
+    @memcpy(flags[test_flags.len..], p.flags);
+    copy.flags = flags;
+    addProgram(b, target, optimize, copy);
 }
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .fast });
-    const imgui = "third_party/imgui";
+    const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
 
-    addApp(b, target, optimize, "ShaderWall", "ShaderWall.exe",
-        &.{"src/main.cpp"}, gui_libs,
-        &.{resource(b, null, "src/version.rc")}, &.{}, false);
-    addApp(b, target, optimize, "ShaderWallStartup", "ShaderWallStartup.exe",
-        &.{"src/startup.cpp"}, &.{},
-        &.{resource(b, "SW_LAUNCHER", "src/version.rc")}, &.{}, false);
-    addApp(b, target, optimize, "ShaderWallSaver", "ShaderWall.scr",
-        &.{"src/saver.cpp"}, gui_libs,
-        &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") }, &.{}, false);
-    addApp(b, target, optimize, "ShaderWallSettings", "ShaderWallSettings.exe",
-        &.{
-            "src/settings_editor.cpp",
-            imgui ++ "/imgui.cpp",
-            imgui ++ "/imgui_draw.cpp",
-            imgui ++ "/imgui_tables.cpp",
-            imgui ++ "/imgui_widgets.cpp",
-            imgui ++ "/backends/imgui_impl_win32.cpp",
-            imgui ++ "/backends/imgui_impl_dx11.cpp",
-            imgui ++ "/misc/cpp/imgui_stdlib.cpp",
-        }, &.{
-            "d3d11", "dxgi", "d3dcompiler_47", "user32", "gdi32", "dwmapi",
-            "imm32", "shell32", "ole32", "uuid", "advapi32", "windowscodecs",
-            "dcomp", "dxguid",
-        },
-        &.{resource(b, "SW_SETTINGS", "src/version.rc")},
-        &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD"}, true);
+    product(b, target, optimize, .{
+        .name = "ShaderWall",
+        .out_name = "ShaderWall.exe",
+        .sources = &.{"src/main.cpp"},
+        .resources = &.{resource(b, null, "src/version.rc")},
+        .wide_entry = true,
+    });
+    product(b, target, optimize, .{
+        .name = "ShaderWallStartup",
+        .out_name = "ShaderWallStartup.exe",
+        .sources = &.{"src/startup.cpp"},
+        .resources = &.{resource(b, "SW_LAUNCHER", "src/version.rc")},
+        .gui = true,
+        .wide_entry = true,
+    });
+    product(b, target, optimize, .{
+        .name = "ShaderWallSaver",
+        .out_name = "ShaderWall.scr",
+        .sources = &.{"src/saver.cpp"},
+        .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+        .gui = true,
+        .wide_entry = true,
+    });
+    if (has_imgui) {
+        const settings_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
+        settings_sources[0] = "src/settings_editor.cpp";
+        @memcpy(settings_sources[1..], imgui_sources);
+        product(b, target, optimize, .{
+            .name = "ShaderWallSettings",
+            .out_name = "ShaderWallSettings.exe",
+            .sources = settings_sources,
+            .flags = &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD"},
+            .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+            .gui = true,
+            .wide_entry = true,
+            .imgui = true,
+        });
+        const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
+        b.getInstallStep().dependOn(&notice.step);
+    }
+
+    const plain_tests = [_]struct { name: []const u8, wide: bool }{
+        .{ .name = "diagnostic_test", .wide = false },
+        .{ .name = "display_color_test", .wide = false },
+        .{ .name = "editor_layout_test", .wide = false },
+        .{ .name = "editor_test", .wide = false },
+        .{ .name = "gallery_test", .wide = false },
+        .{ .name = "graph_abi_test", .wide = true },
+        .{ .name = "hdr_abi_test", .wide = true },
+        .{ .name = "hdr_portable_test", .wide = false },
+        .{ .name = "hdr_swapchain_test", .wide = false },
+        .{ .name = "library_test", .wide = false },
+        .{ .name = "metrics_test", .wide = false },
+        .{ .name = "multi_test", .wide = false },
+        .{ .name = "multi_win_test", .wide = false },
+        .{ .name = "pacing_test", .wide = false },
+        .{ .name = "package_test", .wide = false },
+        .{ .name = "performance_test", .wide = false },
+        .{ .name = "performance_win_test", .wide = false },
+        .{ .name = "recovery_win_test", .wide = false },
+        .{ .name = "report_graph_test", .wide = false },
+        .{ .name = "report_test", .wide = false },
+        .{ .name = "resolution_test", .wide = false },
+        .{ .name = "saver_test", .wide = false },
+        .{ .name = "saver_win_test", .wide = true },
+        .{ .name = "settings_test", .wide = false },
+        .{ .name = "shader_abi_test", .wide = true },
+        .{ .name = "static_reflection_test", .wide = true },
+        .{ .name = "static_test", .wide = false },
+        .{ .name = "theme_test", .wide = false },
+        .{ .name = "ui_layout_test", .wide = false },
+        .{ .name = "visibility_test", .wide = false },
+        .{ .name = "visibility_win_test", .wide = true },
+        .{ .name = "corpus_probe", .wide = true },
+    };
+    for (plain_tests) |t| {
+        testProgram(b, target, optimize, .{
+            .name = t.name,
+            .out_name = b.fmt("{s}.exe", .{t.name}),
+            .sources = &.{b.fmt("tests/{s}.cpp", .{t.name})},
+            .wide_entry = t.wide,
+        });
+    }
+
+    if (has_imgui) {
+        const imgui_test_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
+        imgui_test_sources[0] = "tests/ui_imgui_test.cpp";
+        @memcpy(imgui_test_sources[1..], imgui_sources);
+        testProgram(b, target, optimize, .{
+            .name = "ui_imgui_test",
+            .out_name = "ui_imgui_test.exe",
+            .sources = imgui_test_sources,
+            .imgui = true,
+        });
+    }
+    testProgram(b, target, optimize, .{
+        .name = "saver-integration",
+        .out_name = "saver-test.scr",
+        .sources = &.{"src/saver.cpp"},
+        .flags = &.{ "-UNDEBUG", "-DSW_SAVER_TEST" },
+        .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+        .gui = true,
+        .wide_entry = true,
+    });
+
+    const shaders = b.addInstallDirectory(.{ .source_dir = b.path("shaders"), .install_dir = .bin, .install_subdir = "shaders" });
+    b.getInstallStep().dependOn(&shaders.step);
+    const fixtures = b.addInstallDirectory(.{ .source_dir = b.path("fixtures"), .install_dir = .bin, .install_subdir = "fixtures" });
+    b.getInstallStep().dependOn(&fixtures.step);
 }

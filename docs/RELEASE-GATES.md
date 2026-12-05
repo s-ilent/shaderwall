@@ -4,7 +4,7 @@ ShaderWall is a source release. There is no installer, updater, code signing or 
 
 ## Automated gate
 
-Run from an x64 MSVC Native Tools prompt with Windows SDK, Python 3, glslangValidator, SPIRV-Cross and fxc available.
+Run with Zig 0.17.1, Python 3.11, glslangValidator, SPIRV-Cross and fxc on `PATH`. `verify --quick` and `--full` also need Visual Studio's MSVC and LLVM 23.1.5 for the syntax and clang-tidy stages.
 
 ```bat
 verify.cmd --quick
@@ -44,7 +44,7 @@ python tools\release_pack.py create --stage dist\ShaderWall-<version>-win-x64-im
 python tools\release_pack.py verify dist\ShaderWall-<version>-win-x64.zip
 ```
 
-Each archive carries one top-level `ShaderWall-<version>-win-x64[-import]` folder. The verifier still accepts the older flat schema-1 archives. Packaging checks PE32+ x64 and the console/GUI subsystem, a normal import table, and rejects obvious mandatory compiler, vendor or dynamic CRT DLLs. It uses an allowlist, fixed archive member ordering and timestamps, SHA-256 member digests and a version manifest. It is not an Authenticode check, a complete dependency scan (delay-loaded and system-transitive imports are not covered), a security audit or proof that the binaries were built from the matching sources. Identical inputs produce deterministic ZIPs with the same Python/zlib implementation; the MSVC binaries are not claimed bit-reproducible.
+Each archive carries one top-level `ShaderWall-<version>-win-x64[-import]` folder. The verifier still accepts the older flat schema-1 archives. Packaging checks PE32+ x64 and the console/GUI subsystem, a normal import table, and rejects mandatory compiler or vendor runtime DLLs. UCRT API sets are accepted because they are part of Windows 10 and later. It uses an allowlist, fixed archive member ordering and timestamps, SHA-256 member digests and a version manifest. It is not an Authenticode check, a complete dependency scan (delay-loaded and system-transitive imports are not covered), a security audit or proof that the binaries were built from the matching sources. Identical inputs produce deterministic ZIPs with the same Python/zlib implementation. The same Zig version and target produced byte-identical binaries on Windows and Linux hosts in testing.
 
 ## Supervised desktop gates
 

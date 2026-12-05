@@ -75,7 +75,8 @@ def pe_info(b, expected):
                     imports.append(dll)
                 if not terminated:raise ValueError('Unterminated import directory')
         if not imports: raise ValueError('No normal imports found')
-        forbidden=('python','nvml','nvcuda','glslang','spirv','vcruntime','msvcp','ucrtbase','api-ms-win-crt','concrt')
+        # UCRT API sets are Windows components on the supported Windows 10+ baseline; compiler runtimes remain barred.
+        forbidden=('python','nvml','nvcuda','glslang','spirv','vcruntime','msvcp','concrt')
         if any(d.startswith(forbidden) for d in imports):raise ValueError('Unexpected mandatory compiler, vendor or dynamic CRT import: '+', '.join(imports))
         return {'machine':'x64','subsystem':subsystem,'normal_imports':sorted(set(imports))}
     except (struct.error,UnicodeError,IndexError) as e:raise ValueError('Malformed PE headers') from e

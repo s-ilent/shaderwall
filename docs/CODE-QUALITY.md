@@ -23,8 +23,9 @@ UNAVAILABLE and never counts as a pass. Any FAIL exits non-zero.
 
 | Tool | Version | Role |
 |---|---|---|
+| Zig | 0.17.1 | Builds products and tests for `x86_64-windows-gnu` |
 | MSVC | 19.44.35229 | `cl /Zs` compiles every unit with the real build flags |
-| clang-format | 23.1.5 | `C:\Tools\llvm-23.1.5` |
+| clang-format | 23.1.5 | LLVM on `PATH` |
 | clang-tidy | 23.1.5 | driven by `build/compile_commands.json` |
 | Cppcheck | absent | reported UNAVAILABLE, never assumed clean |
 | MSVC `/analyze` | via cl | audit stage |
@@ -102,8 +103,8 @@ The switch without a default falls through to `DefWindowProcW`.
 Cppcheck is absent, so that complementary analyser is UNAVAILABLE and coverage
 rests on clang-tidy and the compiler.
 
-ASan cannot run here: the objects are MSVC `/MT` and clang's ASan runtime does
-not link into that mix. The audit stage reports SKIP with the reason.
+ASan is not run against the Zig-built objects. The audit probe targets the MSVC
+toolchain and reports SKIP rather than claiming coverage.
 
 clang-tidy covers `src/` only. `tests/` is compiled by the syntax stage and
 exercised by the gate.
@@ -114,3 +115,4 @@ Static analysis cannot establish visual or runtime correctness.
 
 Warnings are recorded and classified, never silenced with `NOLINT` to obtain a
 green report. New errors fail the quick stage.
+

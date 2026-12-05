@@ -18,7 +18,7 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def inspect(path, hdr=False):
     raw=c.read_bounded(path, MAX_SOURCE);text=raw.decode('utf-8-sig');kind=path.suffix.lower()
     if kind=='.glsl':return 'single',[],[(4,1000,[],c.wrap(text,'glsl',hdr))],sha(raw),None
-    obj=json.loads(text)
+    obj=c.parse_json(text)
     shader=obj.get('Shader',obj) if isinstance(obj,dict) else obj
     if isinstance(shader,list) and len(shader)==1:shader=shader[0]
     if not isinstance(shader,dict) or not isinstance(shader.get('renderpass'),list):raise ValueError('Expected Shadertoy renderpass array')
@@ -36,7 +36,7 @@ def inspect(path, hdr=False):
     if not graph:return 'single',[],[(4,1000,[],c.wrap(text,'json',hdr))],sha(raw),None
     asset_file=path.with_suffix('.assets.json')
     asset_raw=c.read_bounded(asset_file, c.MAX_SOURCE) if asset_file.is_file() else None
-    assets,passes=p.parse(obj,json.loads(asset_raw.decode('utf-8-sig')) if asset_raw else {},path.parent,{},hdr)
+    assets,passes=p.parse(obj,c.parse_json(asset_raw.decode('utf-8-sig')) if asset_raw else {},path.parent,{},hdr)
     return 'graph',assets,passes,sha(raw),sha(asset_raw) if asset_raw else None
 
 def run(root,out,tools=None,hdr=False):
@@ -45,6 +45,7 @@ def run(root,out,tools=None,hdr=False):
     if out==root or root in out.parents:raise ValueError('Output must be outside corpus')
     paths=sorted(x for x in root.rglob('*') if x.is_file() and x.suffix.lower() in ('.json','.glsl') and not x.name.endswith('.assets.json') and x.resolve().is_relative_to(root))
     if not paths:raise ValueError('No shader inputs found')
+    metadata=c.compiler_metadata(tools) if tools else None
     out.mkdir(parents=True,exist_ok=False);rows=[]
     for n,path in enumerate(paths):
         row={'path':path.relative_to(root).as_posix()};rows.append(row)
@@ -59,13 +60,13 @@ def run(root,out,tools=None,hdr=False):
             # No cache: this checks the actual installed compiler pipeline.
             with (folder/'compiler.log').open('w',encoding='utf-8') as log,contextlib.redirect_stdout(log),contextlib.redirect_stderr(log):
                 for idx,scale,channels,wrapped in passes:
-                    dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools);c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
+                    dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools,metadata=metadata);c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
             row['bytecode']=[{'pass':i,'file':f'{n:04d}/pass-{i}.dxbc','sha256':sha(b)} for i,s,ch,b in compiled]
             if kind=='graph':
                 package=p.encode(assets,compiled,hdr);(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)
             row['status']='compiled'
         except (OSError,ValueError,TypeError,c.subprocess.SubprocessError) as e:row.update(status='compile-failed',reason=str(e))
-    report={'schema':1,'root':str(root),'hdr':hdr,'compile_requested':bool(tools),'tools':[c.fingerprint(t) for t in tools] if tools else [],'rows':rows}
+    report={'schema':1,'root':str(root),'hdr':hdr,'compile_requested':bool(tools),'tools':metadata['tools'] if metadata else [],'rows':rows}
     (out/'corpus.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
     return report
 

@@ -46,10 +46,51 @@ void main() {
 '''
 
 
+JSON_MAX_DEPTH = 64
+
+
+def json_depth_ok(text):
+    """Bound nesting before parsing.
+
+    CPython's C scanner parses deeply nested arrays without raising
+    RecursionError (verified on 3.15), so relying on that exception alone leaves
+    the guard dead. Scan the structure first, ignoring string contents.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in '[{':
+            depth += 1
+            if depth > JSON_MAX_DEPTH:
+                raise ValueError('JSON nesting exceeds parser limit')
+        elif ch in ']}':
+            depth -= 1
+    return True
+
+
+def parse_json(text):
+    json_depth_ok(text)
+    try:
+        return json.loads(text)
+    except RecursionError as e:
+        raise ValueError('JSON nesting exceeds parser limit') from e
+
+
 def source_parts(text, kind):
     if kind == 'glsl':
         return '', text
-    obj = json.loads(text)
+    obj = parse_json(text)
     if isinstance(obj, dict) and 'Shader' in obj:
         obj = obj['Shader']
     if isinstance(obj, list) and len(obj) == 1:
@@ -202,6 +243,8 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
         except (FileNotFoundError, ValueError):
             # A missing or oversized cache entry is a miss, not a compile failure.
             pass
+        except OSError as e:
+            print('ShaderWall compiler: cache read unavailable: ' + str(e), file=sys.stderr)
         else:
             if valid(data):
                 print('ShaderWall compiler: cache hit ' + key[:12], flush=True)
@@ -218,7 +261,11 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
         if not valid(data):
             raise ValueError('Compiler output is not a valid-looking ' + suffix + ' file')
         if entry is not None:
-            atomic_write(entry, data)
+            try:
+                atomic_write(entry, data)
+            except OSError as e:
+                # The cache is optional; the requested output is not.
+                print('ShaderWall compiler: cache write unavailable: ' + str(e), file=sys.stderr)
     print('ShaderWall compiler: compiled ' + key[:12], flush=True)
     return key, data
 

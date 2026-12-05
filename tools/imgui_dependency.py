@@ -40,8 +40,7 @@ def verify(path):
 
 def fetch(path):
     if path.exists():
-        verify(path)
-        return
+        return verify(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='imgui-fetch-', dir=path.parent) as temp:
         checkout = Path(temp) / 'repo'
@@ -50,8 +49,7 @@ def fetch(path):
             return subprocess.check_output(['git', '-C', str(checkout), *args], text=True, timeout=180).strip()
         git('init'); git('remote', 'add', 'origin', URL)
         git('fetch', '--depth=1', 'origin', COMMIT)
-        git('checkout', '--detach', 'FETCH_HEAD')
-        if git('rev-parse', 'HEAD') != COMMIT:
+        if git('rev-parse', 'FETCH_HEAD') != COMMIT:
             raise ValueError('Unexpected ImGui Git commit')
         output = Path(temp) / 'sources'; output.mkdir()
         # Read git blobs rather than working-tree copies (no autocrlf dependence).
@@ -59,8 +57,9 @@ def fetch(path):
             p = output / name; p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(subprocess.check_output(['git', '-C', str(checkout), 'show', COMMIT + ':' + name], timeout=30))
         (output / 'manifest.json').write_text(json.dumps(manifest(output), indent=2)+'\n', encoding='utf-8')
-        verify(output)
+        recorded = verify(output)
         output.rename(path)
+        return recorded
 
 
 def main():
@@ -70,7 +69,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'fetch': fetch(args.path)
-        verify(args.path)
+        else: verify(args.path)
         print('Dear ImGui', VERSION, COMMIT, 'verified against local source manifest')
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

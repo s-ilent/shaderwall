@@ -137,6 +137,37 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(self.out.read_bytes(), b'previous')
         self.assertFalse(list(self.d.glob('.shaderwall-*')))
 
+    def test_cache_unavailable_does_not_abort_compile(self):
+        # A file in place of the cache directory reliably produces an OSError.
+        self.cache.write_bytes(b'not a directory')
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.compile()
+        self.assertEqual(self.out.read_bytes(), fake_dxbc())
+        self.assertEqual(len(self.calls), 3)
+        self.assertIn('cache write unavailable', log.getvalue())
+        self.assertEqual(self.cache.read_bytes(), b'not a directory')
+
+    def test_cache_write_failure_does_not_abort_compile(self):
+        original = c.atomic_write
+        def write(path, data):
+            if path.parent == self.cache:
+                raise PermissionError('synthetic cache lock')
+            return original(path, data)
+        with patch.object(c, 'atomic_write', side_effect=write), contextlib.redirect_stderr(io.StringIO()) as log:
+            self.compile()
+        self.assertEqual(self.out.read_bytes(), fake_dxbc())
+        self.assertIn('cache write unavailable', log.getvalue())
+
+    def test_requested_output_failure_still_fails(self):
+        self.out.mkdir()
+        with self.assertRaises(OSError):
+            self.compile()
+        self.assertTrue(self.out.is_dir())
+
+    def test_nested_json_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'JSON nesting'):
+            c.wrap('[' * 10000 + ']' * 10000, 'json')
+
     def test_missing_tool(self):
         with self.assertRaises(ValueError):c.resolve('nonexistent-shaderwall-test-tool',None)
 

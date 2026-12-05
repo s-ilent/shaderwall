@@ -3,7 +3,6 @@
 No downloads. All source and textures are supplied locally.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -152,7 +151,7 @@ def main():
             k,v=item.split('=',1)
             if k not in NAMES or k in scales: raise ValueError('Unknown/duplicate pass scale')
             scales[k]=float(v)
-        assets,passes=parse(json.loads(c.read_source(a.input)),json.loads(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
+        assets,passes=parse(c.parse_json(c.read_source(a.input)),c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales,a.hdr)
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
         cache = None if a.no_cache else c.default_cache()

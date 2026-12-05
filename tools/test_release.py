@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import release_pack as r
 import corpus_check as cc
@@ -54,6 +55,33 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(rows['unsupported-audio.json']['status'],'unsupported');self.assertEqual(rows['graph.json']['kind'],'graph');self.assertEqual(rows['graph.json']['passes'],5)
         self.assertEqual(sum(x['status']=='wrapper-ready' for x in rows.values()),6)
         self.assertFalse(report['compile_requested'])
+    def test_corpus_fingerprints_once(self):
+        from test_compiler import fake_dxbc
+        tools = [self.d / f'tool{i}' for i in range(3)]
+        for tool in tools:
+            tool.write_bytes(b'fake tool')
+        seen = []
+        def compile_bytes(wrapped, cache, chosen, *, metadata):
+            self.assertIsNone(cache)
+            self.assertEqual(chosen, tools)
+            seen.append(metadata)
+            return 'test', fake_dxbc()
+        with patch.object(c, 'compile_bytes', side_effect=compile_bytes), patch.object(c, 'fingerprint', wraps=c.fingerprint) as fingerprint:
+            report = cc.run(ROOT/'compatibility', self.d/'out', tools)
+            self.assertEqual(fingerprint.call_count, 3)
+        self.assertEqual(len(seen), 10)
+        self.assertTrue(all(m is seen[0] for m in seen))
+        self.assertEqual(report['tools'], seen[0]['tools'])
+        self.assertEqual(sum(r['status'] == 'compiled' for r in report['rows']), 6)
+
+    def test_nested_json_does_not_abort_corpus(self):
+        d = self.d/'src'; d.mkdir()
+        (d/'deep.json').write_text('[' * 10000 + ']' * 10000)
+        (d/'good.glsl').write_text('void mainImage(out vec4 c, in vec2 p) { c=vec4(1); }')
+        report = cc.run(d, self.d/'out')
+        self.assertEqual([r['status'] for r in report['rows']], ['input-error', 'wrapper-ready'])
+        self.assertIn('JSON nesting', report['rows'][0]['reason'])
+
     def test_bad_corpus(self):
         d=self.d/'src';d.mkdir();(d/'bad.json').write_text('{');(d/'shape.json').write_text('{"renderpass":[null]}')
         report=cc.run(d,self.d/'out');self.assertTrue(all(x['status']=='input-error' for x in report['rows']))

@@ -21,7 +21,7 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 | Adaptive resolution | Opt-in per output and requires an active GPU budget. Render scale moves between the configured value and half of it. |
 | Screensaver | `ShaderWall.scr`, with independent settings and `/c`, `/p` and `/s` modes. |
 | Settings editor | `ShaderWallSettings.exe` with General, one tab per display, Library and Screensaver tabs; previews, diagnostics, appearance and live tuning. |
-| Library | Seeds eight bundled wallpapers when the library is empty, and imports local shaders with titles, SDR/HDR mode and optional thumbnails. |
+| Library | Seeds eighteen bundled wallpapers when the library is empty, and imports local shaders with titles, SDR/HDR mode and optional thumbnails. |
 | Tray and sign-in | Tray pause, reload, retry, edit and exit. An optional HKCU Run entry starts `ShaderWallStartup.exe`, which launches `ShaderWall.exe`. |
 
 ## Requirements

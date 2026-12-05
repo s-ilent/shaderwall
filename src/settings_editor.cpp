@@ -461,7 +461,17 @@ struct Editor {
             {L"caustic-jacobian.hlsl", "Caustics: Jacobian"},
             {L"caustic-voronoi.hlsl", "Caustics: Voronoi"},
             {L"caustic-basin.hlsl", "Caustics: Basin"},
-            {L"hdr-aurora.hlsl", "Aurora HDR"}};
+            {L"hdr-aurora.hlsl", "Aurora HDR"},
+            {L"silk.hlsl", "Silk"},
+            {L"contour.hlsl", "Contour"},
+            {L"mercury.hlsl", "Mercury"},
+            {L"phosphor.hlsl", "Phosphor"},
+            {L"spectra-oil-slick.hlsl", "SPECTRA: Oil Slick"},
+            {L"spectra-newton.hlsl", "SPECTRA: Newton"},
+            {L"spectra-fire.hlsl", "SPECTRA: Fire"},
+            {L"spectra-plasma.hlsl", "SPECTRA: Plasma"},
+            {L"spectra-biolume.hlsl", "SPECTRA: Biolume"},
+            {L"spectra-ferro.hlsl", "SPECTRA: Ferro"}};
         const fs::path dir = app_dir() / L"shaders";
         int added = 0, failed = 0;
         std::string firstError;

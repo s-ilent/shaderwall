@@ -1,9 +1,10 @@
 #include "report.h"
 #include <cassert>
 int main(int argc, char** argv) {
-    assert(argc == 2 || argc == 3);
+    assert(argc >= 2 && argc <= 4);
     Report r(true, argv[1]);
-    r.hdrOutput = argc == 3;
+    r.hdrOutput = argc >= 3;
+    r.packedHDR = argc == 4;
     r.outputWidth = 3840;
     r.outputHeight = 2160;
     r.shaderPath = "a\\b\".hlsl";

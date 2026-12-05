@@ -1,5 +1,5 @@
 #pragma once
-// Portable little-endian SWP6 package parser. No Windows dependencies.
+// Portable little-endian SWP7 package parser. No Windows dependencies.
 #include <array>
 #include <algorithm>
 #include <cstdint>
@@ -81,7 +81,7 @@ struct Reader {
     }
 };
 inline Package parse(const std::string& bytes) {
-    if (bytes.size() < 16 || bytes.size() > MaxPackage || bytes.compare(0, 4, "SWP6")) throw std::runtime_error("Expected SWP6 package; recompile older packages from source");
+    if (bytes.size() < 16 || bytes.size() > MaxPackage || bytes.compare(0, 4, "SWP7")) throw std::runtime_error("Expected SWP7 package; recompile older packages from source");
     Reader r{bytes, 4};
     auto ac = r.u32(), pc = r.u32(), flags = r.u32();
     if (flags > 1) throw std::runtime_error("Invalid SWP output flags");

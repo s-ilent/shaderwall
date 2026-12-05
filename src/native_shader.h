@@ -53,12 +53,14 @@ static constexpr char footer[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
+    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(swSRGBToLinear(c.rgb)),1);
     return float4(iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : saturate(c.rgb)),1);
 })";
 static constexpr char linearFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
+    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(saturate(c.rgb)),1);
     return float4(iDisplay._encoding == 2u ? saturate(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? saturate(c.rgb) : swLinearToSRGB(saturate(c.rgb))),1);
 })";
 static constexpr char hdrFooter[] = R"(
@@ -71,6 +73,6 @@ inline std::string wrap(const std::string& source) {
     const auto authored = swcolor::authored_description(source);
     const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;
     const auto* output = hdr ? hdrFooter : (authored.color == swcolor::AuthoredColor::SDR_linear ? linearFooter : footer);
-    return std::string(header) + colorLibrary + (hdr ? lut_library(authored.gamut) : "") + "\n#line 1\n" + source + "\n" + output;
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + (hdr ? lut_library(authored.gamut) : "") + "\n#line 1\n" + source + "\n" + output;
 }
 }

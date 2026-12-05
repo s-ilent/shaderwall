@@ -28,6 +28,7 @@ int main(int argc, char** argv) {
     assert(invalid("SWP3" + bytes.substr(4)));
     assert(invalid("SWP4" + bytes.substr(4)));
     assert(invalid("SWP5" + bytes.substr(4)));
+    assert(invalid("SWP6" + bytes.substr(4)));
     assert(invalid("SWPH" + bytes.substr(4)));
     auto bad = bytes;
     bad[12] = 2;
@@ -53,6 +54,8 @@ int main(int argc, char** argv) {
     assert(b.find("saturate(c.rgb)") == std::string::npos);
     assert(b.find("swPresentHDR(c.rgb)") != std::string::npos);
     assert(a.find("swSRGBToLinear(c.rgb)") != std::string::npos);
+    assert(a.find("swPresentPQ(swSRGBToLinear(c.rgb))") != std::string::npos);
+    assert(b.find("swPresentPQ(mapped)") != std::string::npos);
     assert(b.find("swColorLut.SampleLevel") != std::string::npos);
     assert(b.find("swGT7ToICtCp") == std::string::npos);
     assert(a.find("swColorLut") == std::string::npos);

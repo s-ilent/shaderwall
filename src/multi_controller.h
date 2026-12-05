@@ -78,7 +78,7 @@ struct Output {
     std::optional<fs::path> pendingPath;
     struct SurfaceMode {
         double scale;
-        bool hdr, highPrecisionSDR;
+        bool hdr, highPrecisionSDR, packedHDR = false;
     };
     std::optional<SurfaceMode> pendingMode;
     swresolution::Policy resolution;
@@ -200,18 +200,18 @@ struct Output {
         if (!pendingPath || !renderer) return;
         auto candidatePath = *pendingPath;
         pendingPath.reset();
-        auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR});
+        auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR, settings.packedHDR});
         pendingMode.reset();
         const bool pathChanged = candidatePath != path;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
-        const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR) : swcolor::select_presentation({}, false, false);
+        const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
         const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        const bool surfaceChanged = renderer->swap && (resized || target.display.hdr() != renderer->hdr || target.highPrecisionSDR != renderer->highPrecisionSDR || target.display.linearSDR != renderer->linearSDR);
+        const bool surfaceChanged = renderer->swap && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR, target.display.linearSDR);
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.display.hdr(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
         } else if (candidate)
             renderer->load_prepared(*candidate);
         if (candidate) lastGood = std::move(candidate);
@@ -221,6 +221,7 @@ struct Output {
         settings.scale = mode.scale;
         settings.hdr = mode.hdr;
         settings.highPrecisionSDR = mode.highPrecisionSDR;
+        settings.packedHDR = mode.packedHDR;
         stamp = fs::last_write_time(path, ec);
         forceReload = false;
         if (resetShader) {
@@ -239,7 +240,7 @@ struct Output {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR, renderer->linearSDR);
+        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->hdr, nullptr, renderer->highPrecisionSDR, renderer->linearSDR, renderer->packedHDRRequested);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();
@@ -248,13 +249,13 @@ struct Output {
     }
     void attach(HINSTANCE instance, GpuPool& pool) {
         hdr = std::make_unique<swhdr::MonitorProbe>(monitor.name);
-        const auto target = hdr->read_presentation(settings.hdr, settings.highPrecisionSDR);
+        const auto target = hdr->read_presentation(settings.hdr, settings.highPrecisionSDR, false, settings.packedHDR);
         host = desktop();
         if (!host.parent) throw std::runtime_error("No safe desktop host available");
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR, target.display.linearSDR);
+        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.display.hdr(), pool.get(monitor), initial_budget() > 0, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
         renderer->set_display(target.display);
         if (!lastGood)
             reload();
@@ -293,7 +294,7 @@ struct Output {
             return;
         }
         auto newPath = *pendingPath;
-        auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR});
+        auto mode = pendingMode.value_or(SurfaceMode{settings.scale, settings.hdr, settings.highPrecisionSDR, settings.packedHDR});
         pendingPath.reset();
         pendingMode.reset();
         auto oldSettings = settings;
@@ -310,6 +311,7 @@ struct Output {
             settings.scale = mode.scale;
             settings.hdr = mode.hdr;
             settings.highPrecisionSDR = mode.highPrecisionSDR;
+            settings.packedHDR = mode.packedHDR;
             attach(instance, pool);
             switchStatus = "Applied during attachment";
         } catch (...) {
@@ -341,6 +343,8 @@ inline void override_settings(swsettings::Settings& s, const std::vector<std::pa
             s.hdr = v.first == L"--hdr";
         else if (v.first == L"--high-precision-sdr" || v.first == L"--standard-sdr")
             s.highPrecisionSDR = v.first == L"--high-precision-sdr";
+        else if (v.first == L"--packed-hdr" || v.first == L"--fp16-hdr")
+            s.packedHDR = v.first == L"--packed-hdr";
         else if (v.first == L"--pause" || v.first == L"--no-pause")
             s.pause = v.first == L"--pause";
         else if (v.first == L"--gpu-budget")
@@ -598,7 +602,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     for (size_t i = 0; i < outputs.size(); ++i) {
                         auto& p = outputs[i];
                         auto* target = targets[i];
-                        const bool modeChanged = p->settings.scale != target->scale || p->settings.hdr != target->hdr || p->settings.highPrecisionSDR != target->highPrecisionSDR;
+                        const bool modeChanged = p->settings.scale != target->scale || p->settings.hdr != target->hdr || p->settings.highPrecisionSDR != target->highPrecisionSDR || p->settings.packedHDR != target->packedHDR;
                         const bool restoreScale = (!target->adaptiveResolution || (target->gpuBudget <= 0 && next.adapterBudget <= 0)) && p->renderer && p->resolution.current != target->scale;
                         if (paths[i] != p->path || modeChanged || restoreScale) {
                             if (!p->renderer && !p->lastGood) {
@@ -607,6 +611,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                                 p->settings.scale = target->scale;
                                 p->settings.hdr = target->hdr;
                                 p->settings.highPrecisionSDR = target->highPrecisionSDR;
+                                p->settings.packedHDR = target->packedHDR;
                                 p->pendingPath.reset();
                                 p->pendingMode.reset();
                                 p->retry = {};
@@ -615,7 +620,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                                 p->switchStatus = "Waiting for attachment";
                             } else {
                                 p->pendingPath = paths[i];
-                                p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR};
+                                p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR, target->packedHDR};
                                 p->requestedShader = target->shader;
                                 p->switchStatus = "Waiting to apply output settings";
                                 if (!p->renderer) {
@@ -735,7 +740,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (p->renderer && p->hdr && displayOn && !locked && now >= p->hdrCheck) {
                 p->hdrCheck = now + std::chrono::seconds(2);
                 try {
-                    const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR);
+                    const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR, false, p->settings.packedHDR);
                     if (p->renderer->apply_presentation(target, static_cast<UINT>(p->monitor.area.right - p->monitor.area.left), static_cast<UINT>(p->monitor.area.bottom - p->monitor.area.top))) {
                         p->reset_timing_after_surface();
                         std::wcout << p->label << L": presentation changed to " << (p->renderer->hdr ? L"HDR" : L"SDR") << L'\n';
@@ -1000,7 +1005,7 @@ inline int entry(int argc, wchar_t** argv) {
         std::wstring a = argv[i];
         auto value = [&]() { return swcli::value(argc, argv, i, a == L"--pause-apps"); };
         if (a == L"--help") {
-            std::cout << "Multi-output: ShaderWall --multi|--all [--config FILE|--no-config] [--list|--save-settings|--print-settings] [--monitor N|primary] [--shader FILE] [--fps N] [--scale N] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--pause|--no-pause] [--recover|--no-recovery] [--tray|--no-tray] [--seconds N] [--quiet] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND]\nAutostart: --install-autostart | --remove-autostart | --autostart-status\n";
+            std::cout << "Multi-output: ShaderWall --multi|--all [--config FILE|--no-config] [--list|--save-settings|--print-settings] [--monitor N|primary] [--shader FILE] [--fps N] [--scale N] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--packed-hdr|--fp16-hdr] [--pause|--no-pause] [--recover|--no-recovery] [--tray|--no-tray] [--seconds N] [--quiet] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND]\nAutostart: --install-autostart | --remove-autostart | --autostart-status\n";
             return 0;
         } else if (a == L"--multi") {
         } else if (a == L"--all")
@@ -1031,7 +1036,7 @@ inline int entry(int argc, wchar_t** argv) {
             o.monitor = value();
         else if (a == L"--shader" || a == L"--fps" || a == L"--scale" || a == L"--gpu-budget" || a == L"--pause-apps")
             o.overrides.emplace_back(a, value());
-        else if (a == L"--hdr" || a == L"--sdr" || a == L"--high-precision-sdr" || a == L"--standard-sdr" || a == L"--pause" || a == L"--no-pause" || a == L"--recover" || a == L"--no-recovery" || a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen" || a == L"--pause-gpu" || a == L"--no-pause-gpu")
+        else if (a == L"--hdr" || a == L"--sdr" || a == L"--high-precision-sdr" || a == L"--standard-sdr" || a == L"--packed-hdr" || a == L"--fp16-hdr" || a == L"--pause" || a == L"--no-pause" || a == L"--recover" || a == L"--no-recovery" || a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen" || a == L"--pause-gpu" || a == L"--no-pause-gpu")
             o.overrides.emplace_back(a, L"");
         else
             throw std::runtime_error("Unsupported multi-output argument; use single-output path for benchmarks, preview and stats");

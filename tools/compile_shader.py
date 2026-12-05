@@ -60,10 +60,15 @@ vec3 swLinearToSRGB(vec3 c) {
 def gt7_library():
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
     common = source.split('R"SWCOMMON(', 1)[1].split(')SWCOMMON"', 1)[0]
-    body = common + source.split('R"SWGT7(', 1)[1].split(')SWGT7"', 1)[0]
+    body = source.split('R"SWPQ(', 1)[1].split(')SWPQ"', 1)[0] + common + source.split('R"SWGT7(', 1)[1].split(')SWGT7"', 1)[0]
     return '\n#define SW_LUT_SIZE ' + str(lut_size()) + '\n#define float3 vec3\n' + body + '\n#undef float3\n'
 
-# HDR pixel shaders sample the host-baked transform; only the baker evaluates PQ/ICtCp.
+def pq_library():
+    source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
+    body = source.split('R"SWPQ(', 1)[1].split(')SWPQ"', 1)[0]
+    return '\n#define float3 vec3\n' + body + '\n#undef float3\n'
+
+# HDR pixel shaders sample the host-baked transform; only the baker evaluates ICtCp.
 def lut_size():
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
     return int(re.search(r'lutSize = (\d+);', source)[1])
@@ -85,9 +90,19 @@ vec3 swPresentHDR(vec3 c) {
 #undef SW_LUT_INPUT
 '''
 
-SDR_OUTPUT = 'iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : clamp(c.rgb, 0.0, 1.0))'
+SDR_OUTPUT = 'swPresentSDRSRGB(c)'
 HDR_OUTPUT = 'swPresentHDR(c.rgb)'
-LINEAR_SDR_OUTPUT = 'iDisplay._encoding == 2u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? clamp(c.rgb,0.0,1.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0)))'
+LINEAR_SDR_OUTPUT = 'swPresentSDRLinear(c)'
+SDR_PRESENT_LIBRARY = r'''vec3 swPresentSDRSRGB(vec4 c) {
+    if (iDisplay._encoding == 3u) return swPresentPQ(swSRGBToLinear(c.rgb));
+    return iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : clamp(c.rgb, 0.0, 1.0));
+}
+'''
+LINEAR_SDR_PRESENT_LIBRARY = r'''vec3 swPresentSDRLinear(vec4 c) {
+    if (iDisplay._encoding == 3u) return swPresentPQ(clamp(c.rgb,0.0,1.0));
+    return iDisplay._encoding == 2u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? clamp(c.rgb,0.0,1.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0)));
+}
+'''
 FOOTER = '''
 void main() {
     vec4 c = vec4(0,0,0,1);
@@ -232,8 +247,10 @@ def image_hdr(source, *, allow_channels=False):
 def image_output(source, hdr=False, *, allow_channels=False):
     authored_hdr, gamut, encoding = image_description(source, allow_channels=allow_channels)
     if authored_hdr or hdr:
-        return HDR_OUTPUT, lut_library(gamut)
-    return (LINEAR_SDR_OUTPUT if encoding == 'linear' else SDR_OUTPUT), ''
+        return HDR_OUTPUT, pq_library() + lut_library(gamut)
+    if encoding == 'linear':
+        return LINEAR_SDR_OUTPUT, pq_library() + LINEAR_SDR_PRESENT_LIBRARY
+    return SDR_OUTPUT, pq_library() + SDR_PRESENT_LIBRARY
 
 
 def wrap(text, kind, hdr=False):

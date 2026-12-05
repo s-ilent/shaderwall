@@ -917,7 +917,7 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
         ResetEvent(stop.h);
         auto dir = app_dir();
         auto glsl = swlibrary::import_wallpaper(root / L"library", dir, dir / L"shaders" / L"static-gradient.glsl", {}, "GLSL", stop.h);
-        if (swlibrary::extension(glsl.payload) != ".swp" || swp::parse(swlibrary::read(glsl.payload, swp::MaxPackage)).hdr) throw std::runtime_error("GLSL import did not produce SDR SWP6");
+        if (swlibrary::extension(glsl.payload) != ".swp" || swp::parse(swlibrary::read(glsl.payload, swp::MaxPackage)).hdr) throw std::runtime_error("GLSL import did not produce SDR SWP7");
         auto graph = swlibrary::import_wallpaper(root / L"library", dir, dir / L"fixtures" / L"graph.json", dir / L"fixtures" / L"assets.json", "Graph", stop.h);
         auto pkg = swp::parse(swlibrary::read(graph.payload, swp::MaxPackage));
         if (pkg.passes.size() != 5 || pkg.assets.empty() || pkg.hdr) throw std::runtime_error("JSON import did not preserve graph/assets");

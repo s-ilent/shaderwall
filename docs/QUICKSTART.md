@@ -26,6 +26,8 @@ The build writes `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and
 
 For high-precision SDR presentation, set `high_precision_sdr=true` on the desired output or use `--high-precision-sdr`. Advanced Color SDR/WCG uses FP16 linear; conventional SDR uses packed 10-bit. This is ignored while HDR presentation is active; use `--standard-sdr` to restore the 8-bit SDR path.
 
+For an experimental opaque 10-bit HDR swapchain, use `--packed-hdr` (or `packed_hdr=true` in a display profile). ShaderWall uses PQ/Rec.2020 only when HDR is active and falls back to FP16 if DXGI rejects the format or colour-space tag. Use `--fp16-hdr` to restore the default. Previews ignore this preference.
+
 A bounded run is the safer first test: `ShaderWall.exe --all --seconds 15` exits on its own. Pressing Escape closes a `--preview` window, which always presents in SDR.
 
 With a saved default profile, `ShaderWall.exe` without arguments starts the multi-output controller. `ShaderWall.exe --help` lists the single-output options, including benchmarks and diagnostics.

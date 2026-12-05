@@ -19,7 +19,7 @@ struct Settings {
     std::string shader, monitor = "primary"; // monitor is primary or an OS monitor interface path.
     double fps = 20, scale = .5;
     bool hdr = true, pause = true, recovery = true; // Allow HDR when the OS enables it.
-    bool highPrecisionSDR = false;
+    bool highPrecisionSDR = false, packedHDR = false;
     bool adaptiveResolution = false;
     bool pauseFullscreen = false, pauseGpu = true;
     std::string pauseApps;
@@ -91,6 +91,8 @@ inline void set_field(Settings& s, const std::string& k, const std::string& v) {
         s.hdr = boolean(v);
     else if (k == "high_precision_sdr")
         s.highPrecisionSDR = boolean(v);
+    else if (k == "packed_hdr")
+        s.packedHDR = boolean(v);
     else if (k == "adaptive_resolution")
         s.adaptiveResolution = boolean(v);
     else if (k == "pause")
@@ -111,12 +113,12 @@ inline void set_field(Settings& s, const std::string& k, const std::string& v) {
 inline void write_fields(std::ostream& out, const Settings& s, bool monitor = false) {
     out << "shader=" << s.shader << '\n';
     if (monitor) out << "monitor=" << s.monitor << '\n';
-    out << "fps=" << s.fps << "\nscale=" << s.scale << "\nhdr=" << s.hdr << "\nhigh_precision_sdr=" << s.highPrecisionSDR << "\nadaptive_resolution=" << s.adaptiveResolution << "\npause=" << s.pause << "\nrecovery=" << s.recovery << "\npause_fullscreen=" << s.pauseFullscreen << "\npause_gpu=" << s.pauseGpu << "\npause_apps=" << s.pauseApps << "\ngpu_budget=" << s.gpuBudget << '\n';
+    out << "fps=" << s.fps << "\nscale=" << s.scale << "\nhdr=" << s.hdr << "\nhigh_precision_sdr=" << s.highPrecisionSDR << "\npacked_hdr=" << s.packedHDR << "\nadaptive_resolution=" << s.adaptiveResolution << "\npause=" << s.pause << "\nrecovery=" << s.recovery << "\npause_fullscreen=" << s.pauseFullscreen << "\npause_gpu=" << s.pauseGpu << "\npause_apps=" << s.pauseApps << "\ngpu_budget=" << s.gpuBudget << '\n';
 }
 // Semantic equality, not serialization or validation. Invalid edits must still
 // be considered dirty; validation remains at the save/commit boundary.
 inline bool same(const Settings& a, const Settings& b) {
-    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget); };
+    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget); };
     return fields(a) == fields(b);
 }
 inline Settings parse(std::string text) {

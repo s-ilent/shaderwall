@@ -17,6 +17,11 @@ inline void require(HRESULT hr, const char* what) {
 }
 inline constexpr DXGI_FORMAT format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 inline constexpr DXGI_COLOR_SPACE_TYPE space = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+inline constexpr auto pqFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
+inline constexpr auto pqSpace = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+inline bool unsupported_pq(HRESULT hr) {
+    return hr == DXGI_ERROR_UNSUPPORTED || hr == DXGI_ERROR_INVALID_CALL || hr == E_INVALIDARG || hr == E_NOINTERFACE || hr == E_NOTIMPL;
+}
 inline constexpr bool hdr_active(DXGI_COLOR_SPACE_TYPE cs) { return cs == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020; }
 inline void configure(IDXGISwapChain1* swap) {
     ComPtr<IDXGISwapChain3> chain;
@@ -28,6 +33,23 @@ inline void configure(IDXGISwapChain1* swap) {
     DXGI_SWAP_CHAIN_DESC1 desc{};
     require(chain->GetDesc1(&desc), "HDR swapchain description");
     if (desc.Format != format) throw std::runtime_error("HDR swapchain did not retain FP16 format");
+}
+inline bool configure_pq(IDXGISwapChain1* swap) {
+    ComPtr<IDXGISwapChain3> chain;
+    HRESULT hr = swap->QueryInterface(IID_PPV_ARGS(&chain));
+    if (unsupported_pq(hr)) return false;
+    require(hr, "PQ swapchain interface");
+    UINT support = 0;
+    hr = chain->CheckColorSpaceSupport(pqSpace, &support);
+    if (unsupported_pq(hr)) return false;
+    require(hr, "PQ colour-space support");
+    if (!(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) return false;
+    hr = chain->SetColorSpace1(pqSpace);
+    if (unsupported_pq(hr)) return false;
+    require(hr, "SetColorSpace1(PQ Rec.2020)");
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    require(chain->GetDesc1(&desc), "PQ swapchain description");
+    return desc.Format == pqFormat && desc.AlphaMode == DXGI_ALPHA_MODE_IGNORE;
 }
 // Resolve the DXGI GDI view to exactly one active DisplayConfig target. A cloned
 // view has no unique physical target: do not borrow one monitor's white level.
@@ -152,9 +174,9 @@ class MonitorProbe {
     }
     // Unlike read_target(), an HDR preference does not require an HDR display.
     // A failed HDR-capable probe is not evidence that Windows disabled HDR.
-    swcolor::Presentation read_presentation(bool allowHDR, bool highPrecisionSDR, bool preview = false) {
+    swcolor::Presentation read_presentation(bool allowHDR, bool highPrecisionSDR, bool preview = false, bool preferPackedHDR = false) {
         if (preview) return swcolor::select_presentation({}, false, false, true);
-        return swcolor::select_presentation(allowHDR ? read_color() : read_target(false), allowHDR, highPrecisionSDR);
+        return swcolor::select_presentation(allowHDR ? read_color() : read_target(false), allowHDR, highPrecisionSDR, false, preferPackedHDR);
     }
     void print_color() {
         const auto raw = read();

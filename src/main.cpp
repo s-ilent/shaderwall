@@ -234,7 +234,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 1; i < argc; ++i) {
             std::wstring a = argv[i];
             if (a == L"--help") {
-                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
+                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--packed-hdr|--fp16-hdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
                 return 0;
             }
             if (a == L"--config") {
@@ -334,6 +334,8 @@ int wmain(int argc, wchar_t** argv) {
                 hdr = false;
             else if (a == L"--high-precision-sdr" || a == L"--standard-sdr")
                 settings.highPrecisionSDR = a == L"--high-precision-sdr";
+            else if (a == L"--packed-hdr" || a == L"--fp16-hdr")
+                settings.packedHDR = a == L"--packed-hdr";
             else if (a == L"--recover")
                 recovery = true;
             else if (a == L"--no-recovery")
@@ -451,8 +453,8 @@ int wmain(int argc, wchar_t** argv) {
             swperf::GamePause gamePause;
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
-                const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.display.hdr(), std::shared_ptr<SharedGpu>{}, adaptive, target.highPrecisionSDR, target.display.linearSDR);
+                const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
+                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.display.hdr(), std::shared_ptr<SharedGpu>{}, adaptive, target.highPrecisionSDR, target.display.linearSDR, target.display.packedHDR);
                 result->set_display(target.display);
                 return result;
             };
@@ -495,6 +497,7 @@ int wmain(int argc, wchar_t** argv) {
             results.hdrOutput = r->hdr;
             results.highPrecisionSDR = r->highPrecisionSDR;
             results.linearSDR = r->linearSDR;
+            results.packedHDR = r->packedHDR;
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
             int phase = -1, generation = 0;
@@ -562,6 +565,7 @@ int wmain(int argc, wchar_t** argv) {
                         results.hdrOutput = r->hdr;
                         results.highPrecisionSDR = r->highPrecisionSDR;
                         results.linearSDR = r->linearSDR;
+                        results.packedHDR = r->packedHDR;
                         r->load_prepared(*lastGood);
                         desc = r->desc;
                         if (stats) nv = std::make_unique<Nvml>(telemetry, desc);
@@ -609,7 +613,7 @@ int wmain(int argc, wchar_t** argv) {
                 phase = results.add(p);
                 if (p.kind != "idle") {
                     r = makeRenderer(p.scale);
-                    if (r->hdr != results.hdrOutput || r->highPrecisionSDR != results.highPrecisionSDR || r->linearSDR != results.linearSDR) throw std::runtime_error("Display presentation changed during benchmark");
+                    if (r->hdr != results.hdrOutput || r->highPrecisionSDR != results.highPrecisionSDR || r->linearSDR != results.linearSDR || r->packedHDR != results.packedHDR) throw std::runtime_error("Display presentation changed during benchmark");
                     if (std::memcmp(&r->desc.AdapterLuid, &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
                     if (p.kind == "solid")
                         r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
@@ -680,8 +684,8 @@ int wmain(int argc, wchar_t** argv) {
                 if (hdrProbe && displayOn && !locked && now >= hdrCheck) {
                     hdrCheck = now + std::chrono::seconds(2);
                     try {
-                        const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview);
-                        if (benchmark && (target.display.hdr() != results.hdrOutput || target.highPrecisionSDR != results.highPrecisionSDR || target.display.linearSDR != results.linearSDR)) throw std::runtime_error("Display presentation changed during benchmark");
+                        const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
+                        if (benchmark && (target.display.hdr() != results.hdrOutput || target.highPrecisionSDR != results.highPrecisionSDR || target.display.linearSDR != results.linearSDR || (r && r->presentation_changed(target)))) throw std::runtime_error("Display presentation changed during benchmark");
                         if (r) {
                             if (r->apply_presentation(target, outW, outH)) {
                                 reservedReady = false;
@@ -691,6 +695,7 @@ int wmain(int argc, wchar_t** argv) {
                                 results.hdrOutput = r->hdr;
                                 results.highPrecisionSDR = r->highPrecisionSDR;
                                 results.linearSDR = r->linearSDR;
+                                results.packedHDR = r->packedHDR;
                             }
                         }
                     } catch (const std::exception& e) {

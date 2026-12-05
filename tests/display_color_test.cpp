@@ -32,6 +32,22 @@ int main() {
                 assert(preview.display.preview && !preview.display.hdr() && !preview.highPrecisionSDR);
                 assert(shader_info(preview.display).headroom == 1);
             }
+    for (auto mode : {Mode::UnknownSDR, Mode::SDR, Mode::WCG, Mode::HDR})
+        for (bool allow : {false, true})
+            for (bool precision : {false, true})
+                for (bool preferPQ : {false, true})
+                    for (bool preview : {false, true}) {
+                        const auto physical = describe({mode, 200, 1000});
+                        const auto target = select_presentation(physical, allow, precision, preview, preferPQ);
+                        const auto info = shader_info(target.display);
+                        const auto ordinary = shader_info(select_presentation(physical, allow, precision, preview).display);
+                        const bool expected = mode == Mode::HDR && allow && preferPQ && !preview;
+                        assert(target.display.packedHDR == expected);
+                        assert((info.encoding == SurfaceEncoding::PQ2020) == expected);
+                        assert(info.whiteNits == ordinary.whiteNits && info.peakNits == ordinary.peakNits && info.headroom == ordinary.headroom);
+                        assert(same_lut_target(lut_target(info), lut_target(ordinary)));
+                        assert(same_info(info, ordinary) == !expected);
+                    }
     Report edr;
     edr.mode = Mode::HDR;
     edr.relativeHeadroom = 4;

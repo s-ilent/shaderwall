@@ -44,6 +44,7 @@ struct DisplayDescription {
     float relativeHeadroom = 0;
     bool preview = false;
     bool linearSDR = false; // selected scRGB SDR/WCG surface, not a physical capability
+    bool packedHDR = false; // selected opaque PQ/Rec.2020 surface
     bool hdr() const { return mode == Mode::HDR; }
     float effective_peak() const {
         if (!hdr()) return whiteNits;
@@ -105,7 +106,8 @@ inline DisplayDescription preview_display() {
 // Shader ABI: b7 / set 0 binding 7, independent of presentation backend.
 enum class SurfaceEncoding : uint32_t { SRGB = 0,
     RelativeLinear = 1,
-    AbsoluteScRGB = 2 };
+    AbsoluteScRGB = 2,
+    PQ2020 = 3 };
 struct alignas(16) DisplayInfo {
     float whiteNits, peakNits, headroom;
     uint32_t hdr;
@@ -117,7 +119,7 @@ static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 3
 inline DisplayInfo shader_info(const DisplayDescription& d) {
     const float peak = d.effective_peak();
     return {d.whiteNits, peak, peak / d.whiteNits, d.hdr() ? 1u : 0u, d.preview ? 1u : 0u,
-        d.hdr()           ? SurfaceEncoding::AbsoluteScRGB
+        d.hdr()           ? (d.packedHDR ? SurfaceEncoding::PQ2020 : SurfaceEncoding::AbsoluteScRGB)
             : d.linearSDR ? SurfaceEncoding::RelativeLinear
                           : SurfaceEncoding::SRGB,
         {0, 0}};
@@ -126,6 +128,7 @@ inline DisplayInfo shader_info(const DisplayDescription& d) {
 // but expose only the headroom available to the actual presentation target.
 inline DisplayDescription presentation_display(DisplayDescription d, bool hdrOutput) {
     if (!hdrOutput && d.hdr()) {
+        d.packedHDR = false;
         d.mode = Mode::SDR;
         d.relativeHeadroom = 0;
         d.validFields &= ~HeadroomKnown;
@@ -138,10 +141,11 @@ struct Presentation {
     DisplayDescription display;
     bool highPrecisionSDR = false;
 };
-inline Presentation select_presentation(DisplayDescription physical, bool allowHDR, bool highPrecisionSDR, bool preview = false) {
+inline Presentation select_presentation(DisplayDescription physical, bool allowHDR, bool highPrecisionSDR, bool preview = false, bool preferPackedHDR = false) {
     if (preview) return {preview_display(), false};
     auto target = presentation_display(physical, allowHDR);
     target.linearSDR = target.mode == Mode::WCG && highPrecisionSDR;
+    target.packedHDR = target.hdr() && preferPackedHDR;
     return {target, !target.hdr() && highPrecisionSDR};
 }
 inline bool same_info(const DisplayInfo& a, const DisplayInfo& b) {

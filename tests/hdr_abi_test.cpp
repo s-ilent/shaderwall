@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <cmath>
 #include <limits>
+#include <algorithm>
+#include <array>
 #include "shader_source.h"
 #include "render_graph.h"
 #include "native_shader.h"
@@ -145,6 +147,66 @@ int wmain(int argc, wchar_t** argv) {
             read(2 + i);
             if (graph.lut_bakes() != unsigned(i + 1)) throw std::runtime_error("Graph LUT must rebake after white changes");
         }
+        // Exercise native and translated HDR/SDR wrappers on a packed WARP target.
+        d.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        d.CPUAccessFlags = 0;
+        ComPtr<ID3D11Texture2D> pqColor, pqStaging;
+        ComPtr<ID3D11RenderTargetView> pqRTV;
+        check(dev->CreateTexture2D(&d, nullptr, &pqColor), "PQ render target");
+        check(dev->CreateRenderTargetView(pqColor.Get(), nullptr, &pqRTV), "PQ RTV");
+        d.Usage = D3D11_USAGE_STAGING;
+        d.BindFlags = 0;
+        d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        check(dev->CreateTexture2D(&d, nullptr, &pqStaging), "PQ staging");
+        display.encoding = swcolor::SurfaceEncoding::PQ2020;
+        initial.pSysMem = &display;
+        ComPtr<ID3D11Buffer> pqCB;
+        check(dev->CreateBuffer(&bd, &initial, &pqCB), "PQ display CB");
+        auto pqCode = [](double nits) {
+            const double a = std::pow(std::clamp(nits / 10000., 0., 1.), 2610. / 16384.);
+            return int(std::lround(1023. * std::pow((3424. / 4096. + 2413. / 128. * a) / (1. + 2392. / 128. * a), 2523. / 32.)));
+        };
+        auto drawPQ = [&](const void* bytes, size_t size, bool hdr, const std::array<int, 3>& expected) {
+            ComPtr<ID3D11PixelShader> ps;
+            check(dev->CreatePixelShader(bytes, size, nullptr, &ps), "PQ PS");
+            auto* frameCB = cb.Get();
+            auto* displayConstants = pqCB.Get();
+            ctx->PSSetConstantBuffers(0, 1, &frameCB);
+            ctx->PSSetConstantBuffers(7, 1, &displayConstants);
+            D3D11_VIEWPORT vp{0, 0, float(W), float(H), 0, 1};
+            ctx->RSSetViewports(1, &vp);
+            auto* view = pqRTV.Get();
+            ctx->OMSetRenderTargets(1, &view, nullptr);
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx->VSSetShader(vs.Get(), nullptr, 0);
+            ctx->PSSetShader(ps.Get(), nullptr, 0);
+            if (hdr) lut.bind(dev.Get(), ctx.Get(), display, 8);
+            ctx->Draw(3, 0);
+            if (hdr) swcolor::DisplayLut::unbind(ctx.Get());
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ctx->CopyResource(pqStaging.Get(), pqColor.Get());
+            D3D11_MAPPED_SUBRESOURCE m{};
+            check(ctx->Map(pqStaging.Get(), 0, D3D11_MAP_READ, 0, &m), "PQ readback");
+            uint32_t pixel;
+            std::memcpy(&pixel, m.pData, sizeof pixel);
+            ctx->Unmap(pqStaging.Get(), 0);
+            for (unsigned ch = 0; ch < 3; ++ch)
+                if (std::abs(int((pixel >> (ch * 10)) & 1023u) - expected[ch]) > 2)
+                    throw std::runtime_error("Packed PQ value differs");
+            if ((pixel >> 30) != 3) throw std::runtime_error("Packed PQ alpha differs");
+        };
+        auto pqSDR = compile(swnative::wrap("void mainImage(out float4 c,float2 p){c=float4(1,1,1,1);}"), "ps_5_0");
+        const int whiteCode = pqCode(200.);
+        drawPQ(pqSDR->GetBufferPointer(), pqSDR->GetBufferSize(), false, {whiteCode, whiteCode, whiteCode});
+        auto pqHDR = compile(swnative::wrap("// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=float4(2,2,2,1);}"), "ps_5_0");
+        const int highlightCode = pqCode(400.);
+        drawPQ(pqHDR->GetBufferPointer(), pqHDR->GetBufferSize(), true, {highlightCode, highlightCode, highlightCode});
+        // Existing GLSL fixture's top-left pixel, interpreted in Rec.2020 nits.
+        drawPQ(translated.data(), translated.size(), true, {pqCode(80. * (.62740390 * 6.23667 - .32928304 * .005279 + .04331306 * 2.49392)), pqCode(80. * (.06909729 * 6.23667 - .91954040 * .005279 + .01136231 * 2.49392)), pqCode(80. * (.01639144 * 6.23667 - .08801331 * .005279 + .89559525 * 2.49392))});
+        if (lut.bake_count() != 3) throw std::runtime_error("Transport-only change must not rebake the LUT");
+        std::cout << "PASS: packed RGB10A2 PQ readback (native SDR/HDR, translated HDR)\n";
         std::cout << "PASS: " << comparisons << " FP16 channel comparisons: native SDR reference-white conversion, native HDR, translated HDR, HDR graph feedback, alpha, orientation\n";
         return 0;
     } catch (const std::exception& e) {

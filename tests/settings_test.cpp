@@ -38,6 +38,9 @@ int main() {
     different(&Settings::scale, .25);
     different(&Settings::hdr, false);
     different(&Settings::highPrecisionSDR, true);
+    different(&Settings::packedHDR, true);
+    test(parse("version=1\npacked_hdr=true\n").packedHDR);
+    test(!d.packedHDR && bad("version=1\npacked_hdr=1\n"));
     test(parse("version=1\nhigh_precision_sdr=true\n").highPrecisionSDR);
     test(!d.highPrecisionSDR && bad("version=1\nhigh_precision_sdr=1\n"));
     different(&Settings::pause, false);
@@ -48,7 +51,7 @@ int main() {
     different(&Settings::pauseApps, std::string("test.exe"));
     different(&Settings::gpuBudget, 25.);
     different(&Settings::fps, std::numeric_limits<double>::quiet_NaN());
-    test(serialize(d) == "version=1\nshader=\nmonitor=primary\nfps=20\nscale=0.5\nhdr=true\nhigh_precision_sdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
+    test(serialize(d) == "version=1\nshader=\nmonitor=primary\nfps=20\nscale=0.5\nhdr=true\nhigh_precision_sdr=false\npacked_hdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
     test(bad("version=1\ndevice=primary\n"));
     auto rejects_cli = [&](auto f) {bool rejected=false;try{f();}catch(const std::runtime_error&){rejected=true;}test(rejected); };
     test(swcli::number(L"17.5") == 17.5);

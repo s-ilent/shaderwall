@@ -31,6 +31,17 @@ class HDRTests(unittest.TestCase):
         self.assertIn('iDisplay._lutDomain', (ROOT/'src/color_lut_win.h').read_text())
         self.assertNotIn('iDisplay._encoding', (ROOT/'src/color_lut_win.h').read_text())
 
+    def test_pq_presentation(self):
+        for source in (SDR, '// @shaderwall encoding linear\n' + SDR, SOURCE):
+            wrapped = c.wrap(source, 'glsl')
+            self.assertIn('swPresentPQ(', wrapped)
+            self.assertEqual(wrapped.count('float swGT7PQ('), 1)
+            self.assertEqual(wrapped.count('float3 swGT7To2020('), 1)
+        obj = json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
+        _, passes = p.parse(obj, {}, ROOT, {})
+        self.assertNotIn('swPresentPQ', passes[0][3])
+        self.assertIn('swPresentPQ', passes[-1][3])
+
     def test_json_equivalence(self):
         obj=json.dumps({'Shader':{'renderpass':[{'type':'image','code':SOURCE}]}})
         self.assertEqual(c.wrap(obj,'json'),c.wrap(SOURCE,'glsl'))
@@ -74,7 +85,7 @@ class HDRTests(unittest.TestCase):
         a,passes=p.parse(obj,{},ROOT,{})
         compiled=[(i,s,ch,fake_dxbc()) for i,s,ch,w in passes]
         sdr=p.encode(a,compiled);hdr=p.encode(a,compiled,p.image_hdr(obj))
-        self.assertEqual(sdr[:4],b'SWP6');self.assertEqual(hdr[:4],b'SWP6');self.assertEqual(sdr[12:16],b'\0'*4);self.assertEqual(hdr[12:16],b'\1'+b'\0'*3);self.assertEqual(sdr[:12]+sdr[16:],hdr[:12]+hdr[16:])
+        self.assertEqual(sdr[:4],b'SWP7');self.assertEqual(hdr[:4],b'SWP7');self.assertEqual(sdr[12:16],b'\0'*4);self.assertEqual(hdr[12:16],b'\1'+b'\0'*3);self.assertEqual(sdr[:12]+sdr[16:],hdr[:12]+hdr[16:])
     def test_cache_separates_output_modes(self):
         fixture=CompilerTests('test_cache_hit');fixture.setUp()
         try:

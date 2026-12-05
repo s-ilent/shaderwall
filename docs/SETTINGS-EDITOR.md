@@ -46,6 +46,8 @@ A compatible save notifies the running multi-output engine, which independently 
 
 An accepted save starts a new animation and feedback simulation for a shader change and re-arms static presentation. Invalid replacements retain the known-good source; the saved profile still contains the requested path. Outputs apply independently, so a live update is not an all-monitor atomic commit. Loading is deferred during global pause, manual pause, lock and display-off. Shader compilation remains synchronous on the render thread, so an expensive import can delay other outputs.
 
+An optional profile-only `packed_hdr=true` preference (also `--packed-hdr`) requests opaque packed PQ HDR rather than FP16. It is included in the live surface request. It is experimental and has no dedicated editor control yet; the default remains FP16.
+
 ## Preview
 
 Preview is explicit, uses the product renderer and graph implementation, and renders to a 320 x 180 application-owned target at most five times per second for 15 seconds. A static shader is drawn once and retained. Animated previews keep their final image. All previews render directly to the virtual SDR target; the generated shader wrapper maps HDR-authored colour to SDR using the common display transform. No shader executes merely by selecting it.

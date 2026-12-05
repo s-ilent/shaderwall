@@ -66,6 +66,12 @@ class SettingsCLI(unittest.TestCase):
                 text = self.run_cli(*mode, '--no-config', '--print-settings', flag).stdout.decode('utf-8')
                 self.assertIn('high_precision_sdr=' + value, text)
 
+    def test_hdr_transport(self):
+        for mode in ((), ('--multi',)):
+            for flag, value in (('--packed-hdr', 'true'), ('--fp16-hdr', 'false')):
+                text = self.run_cli(*mode, '--no-config', '--print-settings', flag).stdout.decode('utf-8')
+                self.assertIn('packed_hdr=' + value, text.splitlines())
+
     def test_relative_shader(self):
         folder=self.root/'settings';folder.mkdir();self.config=folder/'profile.ini'
         self.config.write_text('version=1\nshader=../'+self.shader.name+'\n',encoding='utf-8')

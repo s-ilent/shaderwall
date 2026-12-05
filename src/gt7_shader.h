@@ -4,12 +4,23 @@
 // Shared shader source: compile_shader.py extracts this literal for GLSL.
 namespace swcolor {
 inline constexpr unsigned lutSize = 33;
-inline constexpr char gt7Common[] = R"SWCOMMON(
+inline constexpr char pqLibrary[] = R"SWPQ(
 float3 swGT7To2020(float3 c) {
     return float3(dot(c,float3(0.62740390,0.32928304,0.04331306)),
                   dot(c,float3(0.06909729,0.91954040,0.01136231)),
                   dot(c,float3(0.01639144,0.08801331,0.89559525)));
 }
+float swGT7PQ(float nits) {
+    float v = pow(clamp(nits / 10000.0, 0.0, 1.0), 0.1593017578125);
+    return pow((0.8359375 + 18.8515625*v) / (1.0 + 18.6875*v), 78.84375);
+}
+// Input is linear Rec.709 relative to SDR white, including signed scRGB colours.
+float3 swPresentPQ(float3 relative709) {
+    float3 nits=swGT7To2020(relative709)*iDisplay.whiteNits;
+    return float3(swGT7PQ(nits.r),swGT7PQ(nits.g),swGT7PQ(nits.b));
+}
+)SWPQ";
+inline constexpr char gt7Common[] = R"SWCOMMON(
 float3 swP3To2020(float3 c) {
     return float3(dot(c,float3(0.75383303,0.19859737,0.04756960)),
                   dot(c,float3(0.04574385,0.94177722,0.01247893)),
@@ -68,14 +79,11 @@ float3 swGT7Finish(float3 c, float white, float peak) {
     return mapped/white;
 }
 float3 swGT7Encode(float3 mapped) {
+    if (iDisplay._encoding==3u) return swPresentPQ(mapped);
     return iDisplay._encoding==2u ? mapped*(iDisplay.whiteNits/80.0) : (iDisplay._encoding==1u ? mapped : swLinearToSRGB(clamp(mapped,0.0,1.0)));
 }
 )SWCOMMON";
 inline constexpr char gt7Library[] = R"SWGT7(
-float swGT7PQ(float nits) {
-    float v = pow(clamp(nits / 10000.0, 0.0, 1.0), 0.1593017578125);
-    return pow((0.8359375 + 18.8515625*v) / (1.0 + 18.6875*v), 78.84375);
-}
 float swGT7InversePQ(float p) {
     float v = pow(clamp(p, 0.0, 1.0), 1.0/78.84375);
     return 10000.0 * pow(max(v-0.8359375, 0.0) / (18.8515625-18.6875*v), 1.0/0.1593017578125);

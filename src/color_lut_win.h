@@ -22,7 +22,7 @@ class DisplayLut {
         if (FAILED(hr)) throw std::runtime_error(std::string(what) + " failed (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
     }
     void initialize(ID3D11Device* dev) {
-        const std::string source = std::string(swnative::header) + swnative::colorLibrary + "\n#define SW_LUT_SIZE " + std::to_string(lutSize) + "\n" + gt7Common + gt7Library + R"(
+        const std::string source = std::string(swnative::header) + swnative::colorLibrary + "\n#define SW_LUT_SIZE " + std::to_string(lutSize) + "\n" + pqLibrary + gt7Common + gt7Library + R"(
 RWTexture3D<float4> swLutOut : register(u0);
 [numthreads(4,4,4)]
 void main(uint3 id : SV_DispatchThreadID) {

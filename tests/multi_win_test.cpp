@@ -140,6 +140,14 @@ int main() {
         assert(!first.apply_presentation(automatic, 64, 32));
         assert(first.apply_presentation(swcolor::select_presentation(physical, false, true), 64, 32));
         assert(!first.hdr && first.highPrecisionSDR && first.ps.Get() == retained && !first.displayInfo.hdr);
+        const auto pqTarget = swcolor::select_presentation(physical, true, true, false, true);
+        assert(first.apply_presentation(pqTarget, 64, 32));
+        assert(first.hdr && first.packedHDRRequested && first.ps.Get() == retained);
+        assert(first.displayInfo.encoding == (first.packedHDR ? swcolor::SurfaceEncoding::PQ2020 : swcolor::SurfaceEncoding::AbsoluteScRGB));
+        assert(SUCCEEDED(first.swap->GetDesc1(&changed)) && changed.Format == (first.packedHDR ? swhdr::pqFormat : swhdr::format));
+        auto* pqSwap = first.swap.Get();
+        assert(!first.apply_presentation(pqTarget, 64, 32) && first.swap.Get() == pqSwap);
+        assert(first.apply_presentation(automatic, 64, 32) && !first.packedHDR && !first.packedHDRRequested);
         const auto wcgTarget = swcolor::select_presentation(swcolor::describe({swcolor::Mode::WCG}), true, true);
         assert(first.apply_presentation(wcgTarget, 64, 32));
         assert(!first.hdr && first.linearSDR && first.displayInfo.encoding == swcolor::SurfaceEncoding::RelativeLinear && first.ps.Get() == retained);

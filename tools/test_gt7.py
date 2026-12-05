@@ -13,6 +13,7 @@ PRELUDE = r'''
 #include <iostream>
 #include <vector>
 #include <random>
+#include <utility>
 using std::min; using std::max; using std::pow; using std::exp;
 struct float3 {
     float r,g,b;
@@ -164,6 +165,33 @@ int main(){
     check_pixel(swPresentHDR({12.5f,-.25f,.5f}),{19.2823f,1.00375f,1.65553f});
     iDisplay={100,1000,1};
     check_pixel(swPresentHDR({5,-.5f,1}),{6.23236f,-.006094f,1.24609f});
+    // Same mapped values, different transport: compare decoded PQ to linear
+    // Rec.2020 nits (including signed Rec.709 wide-gamut colours).
+    unsigned pqCases=0;
+    for(float white:{80.f,100.f,200.f,400.f}) {
+        iDisplay={white,1000,1};
+        iDisplay._encoding=3;
+        auto neutral=swPresentPQ({1,1,1});
+        assert(near(neutral.r,swGT7PQ(white),.00001f));
+        if(white==200.f) assert(near(neutral.r,.579133f,.00002f));
+        for(float r:{0.f,.01f,.2f,1.f,4.f,16.f,100.f})
+        for(float g:{0.f,.01f,.2f,1.f,4.f,16.f,100.f})
+        for(float b:{0.f,.01f,.2f,1.f,4.f,16.f,100.f}) {
+            const auto mapped=swMapHDR({r,g,b});
+            const auto code=swGT7Encode(mapped);
+            const auto nits=clamp(swGT7To2020(mapped)*white,0,10000);
+            bounds(code,1);
+            // Independent ST 2084 inverse, with the quantized RGB10 code.
+            for(auto pair:{std::pair<float,float>{code.r,nits.r},{code.g,nits.g},{code.b,nits.b}}) {
+                double q=std::round(pair.first*1023.0)/1023.0;
+                double v=std::pow(q,1.0/(2523.0/32.0));
+                double decoded=10000.0*std::pow(std::max(v-3424.0/4096.0,0.0)/(2413.0/128.0-2392.0/128.0*v),1.0/(2610.0/16384.0));
+                assert(std::abs(decoded-pair.second)<=.012*pair.second+.01);
+                ++pqCases;
+            }
+        }
+    }
+    std::cout<<"PASS: "<<pqCases<<" packed 10-bit PQ channel comparisons\n";
     // Check inverse shaper, endpoints and the reference-white lattice anchor.
     for(float w:{1.f,80.f,200.f,400.f,10000.f}) for(float h:{1.f,2.5f,5.f,125.f}) {
         iDisplay={w,std::min(w*h,10000.f),1};

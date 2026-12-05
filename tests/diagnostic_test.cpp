@@ -6,6 +6,12 @@ int main() {
     using namespace swdiag;
     unsigned n = 0;
     auto check = [&](bool b) {++n;assert(b); };
+    check(!fresh(0, 0));
+    check(fresh(1000, 1000));
+    check(fresh(1000, 1000 + freshnessMs));
+    check(!fresh(1000, 1001 + freshnessMs));
+    check(!fresh(1000, 999));
+    check(fresh(UINT64_MAX - 1, UINT64_MAX));
     Lease l;
     check(!l.active(10));
     l.renew(10);

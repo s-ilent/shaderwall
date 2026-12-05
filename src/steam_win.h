@@ -10,6 +10,7 @@
 #include <mutex>
 #include <thread>
 #include "steam_appinfo.h"
+#include "file_io.h"
 namespace swsteam {
 namespace fs = std::filesystem;
 inline bool equal(std::wstring_view a, std::wstring_view b) { return a.size() == b.size() && CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL; }
@@ -39,16 +40,11 @@ inline std::string narrow(const std::wstring& digits) {
     return out;
 }
 inline std::string read(const fs::path& p, size_t limit) {
-    std::error_code ec;
-    if (!fs::is_regular_file(p, ec)) return {};
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return {};
-    std::string s(limit + 1, '\0');
-    f.read(s.data(), static_cast<std::streamsize>(s.size()));
-    auto n = f.gcount();
-    if (f.bad() || n < 0 || static_cast<size_t>(n) > limit) return {};
-    s.resize(static_cast<size_t>(n));
-    return s;
+    try {
+        return swfile::read(p, limit, "Steam manifest");
+    } catch (const std::runtime_error&) {
+        return {};
+    }
 }
 inline void add_unique(std::vector<fs::path>& v, fs::path p) {
     p = normal(std::move(p));
@@ -57,6 +53,7 @@ inline void add_unique(std::vector<fs::path>& v, fs::path p) {
 // Classification is mandatory. Missing or unsupported appinfo never grants a pause.
 inline Types classify(const std::vector<fs::path>& steamRoots, const std::set<uint32_t>& wanted, const std::atomic<bool>* stop) {
     Types types;
+    if (wanted.empty()) return types;
     std::map<unsigned, std::set<uint32_t>> shards;
     for (auto id : wanted) shards[shard_for(id)].insert(id);
     for (const auto& root : steamRoots) {

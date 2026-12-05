@@ -560,16 +560,18 @@ struct Editor {
             diagnosticPoll = now + std::chrono::seconds(1);
             if (diagnosticCollect) (void)swdiag::request(config);
             auto packet = swdiag::read_packet(config);
-            if (packet) {
+            if (packet && diagnosticHistory.ingest(packet->frame)) {
                 diagnosticText = std::move(packet->text);
-                diagnosticHistory.ingest(packet->frame);
                 diagnosticLeaseActive = packet->frame.collecting == 1;
-            } else
-                diagnosticText.reset();
+            }
         }
         auto tick = GetTickCount64();
         auto palette = appearance.colors();
-        bool connected = diagnosticText && diagnosticHistory.last && tick >= diagnosticHistory.last && tick - diagnosticHistory.last <= 5000;
+        bool connected = diagnosticText && swdiag::fresh(diagnosticHistory.last, tick);
+        if (!connected) {
+            diagnosticText.reset();
+            diagnosticLeaseActive = false;
+        }
         auto current = [&](unsigned i) {const auto& h=diagnosticHistory.series[i];return !h.empty()&&h.back().tick==diagnosticHistory.last; };
         if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", "Not connected");
         if (connected && display >= 0) {
@@ -618,6 +620,8 @@ struct Editor {
         ImGui::SameLine();
         if (ImGui::Button("Clear history")) {
             diagnosticHistory.clear();
+            diagnosticText.reset();
+            diagnosticLeaseActive = false;
             diagnosticPoll = {};
         }
     }
@@ -674,7 +678,7 @@ struct Editor {
                 break;
             }
         const auto now = GetTickCount64();
-        if (!diagnosticHistory.last || now < diagnosticHistory.last || now - diagnosticHistory.last > 5000) return {};
+        if (!swdiag::fresh(diagnosticHistory.last, now)) return {};
         std::optional<unsigned> result;
         for (unsigned i = 0; i < swdiag::maxOutputs; ++i) {
             const auto& h = diagnosticHistory.series[i];
@@ -1233,8 +1237,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 publisher.publish("private diagnostic fixture");
                 auto data = swdiag::read(probe);
                 if (!data || *data != "private diagnostic fixture" || swdiag::read(probe.wstring() + L".other")) throw std::runtime_error("Diagnostics mapping failed");
-                publisher.publish(std::string(swdiag::capacity + 1, 'x'));
-                if (swdiag::read(probe) != data) throw std::runtime_error("Diagnostics bounds failure");
+                const std::string full(swdiag::capacity, 'x');
+                publisher.publish(full);
+                if (swdiag::read(probe) != full) throw std::runtime_error("Diagnostics capacity failure");
             }
             if (swdiag::read(probe)) throw std::runtime_error("Diagnostics mapping survived publisher");
             {
@@ -1249,6 +1254,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 publisher.publish("structured", f);
                 auto packet = swdiag::read_packet(probe);
                 if (!packet || !swdiag::valid(packet->frame) || packet->frame.rows[0].fps != 15 || lease.active() || swdiag::request(probe.wstring() + L".other") || !swdiag::request(probe) || !lease.active()) throw std::runtime_error("Structured diagnostics/request test failed");
+                f.rows[0].fps = 12;
+                publisher.publish(std::string(swdiag::capacity + 1, 'x'), f);
+                packet = swdiag::read_packet(probe);
+                if (!packet || !swdiag::valid(packet->frame) || packet->frame.rows[0].fps != 12 || packet->text.find("exceed snapshot capacity") == std::string::npos) throw std::runtime_error("Oversized details suppressed structured diagnostics");
             }
             if (swdiag::request(probe)) throw std::runtime_error("Diagnostics request survived engine");
             preview_self_test(state.dev.Get(), state.ctx.Get());

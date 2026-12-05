@@ -39,6 +39,16 @@ int wmain(int argc, wchar_t** argv) {
     auto steam = temp / L"Steam", library = temp / L"Library", game = library / L"steamapps" / L"common" / L"Test Game";
     fs::create_directories(steam / L"steamapps");
     fs::create_directories(game / L"bin");
+    auto readProbe = temp / L"read-probe.acf";
+    {
+        std::ofstream out(readProbe, std::ios::binary);
+        out << "abcd";
+        assert(out.good());
+    }
+    assert(swsteam::read(readProbe, 4) == "abcd");
+    assert(swsteam::read(readProbe, 3).empty());
+    assert(swsteam::read(temp / L"missing.acf", 4).empty());
+    assert(swsteam::classify({steam}, {}, nullptr).empty());
     fs::create_directories(library / L"steamapps" / L"common" / L"Not Installed");
     {
         std::ofstream out(steam / L"steamapps" / L"libraryfolders.vdf");

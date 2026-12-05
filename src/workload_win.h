@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-#include <unordered_map>
+#include <unordered_set>
 #include <algorithm>
 #include "workload_policy.h"
 namespace swperf {
@@ -81,9 +81,9 @@ inline bool external_work(const std::vector<EngineReading>& samples, bool& busy)
     GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
     GetWindowThreadProcessId(GetShellWindow(), &shell);
     if (!ProcessIdToSessionId(self, &session)) return false;
-    std::unordered_map<DWORD, double> candidates;
+    std::unordered_set<DWORD> candidates;
     for (const auto& r : samples)
-        if (r.pid != self && r.pid != shell && competing_engine(r.percent, r.pid == foreground)) candidates[r.pid] = std::max(candidates[r.pid], r.percent);
+        if (r.pid != self && r.pid != shell && competing_engine(r.percent, r.pid == foreground)) candidates.insert(r.pid);
     if (candidates.empty()) return true;
     swwin::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     if (!snapshot.valid()) return false;

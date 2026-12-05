@@ -12,6 +12,9 @@ int main() {
     Rect area{0, 0, 100, 100};
     test(fraction(area, {}) == 0);
     test(fraction(area, {{0, 0, 100, 100}}) == 1);
+    test(fraction(area, {{-100, -100, 200, 200}, {0, 0, 20, 20}}) == 1);
+    test(fraction(area, {{0, 0, 20, 20}, {-100, -100, 200, 200}}) == 1);
+    test(fraction(area, {{0, 0, 10, 10}, {20, 20, 30, 30}, {40, 40, 50, 50}}) == .03);
     test(fraction(area, {{0, 0, 50, 100}, {50, 0, 100, 100}}) == 1);
     test(fraction(area, {{0, 0, 50, 100}, {0, 0, 50, 100}}) == .5);
     test(fraction(area, {{0, 0, 60, 100}, {40, 0, 90, 100}}) == .9);

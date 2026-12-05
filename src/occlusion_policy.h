@@ -15,9 +15,12 @@ inline double fraction(Rect area, const std::vector<Rect>& windows) {
     if (!valid(area)) return 0;
     std::vector<Rect> clipped;
     std::vector<int64_t> xs;
+    clipped.reserve(windows.size());
+    xs.reserve(windows.size() * 2);
     for (auto r : windows) {
         r = intersect(area, r);
         if (valid(r)) {
+            if (r.left == area.left && r.top == area.top && r.right == area.right && r.bottom == area.bottom) return 1;
             clipped.push_back(r);
             xs.push_back(r.left);
             xs.push_back(r.right);
@@ -26,8 +29,10 @@ inline double fraction(Rect area, const std::vector<Rect>& windows) {
     std::sort(xs.begin(), xs.end());
     xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
     double covered = 0;
+    std::vector<std::pair<int64_t, int64_t>> ys;
+    ys.reserve(clipped.size());
     for (size_t i = 1; i < xs.size(); ++i) {
-        std::vector<std::pair<int64_t, int64_t>> ys;
+        ys.clear();
         for (auto r : clipped)
             if (r.left <= xs[i - 1] && r.right >= xs[i]) ys.emplace_back(r.top, r.bottom);
         std::sort(ys.begin(), ys.end());

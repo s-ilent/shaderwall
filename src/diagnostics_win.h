@@ -54,13 +54,17 @@ class Publisher {
         view.data = static_cast<Snapshot*>(MapViewOfFile(map.h, FILE_MAP_WRITE, 0, 0, sizeof(Snapshot)));
     }
     void publish(const std::string& s, const Frame& frame = {}) {
-        if (!view.data || s.size() > capacity) return;
+        if (!view.data) return;
+        // A long path or error message must not suppress the structured metrics.
+        const std::string_view text =
+            s.size() <= capacity ? std::string_view(s)
+                                 : std::string_view("Diagnostic details exceed snapshot capacity; structured metrics remain available.");
         Lock l(mutex.h);
         if (!l.held) return;
         auto* d = view.data;
         d->version = 0;
-        d->size = static_cast<uint32_t>(s.size());
-        std::memcpy(d->text, s.data(), s.size());
+        d->size = static_cast<uint32_t>(text.size());
+        std::memcpy(d->text, text.data(), text.size());
         d->tick = GetTickCount64();
         d->frame = frame;
         d->frame.tick = d->tick;
@@ -84,7 +88,7 @@ inline std::optional<Packet> read_packet(const std::filesystem::path& p) {
     if (!l.held) return {};
     auto* d = view.data;
     auto now = GetTickCount64();
-    if (d->version != magic || d->size > capacity || d->tick > now || now - d->tick > 5000) return {};
+    if (d->version != magic || d->size > capacity || !fresh(d->tick, now)) return {};
     return Packet{std::string(d->text, d->size), d->frame};
 }
 inline std::optional<std::string> read(const std::filesystem::path& p) {

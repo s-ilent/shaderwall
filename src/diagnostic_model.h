@@ -9,7 +9,8 @@
 #include <type_traits>
 namespace swdiag {
 constexpr unsigned maxOutputs = 16;
-constexpr uint64_t historyMs = 120000, leaseMs = 3500;
+constexpr uint64_t historyMs = 120000, leaseMs = 3500, freshnessMs = 5000;
+inline bool fresh(uint64_t tick, uint64_t now) { return tick && now >= tick && now - tick <= freshnessMs; }
 enum class State : uint32_t { Rendering,
     Static,
     Occluded,

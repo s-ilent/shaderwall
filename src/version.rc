@@ -40,6 +40,7 @@ BEGIN
  END
 END
 
-SW_ICON_ID ICON "src\\shaderwall.ico"
-SW_ICON_TRAY_ID ICON "src\\shaderwall-tray.ico"
-SW_MARK_ID RCDATA "src\\shaderwall-mark.bin"
+SW_ICON_ID ICON "src/shaderwall.ico"
+SW_ICON_TRAY_ID ICON "src/shaderwall-tray.ico"
+SW_MARK_ID RCDATA "src/shaderwall-mark.bin"
+

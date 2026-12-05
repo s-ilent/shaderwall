@@ -48,3 +48,9 @@ build/compile_commands.json
 
 # Accidentally committed tree snapshot
 ShaderWall.zip
+
+# Zig build artifacts
+zig-out/
+zig-out-linux/
+.zig-cache/
+build-zig/

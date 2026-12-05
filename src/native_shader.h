@@ -69,10 +69,11 @@ float4 main(float4 p: SV_Position): SV_Target {
     mainImage(c,float2(p.x,iResolution.y-p.y));
     return float4(swPresentHDR(c.rgb),1);
 })";
-inline std::string wrap(const std::string& source) {
-    const auto authored = swcolor::authored_description(source);
+inline std::string wrap(const std::string& source, const swcolor::AuthoredMetadata& metadata) {
+    const auto& authored = metadata.description;
     const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;
     const auto* output = hdr ? hdrFooter : (authored.color == swcolor::AuthoredColor::SDR_linear ? linearFooter : footer);
-    return std::string(header) + colorLibrary + swcolor::pqLibrary + (hdr ? lut_library(authored.gamut) : "") + "\n#line 1\n" + source + "\n" + output;
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + (hdr ? lut_library(authored.gamut) : "") + swparam::hlsl(metadata.schema) + "\n#line 1\n" + source + "\n" + output;
 }
+inline std::string wrap(const std::string& source) { return wrap(source, swcolor::authored_metadata(source)); }
 }

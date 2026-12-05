@@ -67,14 +67,16 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);
         if (ext == ".hlsl") {
-            auto wrapped = swnative::wrap(source);
+            const auto metadata = swcolor::authored_metadata(source);
+            auto wrapped = swnative::wrap(source, metadata);
             Microsoft::WRL::ComPtr<ID3DBlob> blob, errors;
             HRESULT hr = D3DCompile(wrapped.data(), wrapped.size(), nullptr, nullptr, nullptr, "main", "ps_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
             if (FAILED(hr)) throw std::runtime_error("HLSL compilation failed:\n" + (errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()), std::min<size_t>(errors->GetBufferSize(), 16384)) : std::string{}));
+            (void)shader_source::inspect_bindings(std::string(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize()), &metadata.schema);
         }
     }
     // Stage::commit already validates the complete payload before publication.
-    const bool hdr = outExt == ".swp" ? swp::parse(read(out, swp::MaxPackage)).hdr : outExt == ".hlsl" && swcolor::authored_color(source) == swcolor::AuthoredColor::HDR_linear;
+    const bool hdr = outExt == ".swp" ? swp::parse(read(out, swp::MaxPackage)).hdr : outExt == ".hlsl" && swcolor::authored_metadata(source).description.color == swcolor::AuthoredColor::HDR_linear;
     check_cancel(stop);
     return stage.commit(title, hdr);
 }

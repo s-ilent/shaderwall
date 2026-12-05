@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <cctype>
+#include "shader_parameters.h"
 namespace swcolor {
 enum class AuthoredColor { SDR_sRGB,
     SDR_linear,
@@ -14,7 +15,12 @@ struct AuthoredDescription {
     AuthoredColor color;
     Gamut gamut;
 };
-inline AuthoredDescription authored_description(const std::string& source) {
+struct AuthoredMetadata {
+    AuthoredDescription description;
+    swparam::Schema schema;
+};
+inline AuthoredMetadata authored_metadata(const std::string& source) {
+    swparam::Schema schema;
     std::string s;
     for (size_t i = source.compare(0, 3, "\xef\xbb\xbf") == 0 ? 3 : 0; i < source.size(); ++i) {
         if (source[i] == '\\' && i + 1 < source.size()) {
@@ -55,7 +61,11 @@ inline AuthoredDescription authored_description(const std::string& source) {
             std::string tag, name, extra;
             if (words >> tag && tag == "@shaderwall") {
                 if (code || lineContent || !(words >> name)) throw std::runtime_error("ShaderWall declarations must precede Image code");
-                if (name == "hdr" && !hdr && !(words >> extra))
+                if (name == "param" || name == "cursor") {
+                    std::string rest;
+                    std::getline(words, rest);
+                    swparam::declaration(schema, name, rest);
+                } else if (name == "hdr" && !hdr && !(words >> extra))
                     hdr = true;
                 else if (name == "encoding" && !linear && words >> extra && extra == "linear" && !(words >> extra))
                     linear = true;
@@ -80,7 +90,14 @@ inline AuthoredDescription authored_description(const std::string& source) {
         ++i;
     }
     if (!hdr && gamut != Gamut::Rec709) throw std::runtime_error("Wide gamut currently requires HDR output");
-    return {hdr ? AuthoredColor::HDR_linear : (linear ? AuthoredColor::SDR_linear : AuthoredColor::SDR_sRGB), gamut};
+    return {{hdr ? AuthoredColor::HDR_linear : (linear ? AuthoredColor::SDR_linear : AuthoredColor::SDR_sRGB), gamut}, std::move(schema)};
+}
+// The legacy production wrapper cannot bind these inputs yet. Reject rather than
+// compile a shader with silently ignored metadata or uninitialised constants.
+inline AuthoredDescription authored_description(const std::string& source) {
+    auto metadata = authored_metadata(source);
+    if (!metadata.schema.empty()) throw std::runtime_error("Shader parameters and cursor are not supported by this renderer yet");
+    return metadata.description;
 }
 inline AuthoredColor authored_color(const std::string& source) {
     return authored_description(source).color;

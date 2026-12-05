@@ -11,5 +11,9 @@ if errorlevel 1 (
 )
 set "ZIG_IMGUI=-Dimgui=false"
 if exist third_party\imgui\manifest.json set "ZIG_IMGUI=-Dimgui=true"
-zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_IMGUI% || exit /b 1
+rem SHADERWALL_JOBS bounds parallelism; a busy desktop can exhaust process
+rem creation resources when every test executable compiles at once.
+set "ZIG_JOBS="
+if defined SHADERWALL_JOBS set "ZIG_JOBS=-j%SHADERWALL_JOBS%"
+zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% || exit /b 1
 exit /b 0

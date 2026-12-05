@@ -424,7 +424,7 @@ struct Editor {
             preview = std::move(replacement);
             previewPath = p;
             previewHdr = candidate.type == shader_source::Kind::Hlsl
-                ? swcolor::authored_color(candidate.source) == swcolor::AuthoredColor::HDR_linear
+                ? swcolor::authored_metadata(candidate.source).description.color == swcolor::AuthoredColor::HDR_linear
                 : candidate.type == shader_source::Kind::Package ? swp::parse(candidate.source).hdr
                                                                  : hdr;
             status = "Embedded preview started (320 x 180, up to 5 FPS for 15 seconds).";
@@ -1061,6 +1061,57 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
         p.renderer->render({320, 180, 1, 0, 0, 0, {0, 0}});
         c->OMSetRenderTargets(0, nullptr, nullptr);
         if (sample(p.image.Get()) != std::array<unsigned char, 4>{0, 255, 0, 255}) throw std::runtime_error("Replacement pixel mismatch");
+    }
+    {
+        source.source = R"(// @shaderwall param float gain 0.25 0 1 "Gain"
+// @shaderwall param int count 1 0 4 "Count"
+// @shaderwall param bool enabled true "Enabled"
+// @shaderwall param enum mode 1 "Mode" "A" "B"
+// @shaderwall param color tint 1 0 0 "Tint"
+void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count)*.25, swParam_enabled && swParam_mode==1 ? swParam_tint.r : 0, 1);})";
+        swpreview::Preview a(d, c, source), b(d, c, source);
+        auto draw = [&](swpreview::Preview& p) {
+            p.renderer->render({320, 180, 1, 0, 0, 0, {0, 0}});
+            p.renderer->cadence.presented_ok();
+            c->OMSetRenderTargets(0, nullptr, nullptr);
+            return sample(p.image.Get());
+        };
+        auto* shader = a.renderer->ps.Get();
+        auto base = draw(a);
+        if (base != std::array<unsigned char, 4>{64, 64, 255, 255} || a.renderer->needs_frame() || a.renderer->inputs.parameters.Get() == b.renderer->inputs.parameters.Get()) throw std::runtime_error("Native parameter defaults/static state");
+        const swparam::Overrides values{{"gain", .75f}, {"count", int32_t(2)}, {"enabled", true}, {"mode", int32_t(1)}, {"tint", swparam::Color{.5f, 0, 0}}};
+        if (!a.renderer->set_parameters(values) || !a.renderer->needs_frame() || a.renderer->ps.Get() != shader) throw std::runtime_error("Parameter edit did not rearm static shader");
+        auto pixel = draw(a);
+        if (pixel != std::array<unsigned char, 4>{191, 128, 55, 255} || draw(b) != base || a.renderer->set_parameters(values) || a.renderer->needs_frame()) throw std::runtime_error("Native parameter values or independent output mismatch");
+        bool rejected = false;
+        try {
+            a.renderer->set_parameters({{"gain", 2.f}});
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        if (!rejected || a.renderer->needs_frame() || draw(a) != pixel) throw std::runtime_error("Rejected parameter edit changed output");
+        auto code = compile(swnative::wrap(source.source), "ps_5_0");
+        rejected = false;
+        try {
+            (void)shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()));
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        if (!rejected) throw std::runtime_error("Raw DXBC accepted metadata-dependent parameters");
+        a.renderer->set_parameters({});
+        if (!a.renderer->needs_frame() || draw(a) != base) throw std::runtime_error("Parameter reset failed");
+        Microsoft::WRL::ComPtr<ID3D11Buffer> bound;
+        c->PSGetConstantBuffers(swparam::parameterSlot, 1, &bound);
+        if (bound) throw std::runtime_error("Parameter buffer retained by context");
+        source.source = "// @shaderwall cursor\nvoid mainImage(out float4 c,float2 p){c=float4(iCursor/float2(320,180),(iCursorValid!=0 && (iCursorButtons&1)!=0) ? 1.0 : 0.0,1);}";
+        a.renderer->load_text(source.source);
+        if (!a.renderer->uses_cursor() || a.renderer->cadence.renderOnce || draw(a) != std::array<unsigned char, 4>{0, 0, 0, 255}) throw std::runtime_error("Cursor default or cadence mismatch");
+        a.renderer->set_cursor({160, 90, 1, 1});
+        if (draw(a) != std::array<unsigned char, 4>{128, 128, 255, 255}) throw std::runtime_error("Cursor injected values mismatch");
+        a.renderer->set_cursor({320, 90, 1, 1});
+        if (draw(a) != std::array<unsigned char, 4>{0, 0, 0, 255}) throw std::runtime_error("Invalid cursor not neutralized");
+        a.renderer->load_text("void mainImage(out float4 c,float2 p){c=float4(0,0,0,1);}");
+        if (a.renderer->uses_cursor() || a.renderer->inputs.parameters || a.renderer->inputs.cursorBuffer) throw std::runtime_error("Legacy shader retained input buffers");
     }
     {
         source.source = "// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=float4(0.25,0.5,0.1,1);}";

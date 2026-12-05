@@ -101,7 +101,7 @@ inline void validate_payload(const fs::path& p, bool hdr) {
     if (data.empty()) throw std::runtime_error("Empty wallpaper");
     if (e == ".swp")
         swp::require_authored_mode(swp::parse(data), hdr);
-    else if (e == ".hlsl" && (swcolor::authored_color(data) == swcolor::AuthoredColor::HDR_linear) != hdr)
+    else if (e == ".hlsl" && (swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
         throw std::runtime_error("Library metadata does not match authored shader");
     else if (e == ".dxbc" && (data.size() < 32 || data.compare(0, 4, "DXBC")))
         throw std::runtime_error("Invalid DXBC header");

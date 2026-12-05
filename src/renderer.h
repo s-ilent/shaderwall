@@ -1,5 +1,6 @@
 #pragma once
 #include "static_reflection.h"
+#include "native_inputs.h"
 // Shared renderer.
 static ComPtr<ID3DBlob> compile(const std::string& src, const char* target) {
     ComPtr<ID3DBlob> blob, errors;
@@ -37,6 +38,7 @@ struct Renderer {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
+    swparam::NativeInputs inputs;
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
     bool displayBound = false, lutBound = false;
     unsigned lutSlot = 0;
@@ -172,6 +174,7 @@ struct Renderer {
             release_shader_bindings();
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
+            std::swap(inputs, staged->inputs);
             displayBound = staged->displayBound;
             lutBound = staged->lutBound;
             lutSlot = staged->lutSlot;
@@ -332,11 +335,24 @@ struct Renderer {
         ctx->PSSetShader(nullptr, nullptr, 0);
         ID3D11Buffer* empty = nullptr;
         ctx->PSSetConstantBuffers(1, 1, &empty);
+        inputs.unbind(ctx.Get());
+    }
+    bool set_parameters(const swparam::Overrides& values) {
+        if (!inputs.set_parameters(ctx.Get(), values)) return false;
+        cadence.presented = false;
+        return true;
+    }
+    bool uses_cursor() const noexcept { return bool(inputs.cursorBuffer); }
+    void set_cursor(swparam::Cursor value) {
+        if (value.x >= static_cast<float>(w) || value.y >= static_cast<float>(h)) value = {};
+        inputs.set_cursor(ctx.Get(), value);
     }
     void load_text(const std::string& source) {
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
-        auto code = compile(swnative::wrap(source), "ps_5_0");
-        auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()));
+        auto metadata = swcolor::authored_metadata(source);
+        auto code = compile(swnative::wrap(source, metadata), "ps_5_0");
+        auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()), &metadata.schema);
+        swparam::NativeInputs nextInputs(dev.Get(), std::move(metadata.schema), bindings.parameters, bindings.cursor);
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
@@ -350,11 +366,12 @@ struct Renderer {
         ps = candidate;
         shaderLease = std::move(lease);
         dateBuffer.Reset();
+        inputs = std::move(nextInputs);
         displayBound = bindings.display;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
         if (!lutBound) colorLut.reset();
-        classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize()));
+        classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize(), false, bindings.parameters));
     }
     void load_prepared(const shader_source::Loaded& shader) {
         if (shader.type == shader_source::Kind::Hlsl) {
@@ -377,6 +394,7 @@ struct Renderer {
             ps.Reset();
             shaderLease.reset();
             dateBuffer.Reset();
+            inputs = {};
             displayBound = false;
             lutBound = false;
             lutSlot = 0;
@@ -407,6 +425,7 @@ struct Renderer {
         ps = candidate;
         shaderLease = std::move(lease);
         dateBuffer = extra;
+        inputs = {};
         displayBound = bindings.display;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
@@ -445,9 +464,11 @@ struct Renderer {
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
             if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo, lutSlot, shared ? &shared->immutable.luts : nullptr);
+            inputs.bind(ctx.Get());
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);
+            inputs.unbind(ctx.Get());
             if (lutBound) swcolor::DisplayLut::unbind(ctx.Get());
             if (slot) timing->end(ctx.Get(), slot);
         }

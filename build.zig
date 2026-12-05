@@ -150,6 +150,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "hdr_abi_test", .wide = true },
         .{ .name = "hdr_portable_test", .wide = false },
         .{ .name = "hdr_swapchain_test", .wide = false },
+        .{ .name = "shader_parameters_test", .wide = false },
         .{ .name = "library_test", .wide = false },
         .{ .name = "metrics_test", .wide = false },
         .{ .name = "multi_test", .wide = false },

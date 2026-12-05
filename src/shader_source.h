@@ -3,9 +3,11 @@
 // Included by main.cpp after Windows and standard library declarations.
 #include <cwctype>
 #include <utility>
+#include <string_view>
 #include <d3d11shader.h>
 #include "file_io.h"
 #include "package.h"
+#include "shader_parameters.h"
 namespace shader_source {
 using Path = std::filesystem::path;
 enum class Kind { Hlsl,
@@ -178,8 +180,45 @@ inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
 struct Bindings {
     bool date = false, display = false, lut = false;
     unsigned lutSlot = 0;
+    bool parameters = false, cursor = false;
 };
-inline Bindings inspect_bindings(const std::string& bytes) {
+// Metadata-dependent registers are accepted only for native source with its schema.
+inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHADER_BUFFER_DESC& buffer, unsigned slot, const swparam::Schema& schema) {
+    const bool parameters = slot == swparam::parameterSlot;
+    const size_t limit = parameters ? schema.parameters.size() * sizeof(swparam::Slot) : sizeof(swparam::Cursor);
+    if (!limit || (!parameters && !schema.cursor) || buffer.Type != D3D_CT_CBUFFER || !buffer.Name || std::string_view(buffer.Name) != (parameters ? "SWParameters" : "SWCursor") || !buffer.Variables || buffer.Size > limit || buffer.Size % 16 != 0) throw std::runtime_error("Shader input buffer ABI mismatch");
+    bool used = false;
+    for (UINT i = 0; i < buffer.Variables; ++i) {
+        auto* var = cb->GetVariableByIndex(i);
+        D3D11_SHADER_VARIABLE_DESC v{};
+        D3D11_SHADER_TYPE_DESC t{};
+        if (!var || FAILED(var->GetDesc(&v)) || !v.Name || !var->GetType() || FAILED(var->GetType()->GetDesc(&t))) throw std::runtime_error("Shader input reflection failed");
+        UINT offset = 0, columns = 1;
+        D3D_SHADER_VARIABLE_TYPE type = D3D_SVT_UINT;
+        if (parameters) {
+            size_t index = 0;
+            while (index < schema.parameters.size() && "swParam_" + schema.parameters[index].key != v.Name) ++index;
+            if (index == schema.parameters.size()) throw std::runtime_error("Unknown reflected shader parameter");
+            const auto kind = schema.parameters[index].kind;
+            offset = static_cast<UINT>(index * sizeof(swparam::Slot));
+            type = kind == swparam::Kind::Float || kind == swparam::Kind::Color ? D3D_SVT_FLOAT : kind == swparam::Kind::Bool ? D3D_SVT_UINT
+                                                                                                                              : D3D_SVT_INT;
+            columns = kind == swparam::Kind::Color ? 3u : 1u;
+        } else if (std::string_view(v.Name) == "iCursor") {
+            type = D3D_SVT_FLOAT;
+            columns = 2;
+        } else if (std::string_view(v.Name) == "iCursorValid")
+            offset = 8;
+        else if (std::string_view(v.Name) == "iCursorButtons")
+            offset = 12;
+        else
+            throw std::runtime_error("Unknown reflected cursor field");
+        if (v.StartOffset != offset || v.Size != columns * 4 || v.StartOffset > buffer.Size || v.Size > buffer.Size - v.StartOffset || t.Type != type || t.Class != (columns == 1 ? D3D_SVC_SCALAR : D3D_SVC_VECTOR) || t.Rows != 1 || t.Columns != columns || t.Elements || t.Members) throw std::runtime_error("Shader input field ABI mismatch");
+        used |= (v.uFlags & D3D_SVF_USED) != 0;
+    }
+    if (!used) throw std::runtime_error("Ambiguous shader input reflection");
+}
+inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema* schema = nullptr) {
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Expected ShaderWall SM5 DXBC bytecode");
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;
     if (FAILED(D3DReflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(reflection.GetAddressOf())))) throw std::runtime_error("Cannot reflect DXBC; use ShaderWall compiler output with reflection retained");
@@ -198,12 +237,20 @@ inline Bindings inspect_bindings(const std::string& bytes) {
             lutSampler = bind.BindPoint;
             continue;
         }
-        if (bind.Type != D3D_SIT_CBUFFER || (bind.BindPoint > 1 && bind.BindPoint != 7)) throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports b0/b1/b7 and host LUT t8/s8 or t9/s9)");
+        if (bind.Type != D3D_SIT_CBUFFER || !bind.Name) throw std::runtime_error("Unsupported shader resource binding");
         auto* cb = reflection->GetConstantBufferByName(bind.Name);
         D3D11_SHADER_BUFFER_DESC buffer{};
-        if (!cb || FAILED(cb->GetDesc(&buffer)) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
-        result.date |= bind.BindPoint == 1;
-        result.display |= bind.BindPoint == 7;
+        if (!cb || FAILED(cb->GetDesc(&buffer))) throw std::runtime_error("DXBC constant-buffer reflection failed");
+        if (bind.BindPoint == swparam::parameterSlot || bind.BindPoint == swparam::cursorSlot) {
+            if (!schema) throw std::runtime_error("Shader input metadata required; raw DXBC does not support b3/b4");
+            inspect_input_buffer(cb, buffer, bind.BindPoint, *schema);
+            result.parameters |= bind.BindPoint == swparam::parameterSlot;
+            result.cursor |= bind.BindPoint == swparam::cursorSlot;
+        } else {
+            if ((bind.BindPoint > 1 && bind.BindPoint != 7) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
+            result.date |= bind.BindPoint == 1;
+            result.display |= bind.BindPoint == 7;
+        }
     }
     if (lutTexture != lutSampler || (lutTexture && !result.display)) throw std::runtime_error("Incomplete colour LUT binding");
     result.lut = lutTexture != 0;

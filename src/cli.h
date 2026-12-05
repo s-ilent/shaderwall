@@ -57,7 +57,8 @@ inline void require_decimal(const std::wstring& v) {
     }
     if (i != n) throw std::runtime_error("Invalid numeric argument");
 }
-template<class T> inline T numeric(const std::wstring& v) {
+template <class T>
+inline T numeric(const std::wstring& v) {
     require_decimal(v);
     std::wistringstream in(v);
     in.imbue(std::locale::classic());

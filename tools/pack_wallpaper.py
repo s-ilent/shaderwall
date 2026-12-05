@@ -30,8 +30,10 @@ class Resource(NamedTuple):
 
 def resource(source, idx, scales):
     d = c.source_declarations(source)
+    c.channel_expectations(d)
+    d = {name: args for name, args in d.items() if name not in c.CHANNEL_KEYS}
     if idx == 4:
-        c.image_hdr(source)
+        c.image_hdr(source, allow_channels=True)
         d = {}
     if set(d) - {'format', 'scale', 'size'}:
         raise ValueError('Unknown ShaderWall buffer declaration: ' + ', '.join(sorted(set(d) - {'format', 'scale', 'size'})))
@@ -94,6 +96,8 @@ def parse(obj, asset_map, root, scales, hdr=False):
     assets, asset_ids, passes = [], {}, []
     asset_bytes = 16 + 88 * len(by_id)  # header and fixed pass records
     for idx,p in sorted(by_id.items()):
+        desc = resource(p['code'], idx, scales)
+        expectations = c.channel_expectations(c.source_declarations(p['code']))
         channels = [(0,0,0,0)] * 4
         inputs=p.get('inputs', [])
         if not isinstance(inputs,list) or not all(isinstance(inp,dict) for inp in inputs): raise ValueError('Invalid inputs array')
@@ -105,11 +109,14 @@ def parse(obj, asset_map, root, scales, hdr=False):
             if filt is None or wrap is None: raise ValueError('Unsupported sampler filter/wrap')
             flip = flag(sampler.get('vflip',False))
             srgb = flag(sampler.get('srgb',False))
+            expectation = expectations.get(ch)
             if typ == 'buffer':
                 key = str(inp.get('id'))
                 if key not in outputs: raise ValueError('Unresolved buffer ID: '+key)
                 # Buffer rows are stored in GLSL logical order, not conventional image order.
                 if flip or srgb: raise ValueError('Explicit buffer vflip/sRGB is unsupported')
+                if expectation not in (None, 'data'):
+                    raise ValueError(f'Channel {ch}: buffer samples are data; colour decoding requires a texture or cubemap')
                 channels[ch] = (1,outputs[key],filt,wrap)
             elif typ in ('texture','cubemap'):
                 kind = 2 if typ == 'texture' else 3
@@ -119,6 +126,12 @@ def parse(obj, asset_map, root, scales, hdr=False):
                 if entry is None: raise ValueError('Missing local asset mapping for '+str(key))
                 files = [entry] if isinstance(entry,str) else entry
                 if not isinstance(files,list) or len(files)!=(1 if kind==2 else 6) or not all(isinstance(x,str) for x in files): raise ValueError('Texture needs one path; cube needs six +X,-X,+Y,-Y,+Z,-Z paths')
+                # The header describes what the shader expects to sample.
+                # An explicit expectation supersedes the Shadertoy sampler's
+                # sRGB flag; an omitted expectation retains its original value.
+                # The existing sRGB texture view decodes before filtering.
+                if expectation is not None:
+                    srgb = int(expectation == 'linear')
                 flags = flip | (srgb << 1)
                 ident = (kind,flags,tuple(files))
                 if ident not in asset_ids:
@@ -136,7 +149,8 @@ def parse(obj, asset_map, root, scales, hdr=False):
                     asset_ids[ident]=len(assets);assets.append((kind,flags,faces))
                 channels[ch]=(kind,asset_ids[ident],filt,wrap)
             else: raise ValueError('Unsupported channel type: '+str(typ))
-        desc = resource(p['code'], idx, scales)
+        if any(not channels[ch][0] for ch in expectations):
+            raise ValueError('ShaderWall channel expectation has no input binding')
         passes.append((idx,desc,channels,wrap_pass(common or '',p['code'],idx,channels,hdr)))
     return assets,passes
 
@@ -158,15 +172,15 @@ layout(location=0) out vec4 sw_color;
     # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
     # and texelFetch() work without rewriting user source. Image is top-down.
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
-    output=('vec4(' + (c.HDR_OUTPUT if c.image_hdr(source) or hdr else c.SDR_OUTPUT) + ',1.0)') if idx==4 else 'c'
+    output=('vec4(' + (c.HDR_OUTPUT if c.image_hdr(source, allow_channels=True) or hdr else c.SDR_OUTPUT) + ',1.0)') if idx==4 else 'c'
     header += c.COLOR_LIBRARY
-    if idx == 4 and (c.image_hdr(source) or hdr): header += c.lut_library()
+    if idx == 4 and (c.image_hdr(source, allow_channels=True) or hdr): header += c.lut_library()
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
 
 def image_hdr(obj):
     if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
     if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
-    return c.image_hdr(next(p['code'] for p in obj['renderpass'] if p['type'] == 'image'))
+    return c.image_hdr(next(p['code'] for p in obj['renderpass'] if p['type'] == 'image'), allow_channels=True)
 
 
 def encode(assets,passes,hdr=False):

@@ -189,10 +189,27 @@ def source_declarations(source):
     return declarations
 
 
-def image_hdr(source):
+CHANNEL_KEYS = {f'channel{i}' for i in range(4)}
+
+
+def channel_expectations(declarations):
+    """Return explicitly requested sampled encodings, keyed by channel index."""
+    result = {}
+    for name in CHANNEL_KEYS.intersection(declarations):
+        args = declarations[name]
+        if len(args) != 1 or args[0] not in ('linear', 'srgb', 'data'):
+            raise ValueError(f'Expected @shaderwall {name} linear|srgb|data')
+        result[int(name[-1])] = args[0]
+    return result
+
+
+def image_hdr(source, *, allow_channels=False):
     declarations = source_declarations(source)
-    if set(declarations) - {'hdr'} or declarations.get('hdr', []):
-        raise ValueError('Image supports only the standalone @shaderwall hdr declaration')
+    allowed = {'hdr'} | (CHANNEL_KEYS if allow_channels else set())
+    if set(declarations) - allowed or declarations.get('hdr', []):
+        raise ValueError('Invalid Image declaration (hdr and bound channel expectations only)')
+    if allow_channels:
+        channel_expectations(declarations)
     return 'hdr' in declarations
 
 

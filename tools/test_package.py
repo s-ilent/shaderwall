@@ -55,6 +55,58 @@ class PackageTests(unittest.TestCase):
         self.obj['Shader']['renderpass'][0]['inputs'][0]['sampler']['filter']='magic';self.assertRaises(ValueError,self.parse)
     def test_srgb(self):
         self.obj['Shader']['renderpass'][0]['inputs'][1]['sampler']['srgb']='true';a,b=self.parse();self.assertTrue(any(flags==3 for kind,flags,faces in a))
+    def test_source_channel_expectations(self):
+        image = self.obj['Shader']['renderpass'][0]
+        original = image['code']
+        # Default sampling preserves the export flag; the explicit contract wins.
+        for expected, json_srgb, flag in [('linear', False, 3), ('srgb', True, 1), ('data', True, 1), (None, True, 3), (None, False, 1)]:
+            with self.subTest(expected=expected, json_srgb=json_srgb):
+                image['code'] = (f'// @shaderwall channel1 {expected}\n' if expected else '') + original
+                image['inputs'][1]['sampler']['srgb'] = json_srgb
+                assets, passes = self.parse()
+                self.assertEqual(assets[passes[-1][2][1][1]][1], flag)
+        # The fixture decodes an image in a Buffer pass through its source header.
+        assets, passes = self.parse()
+        self.assertEqual(assets[passes[3][2][1][1]][1], 2)
+
+    def test_same_image_different_sampling(self):
+        image = self.obj['Shader']['renderpass'][0]
+        image['inputs'][1]['src'] = '/fixture/srgb.png'
+        image['inputs'][1]['sampler']['vflip'] = False
+        image['code'] = '// @shaderwall channel1 data\n' + image['code']
+        assets, passes = self.parse()
+        decoded = passes[3][2][1][1]
+        raw = passes[4][2][1][1]
+        self.assertNotEqual(decoded, raw)
+        self.assertEqual(assets[decoded][2], assets[raw][2])
+        self.assertEqual((assets[decoded][1], assets[raw][1]), (2, 0))
+
+    def test_cube_and_buffer_expectations(self):
+        image = self.obj['Shader']['renderpass'][0]
+        image['code'] = '// @shaderwall channel0 data\n// @shaderwall channel2 linear\n' + image['code']
+        assets, passes = self.parse()
+        self.assertEqual(passes[-1][2][0][0], 1)
+        self.assertEqual(assets[passes[-1][2][2][1]][:2], (3, 2))
+
+    def test_invalid_channel_expectations(self):
+        image = self.obj['Shader']['renderpass'][0]
+        original = image['code']
+        for declaration in ('channel0 linear', 'channel0 srgb', 'channel4 data',
+                            'channel1', 'channel1 xyz', 'channel1 linear extra',
+                            'channel1 data\n// @shaderwall channel1 linear'):
+            with self.subTest(declaration=declaration), self.assertRaises(ValueError):
+                image['code'] = '// @shaderwall ' + declaration + '\n' + original
+                self.parse()
+        buffer = self.obj['Shader']['renderpass'][2]  # Buffer C has no inputs.
+        image['code'] = original
+        buffer['code'] = '// @shaderwall channel0 data\n' + buffer['code']
+        with self.assertRaisesRegex(ValueError, 'no input binding'):
+            self.parse()
+        source = '// @shaderwall channel0 linear\nvoid mainImage(out vec4 c, vec2 p){c=vec4(0);}'
+        with self.assertRaises(ValueError): p.c.wrap(source, 'glsl')
+        with self.assertRaisesRegex(ValueError, 'no input binding'):
+            p.parse({'renderpass': [{'type': 'image', 'code': source}]}, {}, self.d, {})
+
     def test_buffer_srgb_rejected(self):
         self.obj['Shader']['renderpass'][0]['inputs'][0]['sampler']['srgb']='true';self.assertRaises(ValueError,self.parse)
     def test_scale(self):

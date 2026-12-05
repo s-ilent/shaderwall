@@ -33,7 +33,7 @@ def generate(d):
     cc=p('buffer','Buffer C','// @shaderwall format r16f\n// @shaderwall size 1 1\nvoid mainImage(out vec4 c, vec2 p){c=vec4(float(iFrame+1)*0.125,3,4,5);}',[],12)
     # D checks float-target mipmaps; its red value is the average of A's horizontal gradient.
     png(d/'srgb.png',1,1,[[128,128,128,255]])
-    dd=p('buffer','Buffer D','// @shaderwall format rg16f\nvoid mainImage(out vec4 c,vec2 p){c=vec4(textureLod(iChannel0,vec2(0.5),2.0).g,texelFetch(iChannel1,ivec2(0),0).r,0,1);}',[buf(0,10),asset(1,'texture','/fixture/srgb.png',filter='nearest',wrap='clamp',srgb='true')],13)
+    dd=p('buffer','Buffer D','// @shaderwall format rg16f\n// @shaderwall channel1 linear\nvoid mainImage(out vec4 c,vec2 p){c=vec4(textureLod(iChannel0,vec2(0.5),2.0).g,texelFetch(iChannel1,ivec2(0),0).r,0,1);}',[buf(0,10),asset(1,'texture','/fixture/srgb.png',filter='nearest',wrap='clamp')],13)
     dd['inputs'][0]['sampler']['filter']='mipmap'
     img=p('image','Image','''void mainImage(out vec4 c, vec2 p) {
     vec4 b=texelFetch(iChannel0,ivec2(p),0);

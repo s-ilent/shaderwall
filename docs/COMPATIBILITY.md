@@ -24,12 +24,12 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 
 | Input | Status and restriction |
 |---|---|
-| HLSL SM5 `mainImage` | Native. SDR path clamps the final RGB value. |
+| HLSL SM5 `mainImage` | Native. Host-generated Image colour transform. |
 | GLSL `mainImage` | Offline glslang/SPIRV-Cross/fxc translation. No standalone channel bindings. |
 | Shadertoy JSON | Direct for Image plus optional Common; no channels. |
-| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP/SWPH. |
-| Precompiled DXBC | ShaderWall ABI with reflection required. HDR interpretation is explicit. |
-| SWP1 / SWPH | Self-contained compiled graph. The package mode must match the output mode. |
+| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP5. |
+| Precompiled DXBC | ShaderWall ABI with reflection required. Authored colour cannot be inferred from raw bytecode. |
+| SWP5 | Self-contained compiled graph. Authored colour is independent of display mode. |
 | Common, Buffer A–D, Image | Supported and covered by the graph validator. |
 | Texture inputs | WIC-decoded assets with declared filtering, wrap, flip and sRGB. |
 | Feedback and mipmaps | Supported, with allocated history where required. |
@@ -38,9 +38,29 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 | `#include`, `#version`, `#extension` in snippets | Rejected by the wrapper. Arbitrary standalone GLSL programs are not accepted. |
 | Physical luminance and gamut | Unverified. Compositor output and panel response differ from encoded scRGB values. |
 
-SDR output is gamma-encoded RGB. HDR output must intentionally emit linear scRGB, where 1.0 is nominally 80 nits. An SDR shader does not become an HDR shader because the output mode changed.
+Unmarked Image output is sRGB Rec.709 SDR. `// @shaderwall hdr` declares linear Rec.709 HDR with 1.0 at reference white. ShaderWall owns tone mapping and presentation encoding.
 
 The GLSL pipeline is not a full WebGL implementation. Matrix and array overloads, derivatives, GLSL precision, nonstandard extensions and API-specific sampling need per-shader verification.
+
+## Input colour expectations
+
+In a Shadertoy JSON export, put optional declarations at the top of the pass source:
+
+```glsl
+// @shaderwall channel0 linear
+// @shaderwall channel1 data
+```
+
+| Expectation | Sampled values |
+|---|---|
+| `linear` | Decode an sRGB-encoded image or cubemap to linear Rec.709 before filtering. Alpha is unchanged. |
+| `srgb` | Sample the stored encoded colour values without transfer conversion. |
+| `data` | Sample raw normalized image values or numeric buffer data without colour conversion. |
+| Omitted | Preserve the export's existing sampler settings. |
+
+These declarations describe the sampled representation, not a texture storage format. An explicit declaration overrides the Shadertoy sampler's `srgb` flag for images and cubemaps. The asset map, filter, wrap and vertical flip are unchanged. A file used with different decoding expectations gets separate asset views/resources under the existing asset cache rules. Images are assumed to contain sRGB/Rec.709 colour when decoding; arbitrary embedded ICC profiles, linear HDR file formats and colour conversion of numeric buffers are not supported by this declaration. Buffer channels accept only `data` or no declaration. Common source, absent channels and standalone source without channel bindings cannot declare a channel expectation. Intermediate pass output is never automatically colour converted.
+
+The SWP5 asset flags already carry this decoding choice, so no package format change is required. Repack a shader after adding or changing its header.
 
 ## Corpus workflow
 

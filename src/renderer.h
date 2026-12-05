@@ -38,7 +38,8 @@ struct Renderer {
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
-    bool displayBound = false;
+    bool displayBound = false, lutBound = false;
+    swcolor::DisplayLut colorLut;
     ComPtr<ID3D11RenderTargetView> rt;
     HANDLE ready = nullptr;
     UINT w, h;
@@ -141,6 +142,8 @@ struct Renderer {
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
             displayBound = staged->displayBound;
+            lutBound = staged->lutBound;
+            if (!lutBound) colorLut.reset();
             graph.swap(staged->graph);
             shaderLease.swap(staged->shaderLease);
             cadence = staged->cadence;
@@ -285,6 +288,8 @@ struct Renderer {
         shaderLease = std::move(lease);
         dateBuffer.Reset();
         displayBound = bindings.display;
+        lutBound = bindings.lut;
+        if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize()));
     }
     void load_prepared(const shader_source::Loaded& shader) {
@@ -307,6 +312,8 @@ struct Renderer {
             shaderLease.reset();
             dateBuffer.Reset();
             displayBound = false;
+            lutBound = false;
+            colorLut.reset();
             classify(isStatic);
             return;
         }
@@ -333,6 +340,8 @@ struct Renderer {
         shaderLease = std::move(lease);
         dateBuffer = extra;
         displayBound = bindings.display;
+        lutBound = bindings.lut;
+        if (!lutBound) colorLut.reset();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
     void load(const fs::path& path) { load_prepared(shader_source::prepare(path, stopEvent)); }
@@ -366,9 +375,11 @@ struct Renderer {
             ctx->OMSetRenderTargets(1, &view, nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
+            if (lutBound) colorLut.bind(dev.Get(), ctx.Get(), displayInfo);
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);
+            if (lutBound) swcolor::DisplayLut::unbind(ctx.Get());
             if (slot) timing->end(ctx.Get(), slot);
         }
     }

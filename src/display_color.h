@@ -6,11 +6,25 @@
 
 namespace swcolor {
 // UnknownSDR is the older DXGI non-HDR result; it cannot distinguish WCG from SDR.
-enum class Mode : uint32_t { UnknownSDR, SDR, WCG, HDR };
-enum Field : uint32_t { ModeKnown = 1, WhiteKnown = 2, PeakKnown = 4, BlackKnown = 8, FullFrameKnown = 16, PrimariesKnown = 32, DepthKnown = 64, HeadroomKnown = 128 };
-struct XY { float x, y; };
-struct Primaries { XY red, green, blue, white; };
-inline constexpr Primaries rec709{{.64f,.33f},{.30f,.60f},{.15f,.06f},{.3127f,.3290f}};
+enum class Mode : uint32_t { UnknownSDR,
+    SDR,
+    WCG,
+    HDR };
+enum Field : uint32_t { ModeKnown = 1,
+    WhiteKnown = 2,
+    PeakKnown = 4,
+    BlackKnown = 8,
+    FullFrameKnown = 16,
+    PrimariesKnown = 32,
+    DepthKnown = 64,
+    HeadroomKnown = 128 };
+struct XY {
+    float x, y;
+};
+struct Primaries {
+    XY red, green, blue, white;
+};
+inline constexpr Primaries rec709{{.64f, .33f}, {.30f, .60f}, {.15f, .06f}, {.3127f, .3290f}};
 inline constexpr float scrgbWhiteNits = 80.f;
 inline constexpr float nominalWhiteNits = 80.f;
 struct Report {
@@ -38,13 +52,13 @@ struct DisplayDescription {
 };
 inline bool positive(float v) { return std::isfinite(v) && v > 0 && v <= 10000.f; }
 inline bool valid_xy(XY p) { return std::isfinite(p.x) && std::isfinite(p.y) && p.x >= 0 && p.y > 0 && p.x + p.y <= 1.0001f; }
-inline float cross(XY a, XY b, XY c) { return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x); }
+inline float cross(XY a, XY b, XY c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
 inline bool valid_primaries(const Primaries& p) {
     if (!valid_xy(p.red) || !valid_xy(p.green) || !valid_xy(p.blue) || !valid_xy(p.white)) return false;
-    const float area = cross(p.red,p.green,p.blue);
+    const float area = cross(p.red, p.green, p.blue);
     if (std::abs(area) < 1.e-5f) return false;
     // A valid RGB white lies inside its primary triangle. Allow rounding in OS metadata.
-    return cross(p.red,p.green,p.white)/area >= -.0001f && cross(p.green,p.blue,p.white)/area >= -.0001f && cross(p.blue,p.red,p.white)/area >= -.0001f;
+    return cross(p.red, p.green, p.white) / area >= -.0001f && cross(p.green, p.blue, p.white) / area >= -.0001f && cross(p.blue, p.red, p.white) / area >= -.0001f;
 }
 inline float windows_white_nits(uint32_t thousandths) { return static_cast<float>(thousandths) * (scrgbWhiteNits / 1000.f); }
 inline DisplayDescription describe(const Report& r) {
@@ -52,13 +66,34 @@ inline DisplayDescription describe(const Report& r) {
     d.mode = r.mode;
     if (r.mode != Mode::UnknownSDR) d.validFields |= ModeKnown;
     // In SDR the 80-nit reference is nominal; OS white scaling is only used in HDR.
-    if (d.hdr() && positive(r.whiteNits) && r.whiteNits >= 1.f) { d.whiteNits = r.whiteNits; d.validFields |= WhiteKnown; }
-    if (d.hdr() && std::isfinite(r.relativeHeadroom) && r.relativeHeadroom >= 1.f && r.relativeHeadroom <= 10000.f / d.whiteNits) { d.relativeHeadroom = r.relativeHeadroom; d.validFields |= HeadroomKnown; }
-    if (positive(r.peakNits)) { d.peakNits = r.peakNits; d.validFields |= PeakKnown; }
-    if ((d.validFields & PeakKnown) && std::isfinite(r.minNits) && r.minNits >= 0 && r.minNits < d.peakNits) { d.minNits = r.minNits; d.validFields |= BlackKnown; }
-    if ((d.validFields & PeakKnown) && positive(r.fullFrameNits) && r.fullFrameNits <= d.peakNits) { d.fullFrameNits = r.fullFrameNits; d.validFields |= FullFrameKnown; }
-    if (valid_primaries(r.primaries)) { d.primaries = r.primaries; d.validFields |= PrimariesKnown; }
-    if (r.bitDepth >= 6 && r.bitDepth <= 32) { d.bitDepth = r.bitDepth; d.validFields |= DepthKnown; }
+    if (d.hdr() && positive(r.whiteNits) && r.whiteNits >= 1.f) {
+        d.whiteNits = r.whiteNits;
+        d.validFields |= WhiteKnown;
+    }
+    if (d.hdr() && std::isfinite(r.relativeHeadroom) && r.relativeHeadroom >= 1.f && r.relativeHeadroom <= 10000.f / d.whiteNits) {
+        d.relativeHeadroom = r.relativeHeadroom;
+        d.validFields |= HeadroomKnown;
+    }
+    if (positive(r.peakNits)) {
+        d.peakNits = r.peakNits;
+        d.validFields |= PeakKnown;
+    }
+    if ((d.validFields & PeakKnown) && std::isfinite(r.minNits) && r.minNits >= 0 && r.minNits < d.peakNits) {
+        d.minNits = r.minNits;
+        d.validFields |= BlackKnown;
+    }
+    if ((d.validFields & PeakKnown) && positive(r.fullFrameNits) && r.fullFrameNits <= d.peakNits) {
+        d.fullFrameNits = r.fullFrameNits;
+        d.validFields |= FullFrameKnown;
+    }
+    if (valid_primaries(r.primaries)) {
+        d.primaries = r.primaries;
+        d.validFields |= PrimariesKnown;
+    }
+    if (r.bitDepth >= 6 && r.bitDepth <= 32) {
+        d.bitDepth = r.bitDepth;
+        d.validFields |= DepthKnown;
+    }
     return d;
 }
 inline DisplayDescription preview_display() {
@@ -72,19 +107,31 @@ struct alignas(16) DisplayInfo {
     uint32_t hdr;
     uint32_t preview, padding[3];
 };
-static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 32 && alignof(DisplayInfo) == 16 && offsetof(DisplayInfo,hdr) == 12 && offsetof(DisplayInfo,preview) == 16);
+static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 32 && alignof(DisplayInfo) == 16 && offsetof(DisplayInfo, hdr) == 12 && offsetof(DisplayInfo, preview) == 16);
 inline DisplayInfo shader_info(const DisplayDescription& d) {
     const float peak = d.effective_peak();
-    return {d.whiteNits, peak, peak/d.whiteNits, d.hdr()?1u:0u, d.preview?1u:0u, {0,0,0}};
+    return {d.whiteNits, peak, peak / d.whiteNits, d.hdr() ? 1u : 0u, d.preview ? 1u : 0u, {0, 0, 0}};
 }
 // A display capable of HDR may still be receiving SDR content. Keep the OS white,
 // but expose only the headroom available to the actual presentation target.
 inline DisplayDescription presentation_display(DisplayDescription d, bool hdrOutput) {
-    if (!hdrOutput && d.hdr()) { d.mode = Mode::SDR; d.relativeHeadroom = 0; d.validFields &= ~HeadroomKnown; }
+    if (!hdrOutput && d.hdr()) {
+        d.mode = Mode::SDR;
+        d.relativeHeadroom = 0;
+        d.validFields &= ~HeadroomKnown;
+    }
     return d;
 }
 inline bool same_info(const DisplayInfo& a, const DisplayInfo& b) {
     return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview;
+}
+// Only the destination white/peak affect the baked transform. All SDR targets
+// share the same nominal mapping; preview and presentation flags are not keys.
+inline DisplayInfo lut_target(DisplayInfo info) {
+    return info.hdr ? DisplayInfo{info.whiteNits, info.peakNits, info.headroom, 1, 0, {0, 0, 0}} : DisplayInfo{250, 250, 1, 0, 0, {0, 0, 0}};
+}
+inline bool same_lut_target(const DisplayInfo& a, const DisplayInfo& b) {
+    return a.hdr == b.hdr && a.whiteNits == b.whiteNits && a.peakNits == b.peakNits;
 }
 inline const wchar_t* mode_name(Mode m) {
     switch (m) {

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include "package.h"
 #include "display_color.h"
+#include "color_lut_win.h"
 #include "gpu_timing.h"
 #include "immutable_cache.h"
 namespace swgraph {
@@ -25,7 +26,7 @@ struct alignas(16) Channels {
 };
 static_assert(sizeof(Channels) == 80);
 struct Binding {
-    bool date = false, channels = false, display = false;
+    bool date = false, channels = false, display = false, lut = false;
 };
 inline Binding inspect(const swp::Pass& p) {
     ComPtr<ID3D11ShaderReflection> ref;
@@ -33,6 +34,7 @@ inline Binding inspect(const swp::Pass& p) {
     D3D11_SHADER_DESC desc{};
     check(ref->GetDesc(&desc), "Graph reflection description");
     Binding b;
+    bool lutTexture = false, lutSampler = false;
     if (D3D11_SHVER_GET_TYPE(desc.Version) != D3D11_SHVER_PIXEL_SHADER) throw std::runtime_error("SWP requires pixel shaders");
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC d{};
@@ -48,6 +50,16 @@ inline Binding inspect(const swp::Pass& p) {
             b.channels |= d.BindPoint == 2;
             b.display |= d.BindPoint == 7;
         } else if (d.Type == D3D_SIT_TEXTURE || d.Type == D3D_SIT_SAMPLER) {
+            if (p.id == 4 && d.BindPoint == 8) {
+                if (d.Type == D3D_SIT_SAMPLER) {
+                    lutSampler = true;
+                    continue;
+                }
+                if (d.Dimension == D3D_SRV_DIMENSION_TEXTURE3D) {
+                    lutTexture = true;
+                    continue;
+                }
+            }
             if (d.BindPoint < 3 || d.BindPoint > 6 || !p.channels[d.BindPoint - 3].kind) throw std::runtime_error("Graph channel register mismatch");
             if (d.Type == D3D_SIT_TEXTURE) {
                 auto expected = p.channels[d.BindPoint - 3].kind == 3 ? D3D_SRV_DIMENSION_TEXTURECUBE : D3D_SRV_DIMENSION_TEXTURE2D;
@@ -56,6 +68,8 @@ inline Binding inspect(const swp::Pass& p) {
         } else
             throw std::runtime_error("Unsupported graph shader binding");
     }
+    if (lutTexture != lutSampler || (lutTexture && !b.display)) throw std::runtime_error("Incomplete graph colour LUT binding");
+    b.lut = lutTexture;
     return b;
 }
 struct ComScope {
@@ -172,6 +186,7 @@ class Graph {
     std::vector<Pass> passes;
     ComPtr<ID3D11Buffer> frameCB, dateCB, channelCB, displayCB;
     swcolor::DisplayInfo lastDisplay{};
+    swcolor::DisplayLut colorLut;
     uint32_t frame = 0;
     float origin = 0;
     uint64_t allocated = 0;
@@ -272,6 +287,7 @@ class Graph {
 
   public:
     std::array<bool, 5> ids{};
+    unsigned lut_bakes() const { return colorLut.bake_count(); }
     Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height) {
         auto plan = swp::plan(package);
         passes.reserve(package.passes.size());
@@ -283,6 +299,7 @@ class Graph {
             q.id = p.id;
             q.channel = p.channels;
             q.binding = inspect(p);
+            if (q.binding.lut) budget(swcolor::lutSize, swcolor::lutSize, 8, swcolor::lutSize, false);
             date |= q.binding.date;
             channels |= q.binding.channels;
             display |= q.binding.display;
@@ -414,10 +431,12 @@ class Graph {
             ctx->OMSetRenderTargets(1, &target, nullptr);
             ctx->PSSetShaderResources(3, 4, views);
             ctx->PSSetSamplers(3, 4, samplers);
+            if (p.binding.lut) colorLut.bind(dev, ctx, display);
             ctx->PSSetShader(p.ps.Get(), nullptr, 0);
             if (slot) timing->pass_start(ctx, slot, p.id);
             ctx->Draw(3, 0);
             if (slot) timing->pass_end(ctx, slot, p.id);
+            if (p.binding.lut) swcolor::DisplayLut::unbind(ctx);
             ctx->PSSetShaderResources(3, 4, nulls);
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
             if (dest) {

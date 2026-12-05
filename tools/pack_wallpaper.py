@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP4.
+"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP5.
 No downloads. All source and textures are supplied locally.
 """
 import argparse
@@ -160,7 +160,7 @@ layout(location=0) out vec4 sw_color;
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
     output=('vec4(' + (c.HDR_OUTPUT if c.image_hdr(source) or hdr else c.SDR_OUTPUT) + ',1.0)') if idx==4 else 'c'
     header += c.COLOR_LIBRARY
-    if idx == 4 and (c.image_hdr(source) or hdr): header += c.gt7_library()
+    if idx == 4 and (c.image_hdr(source) or hdr): header += c.lut_library()
     return header+'\n#line 1 1\n'+common+'\n#line 1 2\n'+source+f'\n#line 1 3\nvoid main() {{ vec4 c=vec4(0,0,0,1); mainImage(c,{coord}); sw_color={output}; }}\n'
 
 def image_hdr(obj):
@@ -171,7 +171,7 @@ def image_hdr(obj):
 
 def encode(assets,passes,hdr=False):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
-    b=bytearray(b'SWP4')
+    b=bytearray(b'SWP5')
     def append(v):
         if len(v) > MAX_PACKAGE - len(b):
             raise ValueError('Package exceeds 256 MiB')

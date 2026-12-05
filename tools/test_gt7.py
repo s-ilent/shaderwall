@@ -11,6 +11,8 @@ PRELUDE = r'''
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <vector>
+#include <random>
 using std::min; using std::max; using std::pow; using std::exp;
 struct float3 {
     float r,g,b;
@@ -35,6 +37,65 @@ static void bounds(float3 c,float peak){
 }
 static void check_pixel(float3 actual,float3 expected){
     assert(near(actual.r,expected.r,.01f)&&near(actual.g,expected.g,.01f)&&near(actual.b,expected.b,.01f));
+}
+// Model half-float texture storage and trilinear interpolation on the CPU.
+// GPU sampler precision and shader transcendentals still require WARP validation.
+static float half_round(float x) {
+    if(x==0) return 0;
+    int exponent; std::frexp(std::abs(x), &exponent);
+    float step=std::ldexp(1.f,std::max(-24,exponent-11));
+    return std::nearbyint(x/step)*step;
+}
+// Independent fixed sampling domain, not biased by the LUT's chosen shaper.
+static float sample_input(float q,float white) {
+    return (std::exp2(q*std::log2(1.f+10000.f/(white*.01f)))-1.f)*.01f;
+}
+static void test_lut() {
+    constexpr int N=SW_LUT_SIZE;
+    unsigned total=0;
+    for(auto target:{decltype(iDisplay){80,80,0}, {200,1000,1}, {80,400,1}, {400,400,1}, {80,10000,1}}) {
+        iDisplay=target;
+        const float white=swLutWhite(),peak=swLutPeak();
+        std::vector<float3> table;
+        table.reserve(N*N*N);
+        for(int z=0;z<N;++z) for(int y=0;y<N;++y) for(int x=0;x<N;++x) {
+            auto c=swGT7PreMap({swLutUnshape(x/float(N-1),white),swLutUnshape(y/float(N-1),white),swLutUnshape(z/float(N-1),white)},white,peak)/peak;
+            table.emplace_back(half_round(c.r),half_round(c.g),half_round(c.b));
+        }
+        auto lookup=[&](float3 c) {
+            float a=swLutShape(c.r,white)*(N-1),b=swLutShape(c.g,white)*(N-1),e=swLutShape(c.b,white)*(N-1);
+            int x=std::min(int(a),N-2),y=std::min(int(b),N-2),z=std::min(int(e),N-2);
+            float3 out{0,0,0};
+            for(int k=0;k<2;++k) for(int j=0;j<2;++j) for(int l=0;l<2;++l)
+                out=out+table[((z+k)*N+y+j)*N+x+l]*((l?a-x:1-a+x)*(j?b-y:1-b+y)*(k?e-z:1-e+z));
+            return swGT7Finish(out*peak,white,peak);
+        };
+        auto metric=[&](float3 c) { return target.hdr?swGT7To2020(c)/(peak/white):swGT7Encode(c); };
+        std::mt19937 rng(42);
+        std::uniform_real_distribution<float> u(0,1);
+        std::vector<float> errors;
+        for(int i=0;i<60000;++i) {
+            float3 c{sample_input(u(rng),white),sample_input(u(rng),white),sample_input(u(rng),white)};
+            if(i<2000) { float v=sample_input(i/1999.f,white); c={v,v,v}; }
+            auto out=metric(lookup(c)),ref=metric(swMapHDR(c));
+            bounds(out,1.f);
+            errors.push_back(std::max({std::abs(out.r-ref.r),std::abs(out.g-ref.g),std::abs(out.b-ref.b)}));
+        }
+        std::sort(errors.begin(),errors.end());
+        const float p99=errors[errors.size()*99/100];
+        std::cout<<"previous 97-cube error budget: "<<(errors.back()<.012f && p99<.0045f?"PASS":"NOT MET")<<"; ";
+        // Compact-LUT regression budget, not a visual acceptance threshold.
+        // Retain the tighter high-resolution comparison above to make the
+        // approximation cost visible rather than hiding it.
+        assert(errors.back()<.035f && p99<.015f);
+        auto black=lookup({0,0,0});assert(near(black.r,0,.000001f)&&near(black.g,0,.000001f)&&near(black.b,0,.000001f));
+        if(target.hdr && target.peakNits/target.whiteNits>=2.5f) {
+            auto w=lookup({1,1,1});assert(near(w.r,1,.004f)&&near(w.g,1,.004f)&&near(w.b,1,.004f));
+        }
+        std::cout<<"LUT "<<white<<"/"<<peak<<" nits: max="<<errors.back()<<" p99="<<p99<<"\n";
+        total+=static_cast<unsigned>(errors.size());
+    }
+    std::cout<<"PASS: "<<total<<" LUT comparisons (FP16 storage model)\n";
 }
 int main(){
     // PQ reference points (ST 2084), matrix roundtrip and luminance preservation.
@@ -79,6 +140,17 @@ int main(){
     check_pixel(swPresentHDR({12.5f,-.25f,.5f}),{19.2823f,1.00375f,1.65553f});
     iDisplay={100,1000,1};
     check_pixel(swPresentHDR({5,-.5f,1}),{6.23236f,-.006094f,1.24609f});
+    // Check inverse shaper, endpoints and the reference-white lattice anchor.
+    for(float w:{1.f,80.f,200.f,400.f,10000.f}) for(float h:{1.f,2.5f,5.f,125.f}) {
+        iDisplay={w,std::min(w*h,10000.f),1};
+        for(int j=0;j<=1024;++j) {
+            float q=j/1024.f;
+            assert(near(swLutShape(swLutUnshape(q,w),w),q,.00005f));
+        }
+        float grid=swLutShape(1,w)*(SW_LUT_SIZE-1);
+        assert(near(grid,std::round(grid),.0001f));
+    }
+    test_lut();
     std::cout<<"PASS: "<<count<<" neutral/colour cases; PQ, matrices, peak, reference white, virtual SDR\n";
 }
 '''

@@ -29,6 +29,19 @@ float3 swLinearToSRGB(float3 c) {
     return lerp(12.92*c, 1.055*pow(c, 1.0/2.4)-0.055, step(0.0031308,c));
 }
 )";
+// The lookup stores the pre-gamut Rec.2020 transform, normalized by peak.
+inline std::string lut_library() {
+    return "\n#define SW_LUT_SIZE " + std::to_string(swcolor::lutSize) + "\n" + swcolor::gt7Common + R"(
+Texture3D<float4> swColorLut : register(t8);
+SamplerState swColorLutSampler : register(s8);
+float3 swPresentHDR(float3 c) {
+    float white=swLutWhite(), peak=swLutPeak();
+    float3 q=float3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
+    q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
+    return swGT7Encode(swGT7Finish(swColorLut.SampleLevel(swColorLutSampler,q,0).rgb*peak,white,peak));
+}
+)";
+}
 // Windows D3D11 presentation: SDR UNORM or absolute scRGB on HDR surfaces.
 static constexpr char footer[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
@@ -44,6 +57,6 @@ float4 main(float4 p: SV_Position): SV_Target {
 })";
 inline std::string wrap(const std::string& source) {
     const auto authored = swcolor::authored_color(source);
-    return std::string(header) + colorLibrary + (authored == swcolor::AuthoredColor::HDR_linear ? swcolor::gt7Library : "") + "\n#line 1\n" + source + "\n" + (authored == swcolor::AuthoredColor::HDR_linear ? hdrFooter : footer);
+    return std::string(header) + colorLibrary + (authored == swcolor::AuthoredColor::HDR_linear ? lut_library() : "") + "\n#line 1\n" + source + "\n" + (authored == swcolor::AuthoredColor::HDR_linear ? hdrFooter : footer);
 }
 }

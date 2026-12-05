@@ -16,6 +16,7 @@ inline bool is_static(const void* code, size_t bytes, bool graph = false) noexce
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
         if (FAILED(ref->GetResourceBindingDesc(i, &bind)) || bind.BindCount != 1) return false;
+        if (bind.BindPoint == 8 && (bind.Type == D3D_SIT_SAMPLER || (bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D))) continue;
         if (graph && (bind.Type == D3D_SIT_TEXTURE || bind.Type == D3D_SIT_SAMPLER) && bind.BindPoint >= 3 && bind.BindPoint <= 6) continue;
         if (bind.Type != D3D_SIT_CBUFFER || !bind.Name || (bind.BindPoint != 0 && bind.BindPoint != 7 && (!graph || bind.BindPoint != 2))) return false;
         auto* cb = ref->GetConstantBufferByName(bind.Name);

@@ -176,7 +176,7 @@ inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 struct Bindings {
-    bool date = false, display = false;
+    bool date = false, display = false, lut = false;
 };
 inline Bindings inspect_bindings(const std::string& bytes) {
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Expected ShaderWall SM5 DXBC bytecode");
@@ -185,15 +185,27 @@ inline Bindings inspect_bindings(const std::string& bytes) {
     D3D11_SHADER_DESC desc{};
     if (FAILED(reflection->GetDesc(&desc))) throw std::runtime_error("Cannot inspect shader resources");
     Bindings result;
+    bool lutTexture = false, lutSampler = false;
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
-        if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.Type != D3D_SIT_CBUFFER || bind.BindCount != 1 || (bind.BindPoint > 1 && bind.BindPoint != 7)) throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports only b0/b1/b7)");
+        if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.BindCount != 1) throw std::runtime_error("Unsupported shader resource binding");
+        if (bind.BindPoint == 8 && bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D) {
+            lutTexture = true;
+            continue;
+        }
+        if (bind.BindPoint == 8 && bind.Type == D3D_SIT_SAMPLER) {
+            lutSampler = true;
+            continue;
+        }
+        if (bind.Type != D3D_SIT_CBUFFER || (bind.BindPoint > 1 && bind.BindPoint != 7)) throw std::runtime_error("Unsupported shader resource binding (single-pass DXBC supports b0/b1/b7 and host LUT t8/s8)");
         auto* cb = reflection->GetConstantBufferByName(bind.Name);
         D3D11_SHADER_BUFFER_DESC buffer{};
         if (!cb || FAILED(cb->GetDesc(&buffer)) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
         result.date |= bind.BindPoint == 1;
         result.display |= bind.BindPoint == 7;
     }
+    if (lutTexture != lutSampler || (lutTexture && !result.display)) throw std::runtime_error("Incomplete colour LUT binding");
+    result.lut = lutTexture;
     return result;
 }
 inline bool uses_date(const std::string& bytes) { return inspect_bindings(bytes).date; }

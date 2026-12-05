@@ -12,7 +12,8 @@ class HDRTests(unittest.TestCase):
     def test_single_pass_hdr(self):
         s=c.wrap(SOURCE,'glsl')
         self.assertIn(c.HDR_OUTPUT,s)
-        self.assertIn('swGT7ToICtCp',s)
+        self.assertIn('textureLod(swColorLut',s)
+        self.assertNotIn('swGT7ToICtCp',s)
         self.assertNotIn('clamp(c.rgb',s)
         self.assertIn('12.5',s)
         self.assertIn('-0.25',s)
@@ -39,14 +40,14 @@ class HDRTests(unittest.TestCase):
         a,sdr=p.parse(obj,{},ROOT,{})
         self.assertFalse(p.image_hdr(obj))
         self.assertEqual(a,b);self.assertEqual(sdr[0],hdr[0])
-        self.assertNotIn('swGT7ToICtCp',hdr[0][3]);self.assertIn('sw_color=c;',hdr[0][3]);self.assertIn(c.SDR_OUTPUT,sdr[-1][3]);self.assertIn(c.HDR_OUTPUT,hdr[-1][3])
+        self.assertNotIn('swColorLut',hdr[0][3]);self.assertNotIn('swColorLut',sdr[-1][3]);self.assertIn('swColorLut',hdr[-1][3]);self.assertIn('sw_color=c;',hdr[0][3]);self.assertIn(c.SDR_OUTPUT,sdr[-1][3]);self.assertIn(c.HDR_OUTPUT,hdr[-1][3])
         self.assertEqual(sdr[-1][:3],hdr[-1][:3])
     def test_package_tag(self):
         obj=json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
         a,passes=p.parse(obj,{},ROOT,{})
         compiled=[(i,s,ch,fake_dxbc()) for i,s,ch,w in passes]
         sdr=p.encode(a,compiled);hdr=p.encode(a,compiled,p.image_hdr(obj))
-        self.assertEqual(sdr[:4],b'SWP4');self.assertEqual(hdr[:4],b'SWP4');self.assertEqual(sdr[12:16],b'\0'*4);self.assertEqual(hdr[12:16],b'\1'+b'\0'*3);self.assertEqual(sdr[:12]+sdr[16:],hdr[:12]+hdr[16:])
+        self.assertEqual(sdr[:4],b'SWP5');self.assertEqual(hdr[:4],b'SWP5');self.assertEqual(sdr[12:16],b'\0'*4);self.assertEqual(hdr[12:16],b'\1'+b'\0'*3);self.assertEqual(sdr[:12]+sdr[16:],hdr[:12]+hdr[16:])
     def test_cache_separates_output_modes(self):
         fixture=CompilerTests('test_cache_hit');fixture.setUp()
         try:

@@ -20,7 +20,7 @@ class PackageTests(unittest.TestCase):
     def test_orientation_and_alpha(self):
         _,b=self.parse();self.assertIn('mainImage(c,gl_FragCoord.xy); sw_color=c;',b[0][3]);self.assertIn('iResolution.y - gl_FragCoord.y',b[-1][3]);self.assertIn('clamp(c.rgb',b[-1][3])
     def test_encode(self):
-        a,b=self.parse();data=p.encode(a,[(i,s,c,fake_dxbc()) for i,s,c,w in b]);self.assertEqual(data[:16],b'SWP4\x03\0\0\0\x05\0\0\0\0\0\0\0');self.assertIn(b'\x89PNG',data);self.assertEqual(data.count(b'DXBC'),5)
+        a,b=self.parse();data=p.encode(a,[(i,s,c,fake_dxbc()) for i,s,c,w in b]);self.assertEqual(data[:16],b'SWP5\x03\0\0\0\x05\0\0\0\0\0\0\0');self.assertIn(b'\x89PNG',data);self.assertEqual(data.count(b'DXBC'),5)
     def test_declared_resources(self):
         _, passes = self.parse()
         self.assertEqual(passes[2][1], p.Resource(1000, p.FORMATS['r16f'], 1, 1))
@@ -123,7 +123,7 @@ class PackageTests(unittest.TestCase):
                 patch.object(p.c,'resolve',side_effect=tools), patch.object(p.c,'compile_bytes',side_effect=compile_bytes), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(p.main(),0)
-        self.assertEqual(output.read_bytes()[:16], b'SWP4\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00')
+        self.assertEqual(output.read_bytes()[:16], b'SWP5\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00')
         self.assertEqual(len(wrapped),1)
         self.assertIn(p.c.HDR_OUTPUT,wrapped[0])
 

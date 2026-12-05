@@ -83,7 +83,7 @@ int wmain(int argc, wchar_t** argv) {
             check(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map), "FP16 readback");
             unsigned errors = 0;
             // Float32 CPU evaluation of the shared GT7 shader (tools/test_gt7.py).
-            // PQ transcendental operations and FP16 storage permit small differences.
+            // LUT interpolation, PQ transcendental operations and FP16 storage permit small differences.
             const float expectedHDR[4][4] = {
                 {6.23667f, -.005279f, 2.49392f, 1}, {6.23236f, -.006094f, 1.24609f, 1},
                 {19.1914f, 1.05396f, 2.59058f, 1}, {19.2823f, 1.00375f, 1.65553f, 1}};
@@ -112,14 +112,17 @@ int wmain(int argc, wchar_t** argv) {
             ctx->Unmap(staging.Get(), 0);
             if (errors) throw std::runtime_error("FP16 values differ");
         };
-        auto draw = [&](const void* code, size_t size, int mode) {ComPtr<ID3D11PixelShader> ps;check(dev->CreatePixelShader(code,size,nullptr,&ps),"PS");ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);D3D11_VIEWPORT vp{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&vp);auto* v=rtv.Get();ctx->OMSetRenderTargets(1,&v,nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);ctx->Draw(3,0);read(mode); };
+        swcolor::DisplayLut lut;
+        auto draw = [&](const void* code, size_t size, int mode) {ComPtr<ID3D11PixelShader> ps;check(dev->CreatePixelShader(code,size,nullptr,&ps),"PS");ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);D3D11_VIEWPORT vp{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&vp);auto* v=rtv.Get();ctx->OMSetRenderTargets(1,&v,nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto bindings=shader_source::inspect_bindings(std::string(static_cast<const char*>(code),size));if(bindings.lut!=(mode!=0))throw std::runtime_error("Expected host LUT binding for HDR only");if(bindings.lut)lut.bind(dev.Get(),ctx.Get(),display);ctx->Draw(3,0);if(bindings.lut)swcolor::DisplayLut::unbind(ctx.Get());read(mode); };
         auto source = shader_source::read(argv[1]);
         for (int mode = 0; mode <= 1; ++mode) {
             auto code = compile(swnative::wrap(mode == 0 ? source.substr(source.find('\n') + 1) : source), "ps_5_0");
             draw(code->GetBufferPointer(), code->GetBufferSize(), mode);
+            if (lut.bake_count() != unsigned(mode)) throw std::runtime_error("LUT must bake only for HDR-authored source");
         }
         auto translated = shader_source::read(argv[2]);
         draw(translated.data(), translated.size(), 1);
+        if (lut.bake_count() != 1) throw std::runtime_error("Unchanged display rebaked LUT");
         auto package = swp::parse(shader_source::read(argv[3]));
         swp::require_authored_mode(package, true);
         swgraph::Graph graph(dev.Get(), ctx.Get(), W, H, package);
@@ -128,6 +131,7 @@ int wmain(int argc, wchar_t** argv) {
             auto target = swcolor::shader_info(swcolor::describe({swcolor::Mode::HDR, i == 0 ? 200.f : 100.f, 1000}));
             graph.draw(frame, vs.Get(), rtv.Get(), nullptr, nullptr, target);
             read(2 + i);
+            if (graph.lut_bakes() != unsigned(i + 1)) throw std::runtime_error("Graph LUT must rebake after white changes");
         }
         std::cout << "PASS: " << comparisons << " FP16 channel comparisons: native SDR reference-white conversion, native HDR, translated HDR, HDR graph feedback, alpha, orientation\n";
         return 0;

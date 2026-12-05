@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
     lib::write(root / id2 / "mode.txt", "bad");
     expect(lib::scan(root).size() == 1);
     // Minimal structurally valid Image-only HDR package (dummy DXBC; no execution).
-    std::string package = "SWP4";
+    std::string package = "SWP5";
     auto u32 = [&](uint32_t v) {for(unsigned i=0;i<4;++i)package.push_back(static_cast<char>((v>>(8*i))&255)); };
     u32(0);
     u32(1);

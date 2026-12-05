@@ -59,8 +59,28 @@ vec3 swLinearToSRGB(vec3 c) {
 # Shared host-owned GT7 implementation; included only for HDR Image passes.
 def gt7_library():
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
-    body = source.split('R"SWGT7(', 1)[1].split(')SWGT7"', 1)[0]
-    return '\n#define float3 vec3\n' + body + '\n#undef float3\n'
+    common = source.split('R"SWCOMMON(', 1)[1].split(')SWCOMMON"', 1)[0]
+    body = common + source.split('R"SWGT7(', 1)[1].split(')SWGT7"', 1)[0]
+    return '\n#define SW_LUT_SIZE ' + str(lut_size()) + '\n#define float3 vec3\n' + body + '\n#undef float3\n'
+
+# HDR pixel shaders sample the host-baked transform; only the baker evaluates PQ/ICtCp.
+def lut_size():
+    source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
+    return int(re.search(r'lutSize = (\d+);', source)[1])
+
+def lut_library():
+    source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
+    common = source.split('R"SWCOMMON(', 1)[1].split(')SWCOMMON"', 1)[0]
+    size = lut_size()
+    return '\n#define SW_LUT_SIZE ' + str(size) + '\n#define float3 vec3\n' + common + '\n#undef float3\n' + r'''
+layout(set=0, binding=8) uniform sampler3D swColorLut;
+vec3 swPresentHDR(vec3 c) {
+    float white=swLutWhite(), peak=swLutPeak();
+    vec3 q=vec3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
+    q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
+    return swGT7Encode(swGT7Finish(textureLod(swColorLut,q,0.0).rgb*peak,white,peak));
+}
+'''
 
 SDR_OUTPUT = 'iDisplay.hdr != 0u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : clamp(c.rgb, 0.0, 1.0)'
 HDR_OUTPUT = 'swPresentHDR(c.rgb)'
@@ -188,7 +208,7 @@ def wrap(text, kind, hdr=False):
             raise ValueError('Use Shadertoy mainImage source without #include, #version or #extension')
         if re.search(r'\biChannel[0-3]\b', stripped):
             raise ValueError('Direct GLSL import has no channels; use a Shadertoy JSON package with explicit channel bindings')
-    return HEADER + COLOR_LIBRARY + (gt7_library() if authored_hdr else '') + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER.replace('SW_OUTPUT', HDR_OUTPUT if authored_hdr else SDR_OUTPUT)
+    return HEADER + COLOR_LIBRARY + (lut_library() if authored_hdr else '') + '\n#line 1 1\n' + common + '\n#line 1 2\n' + image + '\n#line 1 3\n' + FOOTER.replace('SW_OUTPUT', HDR_OUTPUT if authored_hdr else SDR_OUTPUT)
 
 
 def resolve(tool, override):

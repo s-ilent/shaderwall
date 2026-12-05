@@ -23,6 +23,7 @@ struct Settings {
     bool hdr = true, pause = true, recovery = true; // Allow HDR when the OS enables it.
     bool highPrecisionSDR = false, packedHDR = true;
     bool adaptiveResolution = false;
+    bool cursorInput = false;
     bool pauseFullscreen = false, pauseGpu = true;
     std::string pauseApps;
     double gpuBudget = 0;
@@ -105,6 +106,8 @@ inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
         s.highPrecisionSDR = swconfig::exact<bool>(n, key);
     else if (key == "packed_hdr")
         s.packedHDR = swconfig::exact<bool>(n, key);
+    else if (key == "cursor_input")
+        s.cursorInput = swconfig::exact<bool>(n, key);
     else if (key == "adaptive_resolution")
         s.adaptiveResolution = swconfig::exact<bool>(n, key);
     else if (key == "pause")
@@ -132,6 +135,7 @@ inline toml::table write_fields(const Settings& s) {
     t.insert("high_precision_sdr", s.highPrecisionSDR);
     t.insert("packed_hdr", s.packedHDR);
     t.insert("adaptive_resolution", s.adaptiveResolution);
+    t.insert("cursor_input", s.cursorInput);
     t.insert("pause", s.pause);
     t.insert("recovery", s.recovery);
     t.insert("pause_fullscreen", s.pauseFullscreen);
@@ -143,7 +147,7 @@ inline toml::table write_fields(const Settings& s) {
 // Semantic equality, not serialization or validation. Invalid edits must still
 // be considered dirty; validation remains at the save/commit boundary.
 inline bool same(const Settings& a, const Settings& b) {
-    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget); };
+    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget, s.cursorInput); };
     return fields(a) == fields(b) && swparam::same_overrides(a.parameters, b.parameters);
 }
 inline Settings parse(std::string text) {

@@ -49,6 +49,15 @@ inline bool valid_id(const std::string& s) {
 inline void validate_title(const std::string& s) {
     if (s.empty() || s.size() > 1024 || !swsettings::utf8(s)) throw std::runtime_error("Invalid wallpaper title");
 }
+// These six exact titles were shipped as bundled native HLSL entries.
+// Keep the stored title and payload intact; normalize only the displayed name.
+inline std::string display_title(const std::string& title, const fs::path& payload) {
+    if (extension(payload) == ".hlsl") {
+        for (const char* name : {"Oil Slick", "Newton", "Fire", "Plasma", "Biolume", "Ferro"})
+            if (title == std::string("SPECTRA: ") + name) return name;
+    }
+    return title;
+}
 struct Entry {
     fs::path folder, payload;
     std::string title;
@@ -73,7 +82,7 @@ inline Entry entry(const fs::path& folder) {
         }
     }
     if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
-    return {folder, payload, title, mode == "hdr"};
+    return {folder, payload, display_title(title, payload), mode == "hdr"};
 }
 inline std::vector<Entry> scan(const fs::path& root) {
     std::vector<Entry> out;
@@ -157,7 +166,7 @@ struct Stage {
         auto e = entry(path);
         validate_payload(e.payload, hdr);
         if (fs::exists(final)) throw std::runtime_error("Library entry already exists");
-        Entry result{final, final / e.payload.filename(), title, hdr};
+        Entry result{final, final / e.payload.filename(), e.title, hdr};
         fs::rename(path, final);
         path.clear();
         return result;

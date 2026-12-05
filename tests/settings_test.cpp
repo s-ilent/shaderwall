@@ -61,6 +61,12 @@ int main() {
     different(&Settings::pause, false);
     different(&Settings::recovery, false);
     different(&Settings::adaptiveResolution, true);
+    different(&Settings::cursorInput, true);
+    test(!d.cursorInput);
+    auto cursor = parse("version=1\ncursor_input=true\n");
+    test(cursor.cursorInput && same(cursor, parse(serialize(cursor))));
+    test(!parse("version=1\ncursor_input=false\n").cursorInput);
+    test(bad("version=1\ncursor_input=1\n"));
     different(&Settings::pauseFullscreen, true);
     different(&Settings::pauseGpu, false);
     different(&Settings::pauseApps, std::string("test.exe"));

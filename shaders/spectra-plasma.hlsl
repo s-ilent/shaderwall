@@ -1,14 +1,23 @@
+// @shaderwall cursor
+// @shaderwall param float flow 0.36 0.05 0.9 "Flow speed"
+// @shaderwall param float exposure 0.72 0.2 1.6 "Exposure"
+// @shaderwall param float dispersion 0.011 0.0 0.035 "Dispersion"
+// @shaderwall param float scale 4.8 2.5 8.0 "Pattern scale"
+// @shaderwall param enum film 0 "Film" "Model default" "Oil" "Soap" "Dichroic"
+// @shaderwall param enum medium 0 "Colour medium" "Auto" "Ember" "Biolume" "Plasma" "Aurora" "Solar" "Chrome" "Optics"
+// @shaderwall param int samples 9 6 12 "Spectral samples"
+// @shaderwall param float cursor_strength 0.65 0.0 1.0 "Cursor strength"
 // Adapted from the project-owned SPECTRA optical demo.
 // Spectral approximation: Alan Zucconi (Zucconi6).
 #define u_resolution (iResolution.xy)
-#define u_scale 4.8
-#define u_exposure 0.72
-#define u_dispersion 0.011
-#define u_samples 9
-#define u_invSamples (1.0/9.0)
+#define u_scale swParam_scale
+#define u_exposure swParam_exposure
+#define u_dispersion swParam_dispersion
+#define u_samples swParam_samples
+#define u_invSamples (1.0/float(u_samples))
 #define u_variant 7
-#define u_filmMode 0
-#define u_medium 0
+#define u_filmMode swParam_film
+#define u_medium swParam_medium
 float bump3y(float x, float yoffset) { return clamp(1.0-x*x-yoffset,0.0,1.0); }
 float3 spectralRGB(float w) {
     float x=clamp((w-400.0)/300.0,0.0,1.0);
@@ -290,7 +299,20 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
   float2 rippleOffset = float2(0.0,0.0);
   float rippleEnergy = 0.0;
 
-  float t = iTime * 0.36;
+  // Instantaneous, bounded pointer disturbance. No ripple history or extra pass.
+  if (iCursorValid != 0u && swParam_cursor_strength > 0.0) {
+    float2 delta = (fragCoord - iCursor) / max(1.0, min(u_resolution.x, u_resolution.y));
+    float r2 = dot(delta, delta);
+    float envelope = exp(-r2 * 22.0);
+    float wave = cos(sqrt(r2) * 36.0) * envelope;
+    float amount = swParam_cursor_strength * ((iCursorButtons & 1u) != 0u ? 1.0 : 0.45);
+    rippleOffset = delta * rsqrt(r2 + 1e-5) * wave * amount * 0.035;
+    float crest = max(0.0, wave) * amount;
+    rippleEnergy = crest * crest * 0.095;
+    uv += rippleOffset;
+  }
+
+  float t = iTime * swParam_flow;
   float2 warp = fluidWarp(uv, t);
   float2 slope = fluidSlope(uv, t);
   float2 warpedUV = uv + warp;
@@ -375,6 +397,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
       ferroGrad = float2(fx - ferroCenter, fy - ferroCenter) / feps;
     }
 
+    [loop]
     for (int i = 0; i < MAX_SPECTRAL_SAMPLES; i++) {
       if (i >= u_samples) break;
 

@@ -220,6 +220,7 @@ static bool covered(const Monitor& monitor) {
 #include "occlusion_win.h"
 #include "performance_win.h"
 #include "renderer.h"
+#include "cursor_win.h"
 #include "multi_controller.h"
 #include "version.h"
 int wmain(int argc, wchar_t** argv) {
@@ -838,6 +839,17 @@ int wmain(int argc, wchar_t** argv) {
                     double submit = na(), present = na();
                     bool record = instrument && measuring;
                     try {
+                        if (r->uses_cursor()) {
+                            swparam::Cursor cursor{};
+                            // Benchmarks remain deterministic and never poll input.
+                            if (!benchmark && displayOn && !locked) {
+                                if (preview)
+                                    cursor = swparam::window_cursor(hwnd, r->w, r->h);
+                                else if (settings.cursorInput)
+                                    cursor = swparam::desktop_cursor(swparam::read_pointer(), monitor.area, r->w, r->h);
+                            }
+                            r->set_cursor(cursor);
+                        }
                         r->draw(data, (record || (adaptive && (!r->cadence.renderOnce || continuous))) ? (benchmark ? phase : generation) : -1, record ? &submit : nullptr, record ? &present : nullptr);
                     } catch (const HrError& e) {
                         auto removed = r->dev->GetDeviceRemovedReason();

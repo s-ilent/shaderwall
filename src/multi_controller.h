@@ -674,6 +674,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                         const bool cadenceChanged = p->settings.fps != target->fps || p->settings.gpuBudget != target->gpuBudget;
                         p->settings.fps = target->fps;
                         p->settings.gpuBudget = target->gpuBudget;
+                        p->settings.cursorInput = target->cursorInput;
                         p->settings.pause = target->pause;
                         p->settings.recovery = target->recovery;
                         if (cadenceChanged) {
@@ -754,6 +755,7 @@ inline int run(swmulti::Config config, const Options& opts) {
         owners.clear();
         auto nextFrame = Clock::time_point::max();
         auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
+        swparam::PointerCycle pointerCycle;
         for (auto& p : outputs) {
             if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
             now = Clock::now();
@@ -888,6 +890,10 @@ inline int run(swmulti::Config config, const Options& opts) {
             p->last = now;
             Constants data{float(p->renderer->w), float(p->renderer->h), 1, float(p->animation), float(dt), p->frame, {0, 0}};
             try {
+                if (p->renderer->uses_cursor()) {
+                    const auto sample = pointerCycle.get(p->settings.cursorInput && displayOn && !locked, swparam::read_pointer);
+                    p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, p->renderer->w, p->renderer->h));
+                }
                 p->renderer->draw(data, (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1);
                 if (collect) {
                     if (p->diagLast != Clock::time_point{}) p->diagInterval.add(std::chrono::duration<double, std::milli>(now - p->diagLast).count());

@@ -45,6 +45,7 @@ static void check(HRESULT hr, const char* message) {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "embedded_preview.h"
+#include "cursor_policy.h"
 #include "library_win.h"
 #include "theme_imgui.h"
 #include "diagnostic_imgui.h"
@@ -437,20 +438,27 @@ struct Editor {
             status = "Embedded preview started (320 x 180, up to 5 FPS for 15 seconds).";
         });
     }
-    void preview_panel() {
+    void preview_panel(bool allowCursor = true) {
         if (!preview) return;
+        const float width = std::min(560.f * ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain, ImGui::GetContentRegionAvail().x);
+        const float height = width * 180.f / 320.f;
+        swparam::Cursor cursor{};
+        if (allowCursor && preview->frame && preview->renderer->uses_cursor() && width > 1) {
+            const auto origin = ImGui::GetCursorScreenPos();
+            const auto mouse = ImGui::GetIO().MousePos;
+            const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(origin, ImVec2(origin.x + width, origin.y + height));
+            const uint32_t buttons = (ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1u : 0u) | (ImGui::IsMouseDown(ImGuiMouseButton_Right) ? 2u : 0u) | (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ? 4u : 0u);
+            cursor = swparam::preview_cursor_at(mouse.x, mouse.y, origin.x, origin.y, width, height, swpreview::Preview::width, swpreview::Preview::height, buttons, hovered);
+        }
         try {
-            preview->tick(Clock::now());
+            preview->tick(Clock::now(), cursor);
         } catch (const std::exception& e) {
             status = e.what();
             error = true;
             preview.reset();
             return;
         }
-        if (preview->frame) {
-            float width = std::min(560.f * ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain, ImGui::GetContentRegionAvail().x);
-            if (width > 1) ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), ImVec2(width, width * 180.f / 320.f));
-        }
+        if (preview->frame && width > 1) ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), ImVec2(width, height));
         ImGui::TextDisabled("SDR preview, reduced resolution; not an HDR luminance reference.");
         if (preview->ended) ImGui::TextDisabled("Preview finished; last frame retained.");
     }
@@ -476,12 +484,12 @@ struct Editor {
             {L"contour.hlsl", "Contour"},
             {L"mercury.hlsl", "Mercury"},
             {L"phosphor.hlsl", "Phosphor"},
-            {L"spectra-oil-slick.hlsl", "SPECTRA: Oil Slick"},
-            {L"spectra-newton.hlsl", "SPECTRA: Newton"},
-            {L"spectra-fire.hlsl", "SPECTRA: Fire"},
-            {L"spectra-plasma.hlsl", "SPECTRA: Plasma"},
-            {L"spectra-biolume.hlsl", "SPECTRA: Biolume"},
-            {L"spectra-ferro.hlsl", "SPECTRA: Ferro"}};
+            {L"spectra-oil-slick.hlsl", "Oil Slick"},
+            {L"spectra-newton.hlsl", "Newton"},
+            {L"spectra-fire.hlsl", "Fire"},
+            {L"spectra-plasma.hlsl", "Plasma"},
+            {L"spectra-biolume.hlsl", "Biolume"},
+            {L"spectra-ferro.hlsl", "Ferro"}};
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";
         std::vector<std::string> offered;
@@ -936,7 +944,7 @@ struct Editor {
             }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr)});
             swui::row({swui::button("Browse file...", [&] { browse(selection, true); if (fs::u8path(selection.shader) != p) preview.reset(); }), swui::button("Built-in", [&] {selection.shader.clear();selection.parameters.clear();preview.reset(); })});
             shader_parameters(fs::u8path(selection.shader), selection.parameters);
-            preview_panel();
+            preview_panel(false);
             swui::section("Display");
             swui::form("screensaver-display", {swui::range("Frame rate (FPS)", saverDraft.fps, 1, 60, 1, "%.1f"), swui::range("Render scale (%)", saverDraft.scale, .1, 1, 100, "%.0f"), swui::toggle("Allow HDR", saverDraft.allowHDR), swui::hdr_output(saverDraft.packedHDR)}, 132);
             swui::caption("Preview is SDR. For an unattended OLED, prefer display standby over a screensaver."); });
@@ -1207,6 +1215,11 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         if (draw(a) != std::array<unsigned char, 4>{128, 128, 255, 255}) throw std::runtime_error("Cursor injected values mismatch");
         a.renderer->set_cursor({320, 90, 1, 1});
         if (draw(a) != std::array<unsigned char, 4>{0, 0, 0, 255}) throw std::runtime_error("Invalid cursor not neutralized");
+        {
+            swpreview::Preview pointerPreview(d, c, source);
+            pointerPreview.tick(Clock::now(), {160, 90, 1, 1});
+            if (sample(pointerPreview.image.Get()) != std::array<unsigned char, 4>{128, 128, 255, 255}) throw std::runtime_error("Preview cursor injection mismatch");
+        }
         a.renderer->load_text("void mainImage(out float4 c,float2 p){c=float4(0,0,0,1);}");
         if (a.renderer->uses_cursor() || a.renderer->inputs.parameters || a.renderer->inputs.cursorBuffer) throw std::runtime_error("Legacy shader retained input buffers");
     }

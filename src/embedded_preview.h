@@ -30,7 +30,7 @@ struct Preview {
             ended = false;
         }
     }
-    void tick(Clock::time_point now) {
+    void tick(Clock::time_point now, swparam::Cursor cursor = {}) {
         auto* c = renderer->ctx.Get();
         if (pending) {
             auto hr = c->GetData(fence.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
@@ -41,6 +41,7 @@ struct Preview {
         if (now - start >= std::chrono::seconds(15)) ended = true;
         if (ended || !renderer->needs_frame() || now < due) return;
         c->ClearState();
+        if (renderer->uses_cursor()) renderer->set_cursor(cursor);
         double dt = frame ? std::min(.25, std::chrono::duration<double>(now - last).count()) : 0;
         last = now;
         time += dt;

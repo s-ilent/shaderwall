@@ -19,6 +19,13 @@ int main(int argc, char** argv) {
     const std::string id = "{01234567-1234-ABCD-9876-0123456789ab}", id2 = "{01234567-1234-ABCD-9876-0123456789ac}";
     expect(lib::scan(root).empty());
     expect(lib::valid_id(id));
+    for (const char* name : {"Oil Slick", "Newton", "Fire", "Plasma", "Biolume", "Ferro"}) {
+        const auto old = std::string("SPECTRA: ") + name;
+        expect(lib::display_title(old, "wallpaper.hlsl") == name);
+        expect(lib::display_title(old, "wallpaper.swp") == old);
+        expect(lib::display_title(name, "wallpaper.hlsl") == name);
+    }
+    expect(lib::display_title("SPECTRA: Custom", "wallpaper.hlsl") == "SPECTRA: Custom");
     expect(!lib::valid_id("../escape"));
     expect(lib::output_extension("x.GLSL") == ".swp");
     expect(lib::output_extension("x.json") == ".swp");

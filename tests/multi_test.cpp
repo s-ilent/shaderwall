@@ -8,6 +8,9 @@ int main() {
     auto reject = [&](const std::string& s) {try{(void)parse(s);return false;}catch(const std::runtime_error&){return true;} };
     auto c = parse("version=2\nmode='all'\n[defaults]\nfps=20\nscale=0.5\n[[monitors]]\nname='dell'\ndevice='\\\\?\\DELL'\nhdr=true\nshader='hdr.hlsl'\n[[monitors]]\nname='spectrum'\ndevice='\\\\?\\EVE'\nfps=10\nscale=0.25\n");
     test(c.all && c.outputs.size() == 2);
+    auto cursors = parse("version=2\nmode='all'\n[defaults]\ncursor_input=true\n[[monitors]]\nname='left'\ndevice='\\\\?\\LEFT'\ncursor_input=false\n[[monitors]]\nname='right'\ndevice='\\\\?\\RIGHT'\n");
+    test(cursors.defaults.cursorInput && !cursors.outputs[0].settings.cursorInput && cursors.outputs[1].settings.cursorInput);
+    test(same(cursors, parse(serialize(cursors))));
     auto parameters = parse("version=2\nmode='all'\n[defaults]\nshader='a.hlsl'\n[defaults.parameters]\ngain=0.5\n[[monitors]]\nname='a'\ndevice='\\\\?\\A'\n[[monitors]]\nname='b'\ndevice='\\\\?\\B'\nshader='b.hlsl'\n[[monitors]]\nname='c'\ndevice='\\\\?\\C'\n[monitors.parameters]\n");
     test(parameters.outputs[0].settings.parameters.size() == 1);
     test(parameters.outputs[1].settings.parameters.empty());

@@ -25,6 +25,8 @@ struct Settings {
     bool adaptiveResolution = false;
     bool cursorInput = false;
     bool pauseFullscreen = false, pauseGpu = true;
+    // Share of one GPU engine at which another application counts as contending.
+    double pauseGpuThreshold = 15.0;
     std::string pauseApps;
     double gpuBudget = 0;
     swparam::Overrides parameters{};
@@ -64,6 +66,7 @@ inline bool utf8(const std::string& s) {
 inline void validate(const Settings& s) {
     swparam::validate_overrides(s.parameters);
     if (!std::isfinite(s.fps) || s.fps < 1 || s.fps > 60 || !std::isfinite(s.scale) || s.scale < .1 || s.scale > 1) throw std::runtime_error("Settings FPS must be 1..60 and scale 0.1..1");
+    if (!std::isfinite(s.pauseGpuThreshold) || s.pauseGpuThreshold <= 0 || s.pauseGpuThreshold > 100) throw std::runtime_error("GPU workload threshold must be 0..100 percent");
     if (!std::isfinite(s.gpuBudget) || s.gpuBudget < 0 || s.gpuBudget > 1000) throw std::runtime_error("GPU budget must be 0..1000 ms/s");
     if (!utf8(s.pauseApps)) throw std::runtime_error("Invalid UTF-8 in pause applications");
     (void)swperf::names(s.pauseApps);
@@ -118,6 +121,8 @@ inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
         s.pauseFullscreen = swconfig::exact<bool>(n, key);
     else if (key == "pause_gpu")
         s.pauseGpu = swconfig::exact<bool>(n, key);
+    else if (key == "pause_gpu_threshold")
+        s.pauseGpuThreshold = swconfig::number(n, key);
     else if (key == "pause_apps")
         s.pauseApps = read_apps(n);
     else if (key == "gpu_budget")
@@ -140,6 +145,7 @@ inline toml::table write_fields(const Settings& s) {
     t.insert("recovery", s.recovery);
     t.insert("pause_fullscreen", s.pauseFullscreen);
     t.insert("pause_gpu", s.pauseGpu);
+    t.insert("pause_gpu_threshold", s.pauseGpuThreshold);
     t.insert("pause_apps", write_apps(s.pauseApps));
     t.insert("gpu_budget", s.gpuBudget);
     return t;
@@ -147,7 +153,7 @@ inline toml::table write_fields(const Settings& s) {
 // Semantic equality, not serialization or validation. Invalid edits must still
 // be considered dirty; validation remains at the save/commit boundary.
 inline bool same(const Settings& a, const Settings& b) {
-    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseApps, s.gpuBudget, s.cursorInput); };
+    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseGpuThreshold, s.pauseApps, s.gpuBudget, s.cursorInput); };
     return fields(a) == fields(b) && swparam::same_overrides(a.parameters, b.parameters);
 }
 inline Settings parse(std::string text) {

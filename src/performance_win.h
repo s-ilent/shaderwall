@@ -67,6 +67,7 @@ struct GamePause {
     bool saverEnabled = false, saver = false;
     Clock::time_point nextSaver{};
     bool fullscreenEnabled = false, fullscreen = false, application = false, warned = false, gpuEnabled = false;
+    double gpuThreshold = 15.0;
     GpuWatch gpu;
     swsteam::Watch steam;
     int lastGpu = 2;
@@ -74,6 +75,11 @@ struct GamePause {
     Clock::time_point nextWindow{}, nextProcess{};
     PauseLatch latch;
     unsigned logged = 0;
+    // Other applications count as contending above this share of one engine.
+    void set_gpu_threshold(double percent) noexcept {
+        gpuThreshold = percent;
+        gpu.set_threshold(percent);
+    }
     void add(bool full, const std::string& apps, bool automatic) {
         saverEnabled = true;
         fullscreenEnabled |= full;

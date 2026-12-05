@@ -873,8 +873,10 @@ struct Editor {
         auto& s = draft.defaults;
         const auto old = s;
         swui::form("workload", {swui::toggle("Suspend during games / GPU workloads", s.pauseGpu), swui::toggle("Fullscreen override", s.pauseFullscreen), swui::text("Process overrides", s.pauseApps, "Optional")});
+        if (s.pauseGpu) swui::form("threshold", {swui::range("Suspend above GPU share (%)", s.pauseGpuThreshold, 1, 100, 1, "%.0f")}, 148);
         for (auto& p : draft.outputs) {
             if (s.pauseGpu != old.pauseGpu) p.settings.pauseGpu = s.pauseGpu;
+            if (s.pauseGpuThreshold != old.pauseGpuThreshold) p.settings.pauseGpuThreshold = s.pauseGpuThreshold;
             if (s.pauseFullscreen != old.pauseFullscreen) p.settings.pauseFullscreen = s.pauseFullscreen;
             if (s.pauseApps != old.pauseApps) p.settings.pauseApps = s.pauseApps;
         }

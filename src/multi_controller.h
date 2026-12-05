@@ -87,6 +87,7 @@ struct Output {
     std::string requestedShader;
     uint64_t diagnosticPresents = 0;
     bool automatic = false, manualPause = false, available = false, paused = true, reserved = false, forceReload = false, terminal = false, coveredNow = false;
+    bool everAttached = false;
     swdiag::Aggregate diagGpu, diagInterval;
     Clock::time_point diagLast{};
     uint64_t diagFrom = 0;
@@ -445,6 +446,7 @@ struct Runtime {
 inline int run(swmulti::Config config, const Options& opts) {
     SessionLease lease(!opts.quiet);
     swperf::GamePause gamePause;
+    gamePause.set_gpu_threshold(config.defaults.pauseGpuThreshold);
     gamePause.add(config.defaults.pauseFullscreen, config.defaults.pauseApps, config.defaults.pauseGpu);
     for (const auto& p : config.outputs) gamePause.add(p.settings.pauseFullscreen, p.settings.pauseApps, p.settings.pauseGpu);
     const bool liveEligible = !opts.noConfig && !opts.all && opts.monitor.empty() && opts.overrides.empty() && !opts.seconds;
@@ -785,11 +787,15 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
             }
             if (!p->renderer) {
-                if (!p->terminal && !p->retry.exhausted() && displayOn && !locked && !allPaused && !p->manualPause && !global) {
+                // The first attach happens even during a global pause: a widget with no
+                // frame must exist so it can draw the one frame it is owed.
+                if (!p->terminal && !p->retry.exhausted() && displayOn && !locked &&
+                    ((!allPaused && !p->manualPause && !global) || !p->everAttached)) {
                     if (now >= p->attempt) {
                         p->retry.attempted();
                         try {
                             p->attach_requested(rt.instance, pool);
+                            p->everAttached = true;
                         } catch (const std::exception& e) {
                             std::wcerr << p->label << L": ";
                             std::cerr << e.what() << '\n';
@@ -839,7 +845,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->paused = pause;
                 p->last = p->due = now;
             }
-            if (pause || !p->renderer->needs_frame(opts.continuous)) {
+            // A widget with no frame yet draws one even while paused, so a workload,
+            // occlusion or lock pause never leaves the desktop showing nothing.
+            const bool firstFrame = !p->renderer->cadence.presented;
+            if ((pause && !firstFrame) || !p->renderer->needs_frame(opts.continuous)) {
                 p->diagLast = {};
                 continue;
             }

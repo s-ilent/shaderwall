@@ -152,6 +152,14 @@ static Host desktop() {
     SendMessageTimeoutW(prog, 0x052c, 0, 0, SMTO_ABORTIFHUNG, 500, &result);
     HWND worker = nullptr;
     EnumWindows(findClassic, reinterpret_cast<LPARAM>(&worker));
+    // Current shells can create the WorkerW inside Progman instead of as a
+    // top-level sibling. The last child sits behind the icons.
+    if (!worker && FindWindowExW(prog, nullptr, L"SHELLDLL_DefView", nullptr))
+        for (HWND c = FindWindowExW(prog, nullptr, L"WorkerW", nullptr); c; c = FindWindowExW(prog, c, L"WorkerW", nullptr))
+            if (!FindWindowExW(c, nullptr, L"SHELLDLL_DefView", nullptr)) {
+                worker = c;
+                break;
+            }
     return {worker, nullptr, false, prog, pid};
 }
 static bool owned_window(HWND hwnd) { return hwnd && IsWindow(hwnd) && GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId(); }
@@ -457,6 +465,7 @@ int wmain(int argc, wchar_t** argv) {
             swperf::Budget budget;
             budget.reset(fps, adaptive ? settings.gpuBudget : 0);
             swperf::GamePause gamePause;
+            if (!benchmark && !preview) gamePause.set_gpu_threshold(settings.pauseGpuThreshold);
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);

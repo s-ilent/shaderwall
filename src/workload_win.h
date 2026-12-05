@@ -75,7 +75,7 @@ class EngineQuery {
     }
 };
 // Inspect only candidates with appreciable work. Never open or inspect their memory.
-inline bool external_work(const std::vector<EngineReading>& samples, bool& busy) {
+inline bool external_work(const std::vector<EngineReading>& samples, bool& busy, double threshold = 15.0) {
     busy = false;
     DWORD self = GetCurrentProcessId(), foreground = 0, shell = 0, session = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
@@ -83,7 +83,7 @@ inline bool external_work(const std::vector<EngineReading>& samples, bool& busy)
     if (!ProcessIdToSessionId(self, &session)) return false;
     std::unordered_set<DWORD> candidates;
     for (const auto& r : samples)
-        if (r.pid != self && r.pid != shell && competing_engine(r.percent, r.pid == foreground)) candidates.insert(r.pid);
+        if (r.pid != self && r.pid != shell && competing_engine(r.percent, r.pid == foreground ? swperf::foreground_threshold : threshold)) candidates.insert(r.pid);
     if (candidates.empty()) return true;
     swwin::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     if (!snapshot.valid()) return false;
@@ -107,6 +107,7 @@ inline bool external_work(const std::vector<EngineReading>& samples, bool& busy)
 // 2=initial warm-up, 1=busy, 0=idle, -1=unavailable, 3=busy with stale counters.
 class GpuWatch {
     std::atomic<int> result{2};
+    std::atomic<double> threshold{15.0};
     std::mutex mutex;
     std::condition_variable cv;
     bool stopping = false;
@@ -126,7 +127,7 @@ class GpuWatch {
         if (opened && wait(seconds(1))) return;
         for (;;) {
             bool busy = false;
-            bool valid = opened && query.read(samples) && external_work(samples, busy);
+            bool valid = opened && query.read(samples) && external_work(samples, busy, threshold.load(std::memory_order_relaxed));
             auto now = steady_clock::now();
             bool paused = latch.update(valid, busy, now);
             result.store(valid ? (paused ? 1 : 0) : (paused ? 3 : -1), std::memory_order_relaxed);
@@ -154,6 +155,7 @@ class GpuWatch {
         cv.notify_all();
         if (worker.joinable()) worker.join();
     }
+    void set_threshold(double percent) noexcept { threshold.store(percent, std::memory_order_relaxed); }
     int read() {
         if (!started) {
             started = true;

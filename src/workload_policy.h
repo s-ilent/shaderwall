@@ -23,10 +23,11 @@ inline uint32_t rendering_pid(std::wstring_view name) noexcept {
     auto matches = [&](std::wstring_view prefix) { return kind.substr(0, prefix.size()) == prefix && (kind.size() == prefix.size() || kind[prefix.size()] == L'_' || kind[prefix.size()] == L'#'); };
     return matches(L"3D") || matches(L"Compute") || matches(L"CUDA") || matches(L"Graphics") ? pid : 0;
 }
-inline bool competing_engine(double percent, bool foreground) noexcept {
-    // One engine, not the sum/average of unrelated engines. Deliberately prefer
-    // pausing wallpapers to contending with the user's current application.
-    return std::isfinite(percent) && percent >= (foreground ? 3.0 : 15.0) && percent <= 100.01;
+// One engine, not the sum/average of unrelated engines. A lower bar applies to the
+// foreground window because contending with what the user is looking at is worse.
+inline constexpr double foreground_threshold = 3.0;
+inline bool competing_engine(double percent, double threshold) noexcept {
+    return std::isfinite(percent) && percent >= threshold && percent <= 100.01;
 }
 struct WorkloadLatch {
     using Time = std::chrono::steady_clock::time_point;

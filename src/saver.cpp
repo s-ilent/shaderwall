@@ -31,6 +31,7 @@
 #include "hdr_output.h"
 #include "settings_win.h"
 #include "saver_policy.h"
+#include "cli.h"
 #include "saver_coord.h"
 #include "saver_ids.h"
 using Microsoft::WRL::ComPtr;
@@ -417,8 +418,8 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                 swsaver::Config c;
                 c.sdr = fs::path(edit(w, IDC_SDR)).u8string();
                 c.hdr = fs::path(edit(w, IDC_HDR)).u8string();
-                c.fps = swsettings::number(fs::path(edit(w, IDC_FPS)).u8string());
-                c.scale = swsettings::number(fs::path(edit(w, IDC_SCALE)).u8string());
+                c.fps = swcli::number(edit(w, IDC_FPS));
+                c.scale = swcli::number(edit(w, IDC_SCALE));
                 c.advanced = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
                 swsaver::validate(c);
                 for (auto* p : {&c.sdr, &c.hdr})

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "cli.h"
 #include "recovery_policy.h"
 #include <cassert>
 #include <iostream>
@@ -46,6 +47,31 @@ int main() {
     different(&Settings::fps, std::numeric_limits<double>::quiet_NaN());
     test(serialize(d) == "version=1\nshader=\nmonitor=primary\nfps=20\nscale=0.5\nhdr=false\nadaptive_resolution=false\npause=true\nrecovery=true\npause_fullscreen=false\npause_gpu=true\npause_apps=\ngpu_budget=0\n");
     test(bad("version=1\ndevice=primary\n"));
+    auto rejects_cli = [&](auto f) {bool rejected=false;try{f();}catch(const std::runtime_error&){rejected=true;}test(rejected); };
+    test(swcli::number(L"17.5") == 17.5);
+    test(swcli::number(L".375") == .375);
+    test(swcli::number(L"2e1") == 20);
+    test(swcli::number(L"+20") == 20);
+    test(swcli::integer(L"-1") == -1);
+    test(swcli::integer(std::to_wstring(std::numeric_limits<int>::max())) == std::numeric_limits<int>::max());
+    for (auto v : {L"", L" 20", L"20 ", L"20x", L"nan", L"inf", L"0x1p4", L"20,5", L"1e9999"}) rejects_cli([&] { (void)swcli::number(v); });
+    for (auto v : {L"", L" 1", L"1 ", L"1x", L"1.5", L"1e1", L"9999999999999999999999"}) rejects_cli([&] { (void)swcli::integer(v); });
+    auto with_args = [](std::vector<std::wstring> args, auto f) {
+        std::vector<wchar_t*> argv;
+        for (auto& arg : args) argv.push_back(arg.data());
+        return f(static_cast<int>(argv.size()), argv.data());
+    };
+    auto multi = [&](std::vector<std::wstring> args) { return with_args(std::move(args), swcli::requests_multi); };
+    test(!multi({L"ShaderWall", L"--shader", L"C:/a --multi.hlsl", L"--print-settings"}));
+    test(multi({L"ShaderWall", L"--shader", L"C:/a.hlsl", L"--multi"}));
+    test(!multi({L"ShaderWall", L"--pause-apps", L"", L"--print-settings"}));
+    test(multi({L"ShaderWall", L"--fps", L"20", L"--quiet"}));
+    rejects_cli([&] { (void)multi({L"ShaderWall", L"--shader", L"--multi"}); });
+    rejects_cli([&] { (void)multi({L"ShaderWall", L"--monitor", L""}); });
+    rejects_cli([&] { (void)multi({L"ShaderWall", L"--config"}); });
+    test(with_args({L"ShaderWall", L"--pause-apps", L""}, [](int argc, wchar_t** argv) {int i=1;return swcli::value(argc,argv,i,true).empty()&&i==2; }));
+    test(with_args({L"ShaderWall", L"--shader", L"./--file.hlsl"}, [](int argc, wchar_t** argv) {int i=1;return swcli::value(argc,argv,i)==L"./--file.hlsl"; }));
+    for (unsigned mask = 0; mask < 8; ++mask) test(swcli::conflicting_commands((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0) == (mask == 3 || mask >= 5));
     using namespace swrecovery;
     Retry r;
     std::vector<unsigned> delays{1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000};

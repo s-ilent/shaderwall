@@ -31,6 +31,7 @@
 #include "native_shader.h"
 #include "hdr_output.h"
 #include "settings_win.h"
+#include "cli.h"
 #include "recovery_policy.h"
 #include "multi_settings.h"
 #include "editor_win.h"
@@ -237,9 +238,9 @@ int wmain(int argc, wchar_t** argv) {
                 return 0;
             }
             if (a == L"--config") {
-                if (customConfig || ++i >= argc) throw std::runtime_error("Expected one --config FILE");
+                if (customConfig) throw std::runtime_error("Expected one --config FILE");
                 customConfig = true;
-                config = fs::absolute(argv[i]);
+                config = fs::absolute(swcli::value(argc, argv, i));
             } else if (a == L"--no-config")
                 noConfig = true;
             else if (a == L"--save-settings")
@@ -268,18 +269,16 @@ int wmain(int argc, wchar_t** argv) {
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
         int repeats = 0, phaseSeconds = 60, warmup = 15;
         fs::path prefix;
-        auto cli_number = [](const std::wstring& v) {size_t n=0;double x=std::stod(v,&n);if(n!=v.size())throw std::runtime_error("Invalid numeric argument");return x; };
-        auto cli_int = [](const std::wstring& v) {size_t n=0;int x=std::stoi(v,&n);if(n!=v.size())throw std::runtime_error("Invalid integer argument");return x; };
         for (int i = 1; i < argc; ++i) {
             std::wstring a = argv[i];
-            auto value = [&]() {if(++i>=argc)throw std::runtime_error("Missing argument value");return std::wstring(argv[i]); };
+            auto value = [&]() { return swcli::value(argc, argv, i, a == L"--pause-apps"); };
             if (a == L"--config") {
                 (void)value();
             } else if (a == L"--no-config" || a == L"--save-settings" || a == L"--print-settings") {
             } else if (a == L"--fps")
-                fps = cli_number(value());
+                fps = swcli::number(value());
             else if (a == L"--scale")
-                scale = cli_number(value());
+                scale = swcli::number(value());
             else if (a == L"--monitor") {
                 auto v = value();
                 explicitMonitor = true;
@@ -287,13 +286,13 @@ int wmain(int argc, wchar_t** argv) {
                 if (!numericMonitor)
                     index = -1;
                 else {
-                    index = cli_int(v);
+                    index = swcli::integer(v);
                     if (index < 0) throw std::runtime_error("Invalid monitor index");
                 }
             } else if (a == L"--seconds")
-                seconds = cli_int(value());
+                seconds = swcli::integer(value());
             else if (a == L"--gpu-budget")
-                settings.gpuBudget = cli_number(value());
+                settings.gpuBudget = swcli::number(value());
             else if (a == L"--pause-apps")
                 settings.pauseApps = fs::path(value()).u8string();
             else if (a == L"--pause-gpu" || a == L"--no-pause-gpu")
@@ -314,11 +313,11 @@ int wmain(int argc, wchar_t** argv) {
             else if (a == L"--no-telemetry")
                 telemetry = false;
             else if (a == L"--repeat")
-                repeats = cli_int(value());
+                repeats = swcli::integer(value());
             else if (a == L"--phase-seconds")
-                phaseSeconds = cli_int(value());
+                phaseSeconds = swcli::integer(value());
             else if (a == L"--warmup")
-                warmup = cli_int(value());
+                warmup = swcli::integer(value());
             else if (a == L"--output")
                 prefix = value();
             else if (a == L"--preview")
@@ -395,7 +394,7 @@ int wmain(int argc, wchar_t** argv) {
                 std::cout << swsettings::serialize(settings);
             return 0;
         }
-        swmulti_win::SessionLease lease(!preview);
+        swmulti_win::SessionLease lease(!preview && !hdrInfo);
         const bool canRecover = recovery && !preview && !benchmark && !targetName.empty() && select_monitor(displays, targetName) == index;
         if (recovery && !preview && !benchmark && !canRecover) std::cerr << "Monitor lacks a unique identity; desktop recovery disabled for this run\n";
         std::unique_ptr<swhdr::MonitorProbe> hdrProbe;

@@ -1,4 +1,5 @@
 #pragma once
+#include "cli.h"
 #include "win_handle.h"
 #include "resolution_policy.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
@@ -16,21 +17,12 @@ struct SessionLease {
         }
     }
 };
-inline bool operand(const std::wstring& a) { return a == L"--config" || a == L"--shader" || a == L"--fps" || a == L"--scale" || a == L"--monitor" || a == L"--seconds" || a == L"--repeat" || a == L"--phase-seconds" || a == L"--warmup" || a == L"--output" || a == L"--gpu-budget" || a == L"--pause-apps"; }
 inline bool requested(int argc, wchar_t** argv) {
     if (argc == 1) {
         std::error_code ec;
         return fs::is_regular_file(swsettings::default_path().parent_path() / L"multi.ini", ec);
     }
-    for (int i = 1; i < argc; ++i) {
-        std::wstring a = argv[i];
-        if (operand(a)) {
-            ++i;
-            continue;
-        }
-        if (a == L"--multi" || a == L"--all" || a == L"--tray" || a == L"--no-tray" || a == L"--quiet" || a == L"--install-autostart" || a == L"--remove-autostart" || a == L"--autostart-status") return true;
-    }
-    return false;
+    return swcli::requests_multi(argc, argv);
 }
 inline fs::path default_profile() { return swsettings::default_path().parent_path() / L"multi.ini"; }
 inline std::wstring startup_command() { return swmulti::startup_command((shader_source::executable_dir() / L"ShaderWallStartup.exe").wstring()); }
@@ -338,26 +330,20 @@ struct Options {
     std::wstring monitor;
     std::vector<std::pair<std::wstring, std::wstring>> overrides;
 };
-inline int integer(const std::wstring& v) {
-    size_t n = 0;
-    int r = std::stoi(v, &n);
-    if (n != v.size()) throw std::runtime_error("Invalid integer argument");
-    return r;
-}
 inline void override_settings(swsettings::Settings& s, const std::vector<std::pair<std::wstring, std::wstring>>& opts) {
     for (auto& v : opts) {
         if (v.first == L"--shader")
             s.shader = fs::absolute(v.second).lexically_normal().u8string();
         else if (v.first == L"--fps")
-            s.fps = swsettings::number(fs::path(v.second).u8string());
+            s.fps = swcli::number(v.second);
         else if (v.first == L"--scale")
-            s.scale = swsettings::number(fs::path(v.second).u8string());
+            s.scale = swcli::number(v.second);
         else if (v.first == L"--hdr" || v.first == L"--sdr")
             s.hdr = v.first == L"--hdr";
         else if (v.first == L"--pause" || v.first == L"--no-pause")
             s.pause = v.first == L"--pause";
         else if (v.first == L"--gpu-budget")
-            s.gpuBudget = swsettings::number(fs::path(v.second).u8string());
+            s.gpuBudget = swcli::number(v.second);
         else if (v.first == L"--pause-apps")
             s.pauseApps = fs::path(v.second).u8string();
         else if (v.first == L"--pause-gpu" || v.first == L"--no-pause-gpu")
@@ -1006,7 +992,7 @@ inline int entry(int argc, wchar_t** argv) {
     Options o;
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
-        auto value = [&]() {if(++i>=argc)throw std::runtime_error("Missing argument value");return std::wstring(argv[i]); };
+        auto value = [&]() { return swcli::value(argc, argv, i, a == L"--pause-apps"); };
         if (a == L"--help") {
             std::cout << "Multi-output: ShaderWall --multi|--all [--config FILE|--no-config] [--list|--save-settings|--print-settings] [--monitor N|primary] [--shader FILE] [--fps N] [--scale N] [--hdr|--sdr] [--pause|--no-pause] [--recover|--no-recovery] [--tray|--no-tray] [--seconds N] [--quiet] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND]\nAutostart: --install-autostart | --remove-autostart | --autostart-status\n";
             return 0;
@@ -1034,7 +1020,7 @@ inline int entry(int argc, wchar_t** argv) {
         else if (a == L"--list")
             o.list = true;
         else if (a == L"--seconds")
-            o.seconds = integer(value());
+            o.seconds = swcli::integer(value());
         else if (a == L"--monitor")
             o.monitor = value();
         else if (a == L"--shader" || a == L"--fps" || a == L"--scale" || a == L"--gpu-budget" || a == L"--pause-apps")
@@ -1044,8 +1030,8 @@ inline int entry(int argc, wchar_t** argv) {
         else
             throw std::runtime_error("Unsupported multi-output argument; use single-output path for benchmarks, preview and stats");
     }
-    if ((o.noConfig && (o.custom || o.save)) || (o.all && !o.monitor.empty()) || (o.save && o.print) || o.seconds < 0 || (o.quiet && (!o.tray || o.save || o.print || o.list)) || ((o.save || o.print || o.list) && o.seconds)) throw std::runtime_error("Conflicting multi-output options");
-    if (!o.custom) o.config = default_profile();
+    if ((o.noConfig && (o.custom || o.save)) || (o.all && !o.monitor.empty()) || swcli::conflicting_commands(o.save, o.print, o.list) || o.seconds < 0 || (o.quiet && (!o.tray || o.save || o.print || o.list)) || ((o.save || o.print || o.list) && o.seconds)) throw std::runtime_error("Conflicting multi-output options");
+    if (!o.custom && !o.noConfig) o.config = default_profile();
     std::unique_ptr<SessionLease> quietLease;
     if (o.quiet) {
         quietLease = std::make_unique<SessionLease>(true);
@@ -1078,7 +1064,7 @@ inline int entry(int argc, wchar_t** argv) {
         config.outputs.erase(std::remove_if(config.outputs.begin(), config.outputs.end(), [](auto& p) { return p.settings.monitor == "primary"; }), config.outputs.end());
     }
     if (!o.monitor.empty()) {
-        int n = o.monitor == L"primary" ? select_monitor(ds, L"primary") : integer(o.monitor);
+        int n = o.monitor == L"primary" ? select_monitor(ds, L"primary") : swcli::integer(o.monitor);
         if (n < 0 || static_cast<size_t>(n) >= ds.size() || ds[n].id.empty() || select_monitor(ds, ds[n].id) != n) throw std::runtime_error("Monitor unavailable or ambiguous");
         auto selected = config.defaults;
         for (auto& p : config.outputs)

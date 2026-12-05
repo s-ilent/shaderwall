@@ -64,6 +64,21 @@ class SettingsCLI(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(),original)
         self.run_cli('--no-config','--print-settings')
         self.run_cli('--no-config','--config',self.config,'--print-settings',success=False)
+    def test_argument_validation(self):
+        for mode in ((), ('--multi',)):
+            for option, operand in (('--fps', ' 20'), ('--fps', '0x1p4'),
+                                    ('--scale', 'nan'), ('--monitor', ''),
+                                    ('--shader', '--sdr'), ('--shader', ''),
+                                    ('--seconds', '999999999999999999999')):
+                with self.subTest(mode=mode, option=option, operand=operand):
+                    self.run_cli(*mode, '--no-config', '--print-settings',
+                                 option, operand, success=False)
+            self.run_cli(*mode, '--no-config', '--print-settings', '--list', success=False)
+            self.run_cli(*mode, '--no-config', '--print-settings', '--pause-apps', '')
+        self.run_cli('--config', '--save-settings', success=False)
+        self.run_cli('--multi', '--config', self.config, '--list', '--save-settings', success=False)
+        self.assertFalse(self.config.exists())
+
     def test_failed_replace_retains_file(self):
         self.run_cli('--config',self.config,'--shader',self.shader,'--save-settings')
         original=self.config.read_bytes()

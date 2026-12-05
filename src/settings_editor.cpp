@@ -20,6 +20,7 @@
 #include "backends/imgui_impl_dx11.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "settings_win.h"
+#include "cli.h"
 #include "editor_win.h"
 #include "monitor_win.h"
 #include "hdr_output.h"
@@ -1185,26 +1186,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         LPWSTR* raw = CommandLineToArgvW(GetCommandLineW(), &argc);
         if (!raw) throw std::runtime_error("Cannot parse settings arguments");
         std::unique_ptr<wchar_t*, decltype(&LocalFree)> args(raw, LocalFree);
-        bool custom = false;
+        bool custom = false, scaleExport = false;
         fs::path config;
         for (int i = 1; i < argc; ++i) {
             std::wstring a = raw[i];
             if ((a == L"--self-test" || a == L"--self-test-import") && argc == 2) {
                 test = true;
                 offlineTest = a == L"--self-test-import";
-            } else if (a == L"--export-pages" && i + 1 < argc) {
+            } else if (a == L"--export-pages" && exportDir.empty()) {
                 test = true;
-                exportDir = swlibrary::fs::absolute(raw[++i]);
-            } else if (a == L"--tall" && argc >= 2) {
+                exportDir = swlibrary::fs::absolute(swcli::value(argc, raw, i));
+            } else if (a == L"--tall" && !tallExport) {
                 tallExport = true;
-            } else if (a == L"--ui-scale" && i + 1 < argc) {
-                exportScale = static_cast<float>(_wtof(raw[++i]));
-            } else if (a == L"--config" && !custom && i + 1 < argc) {
-                config = fs::absolute(raw[++i]);
+            } else if (a == L"--ui-scale" && !scaleExport) {
+                const double scale = swcli::number(swcli::value(argc, raw, i));
+                if (scale < .85 || scale > 1.5) throw std::runtime_error("Export UI scale must be 0.85..1.5");
+                exportScale = static_cast<float>(scale);
+                scaleExport = true;
+            } else if (a == L"--config" && !custom) {
+                config = fs::absolute(swcli::value(argc, raw, i));
                 custom = true;
             } else
-                throw std::runtime_error("Expected --config FILE, --self-test or --self-test-import");
+                throw std::runtime_error("Expected --config FILE, --self-test, --self-test-import or --export-pages DIR [--tall] [--ui-scale N]");
         }
+        if ((test && custom) || ((tallExport || scaleExport) && exportDir.empty())) throw std::runtime_error("Conflicting editor arguments");
         if (!custom && !test) config = swsettings::default_path().parent_path() / L"multi.ini";
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Gui state;

@@ -441,6 +441,68 @@ def build_and_tests():
     return ok
 
 
+UI_DIR = SRC / 'ui'
+# The portable layer may include only its own headers, Dear ImGui and the
+# standard library. Anything else means product knowledge leaked into it.
+UI_ALLOWED = {'imgui.h', 'imgui_internal.h', 'misc/cpp/imgui_stdlib.h', 'imgui_stdlib.h'}
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s+[<"]([^>"]+)[>"]', re.M)
+
+
+def ui_boundary():
+    """Static proof that src/ui holds no ShaderWall header, directly or transitively.
+
+    This is a structural check, not a portability test: it cannot show the layer
+    is pleasant to adopt, only that a second host would not inherit the product.
+    """
+    if not UI_DIR.is_dir():
+        record('ui-boundary', 'SKIP', 'no portable UI directory')
+        return True
+    search = [UI_DIR, SRC, ROOT / 'third_party' / 'imgui']
+    failures = []
+
+    def resolve(name, origin):
+        if name in UI_ALLOWED or not ('/' in name or '\\' in name or name.endswith('.h')):
+            return None
+        candidates = []
+        if name.startswith('../'):
+            candidates.append((origin.parent / name).resolve())
+        else:
+            candidates.extend((base / name).resolve() for base in search)
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return None
+
+    for start in sorted(UI_DIR.glob('*.h')):
+        stack = [(start, start.name)]
+        seen = {start}
+        while stack:
+            path, chain = stack.pop()
+            try:
+                text = path.read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                continue
+            for name in INCLUDE_RE.findall(text):
+                target = resolve(name, path)
+                if target is None:
+                    continue
+                try:
+                    target.relative_to(UI_DIR)
+                    inside = True
+                except ValueError:
+                    inside = False
+                if not inside:
+                    failures.append(f'{chain} -> {name}')
+                    continue
+                if target in seen:
+                    continue
+                seen.add(target)
+                stack.append((target, chain + ' -> ' + name))
+    if failures:
+        record('ui-boundary', 'FAIL', '; '.join(failures[:3]))
+        return False
+    record('ui-boundary', 'PASS', f'{len(list(UI_DIR.glob("*.h")))} headers, no product header reached')
+    return True
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
@@ -456,7 +518,7 @@ def main():
     if args.fix_format:
         ok = formatting(fix=True)
     elif args.quick or args.full:
-        checks = [git_hygiene(), formatting(), syntax(), tidy(use_cache=not args.all)]
+        checks = [git_hygiene(), formatting(), syntax(), ui_boundary(), tidy(use_cache=not args.all)]
         ok = all(checks)
         if args.full:
             if ok:
@@ -464,7 +526,7 @@ def main():
             else:
                 record('release-gate', 'SKIP', 'quick verification did not pass')
     else:
-        ok = all([git_hygiene(), cppcheck(), msvc_analyze(), sanitizer()])
+        ok = all([git_hygiene(), ui_boundary(), cppcheck(), msvc_analyze(), sanitizer()])
 
     if args.json:
         args.json.write_text(json.dumps({'results': results}, indent=1), encoding='utf-8')

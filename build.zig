@@ -192,15 +192,23 @@ pub fn build(b: *std.Build) void {
     }
 
     if (has_imgui) {
-        const imgui_test_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
-        imgui_test_sources[0] = "tests/ui_imgui_test.cpp";
-        @memcpy(imgui_test_sources[1..], imgui_sources);
-        testProgram(b, target, optimize, .{
-            .name = "ui_imgui_test",
-            .out_name = "ui_imgui_test.exe",
-            .sources = imgui_test_sources,
-            .imgui = true,
-        });
+        // The product fixture proves the real editor; the portable fixture proves
+        // the layer against a host that shares no model with ShaderWall.
+        const ui_tests = [_]struct { name: []const u8, out_name: []const u8 }{
+            .{ .name = "ui_imgui_test", .out_name = "ui_imgui_test.exe" },
+            .{ .name = "ui_portable_test", .out_name = "ui_portable_test.exe" },
+        };
+        for (ui_tests) |t| {
+            const sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
+            sources[0] = b.fmt("tests/{s}.cpp", .{t.name});
+            @memcpy(sources[1..], imgui_sources);
+            testProgram(b, target, optimize, .{
+                .name = t.name,
+                .out_name = t.out_name,
+                .sources = sources,
+                .imgui = true,
+            });
+        }
     }
     testProgram(b, target, optimize, .{
         .name = "saver-integration",

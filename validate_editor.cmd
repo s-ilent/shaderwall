@@ -12,6 +12,7 @@ build\validation\diagnostic_test.exe || exit /b 1
 build\validation\editor_layout_test.exe || exit /b 1
 build\validation\ui_layout_test.exe || exit /b 1
 build\validation\ui_imgui_test.exe || exit /b 1
+build\validation\ui_portable_test.exe || exit /b 1
 if not exist build\bin\ShaderWallSettings.exe (
  echo Build the settings editor with build.cmd or build_settings.cmd first.
  exit /b 1

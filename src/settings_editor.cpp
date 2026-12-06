@@ -496,6 +496,10 @@ struct Editor {
             {L"spectra-ferro.hlsl", "Ferro"},
             {L"cirrus.hlsl", "Cirrus"},
             {L"horizon.hlsl", "Horizon"},
+            {L"paper.hlsl", "Paper"},
+            {L"ambient.hlsl", "Ambient"},
+            {L"starfield.hlsl", "Starfield"},
+            {L"sky.hlsl", "Sky"},
             {L"orbit.hlsl", "Orbit"}};
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";

@@ -1,0 +1,43 @@
+// @shaderwall encoding linear
+// @shaderwall param float speed .025 0 .18 "Motion speed"
+// @shaderwall param float size .24 .16 .36 "Module size"
+// @shaderwall param float contrast .8 .25 1 "Contrast"
+// @shaderwall param float brightness 1 .35 1.25 "Brightness"
+// @shaderwall param enum palette 0 "Print colours" "Bauhaus" "Marine" "Mineral"
+// @shaderwall preset "Bauhaus"
+// @shaderwall preset "Marine" palette 1 size .28 contrast .7
+// @shaderwall preset "Mineral" palette 2 size .2 speed .012
+// Quarter-circle tracks meet at shared tile-edge midpoints. Repeated 2x2
+// blocks supply a coherent print composition instead of isolated fragments.
+float hash21(float2 p){float3 q=frac(float3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return frac((q.x+q.y)*q.z);}
+float mask(float d,float aa){return 1.0-smoothstep(-aa,aa,d);}
+void mainImage(out float4 c,float2 p){
+ float2 q=(p-.5*iResolution.xy)/iResolution.y;float aspect=iResolution.x/iResolution.y,t=iTime*swParam_speed;
+ float3 base=float3(.018,.019,.021),paper=float3(.56,.46,.30),accent=float3(.63,.20,.065),second=float3(.075,.29,.26);
+ if(swParam_palette==1){base=float3(.008,.023,.033);paper=float3(.31,.47,.46);accent=float3(.10,.34,.48);second=float3(.49,.34,.15);}
+ if(swParam_palette==2){base=float3(.024,.019,.031);paper=float3(.45,.36,.42);accent=float3(.49,.24,.30);second=float3(.17,.39,.32);}
+ float tileSize=min(swParam_size,aspect*.23);
+ float cols=max(2.0,min(8.0,2.0*floor(aspect*.39/tileSize))),rows=max(2.0,min(5.0,floor(.83/tileSize)));
+ tileSize=min(tileSize,min(aspect*.79/cols,.84/rows));
+ float2 frameSize=float2(cols,rows),g=(q-float2(.055*min(aspect,1.65),0))/tileSize+frameSize*.5;
+ float2 id=floor(g),uv=frac(g),block=floor(id*.5);float aa=1.0/iResolution.y/tileSize;
+ float r=hash21(block+float2(7,11)),parity=frac((id.x+id.y)*.5)*2.0;
+ if(hash21(id+float2(31,9))<.5)uv.x=1.0-uv.x;
+ float radA=length(uv),radB=length(1.0-uv),arc=min(abs(radA-.5),abs(radB-.5));
+ float width=.105+.025*sin(t);
+ float track=mask(arc-width,aa);
+ float3 panel=lerp(second,paper,smoothstep(.29,.76,r)),path=lerp(accent,paper,.18+.32*sin(g.x*.56+g.y*.83)*sin(g.x*.56+g.y*.83));
+ float3 tile=lerp(base,panel,.22+.16*parity);
+ float corner=mask(min(radA,radB)-.37,aa);
+ if(r<.43)tile=lerp(tile,panel,corner*.85);
+ if(r>.73)tile=lerp(tile,panel,1.0-corner);
+ tile=lerp(tile,path,track);
+ float2 blockUV=frac(g*.5)*2.0-1.0;
+ float disk=mask(length(blockUV)-(.27+.035*sin(t*.8+r*6.283185)),aa);
+ if(r>.43&&r<.73)tile=lerp(tile,paper,disk*.9);
+ float2 outside=abs(g-frameSize*.5)-frameSize*.5;float frame=mask(max(outside.x,outside.y),aa);
+ float quiet=.52+.48*smoothstep(-aspect*.42,aspect*.15,q.x);
+ float3 rgb=base*(.81+.22*exp(-dot(q,q)));
+ rgb=lerp(rgb,lerp(base,tile,swParam_contrast)*quiet,frame);
+ c=float4(saturate(rgb*swParam_brightness),1);
+}

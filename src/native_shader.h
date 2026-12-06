@@ -15,11 +15,12 @@ cbuffer ShaderWall : register(b0) {
 };
 struct DisplayInfo {
     float whiteNits; float peakNits; float headroom; uint hdr;
-    uint preview; uint _encoding; uint _lutDomain; uint _pad2;
+    uint preview; uint _encoding; uint _lutDomain; uint _wallpaperExposureBits;
 };
 cbuffer SWDisplay : register(b7) { DisplayInfo iDisplay; };
 )";
 static constexpr char colorLibrary[] = R"(
+float swExposureGain() { return 1.0 + asfloat(iDisplay._wallpaperExposureBits); }
 float3 swSRGBToLinear(float3 c) {
     c = saturate(c);
     return lerp(c / 12.92, pow((c + 0.055) / 1.055, 2.4), step(0.04045, c));
@@ -53,21 +54,24 @@ static constexpr char footer[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(swSRGBToLinear(c.rgb)),1);
-    return float4(iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : saturate(c.rgb)),1);
+    [branch] if (iDisplay._encoding == 0u && iDisplay._wallpaperExposureBits == 0u) return float4(saturate(c.rgb),1);
+    float3 exposed = saturate(swSRGBToLinear(c.rgb) * swExposureGain());
+    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(exposed),1);
+    return float4(iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed)),1);
 })";
 static constexpr char linearFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(saturate(c.rgb)),1);
-    return float4(iDisplay._encoding == 2u ? saturate(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? saturate(c.rgb) : swLinearToSRGB(saturate(c.rgb))),1);
+    float3 exposed = saturate(saturate(c.rgb) * swExposureGain());
+    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(exposed),1);
+    return float4(iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed)),1);
 })";
 static constexpr char hdrFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    return float4(swPresentHDR(c.rgb),1);
+    return float4(swPresentHDR(c.rgb * swExposureGain()),1);
 })";
 inline std::string wrap(const std::string& source, const swcolor::AuthoredMetadata& metadata) {
     const auto& authored = metadata.description;

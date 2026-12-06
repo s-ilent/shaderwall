@@ -471,6 +471,7 @@ int wmain(int argc, wchar_t** argv) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
                 auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
                 result->set_display(target.display);
+                result->set_exposure(settings.exposureEV);
                 return result;
             };
             auto show = [&]() {if(!preview&&!valid_host(host,hwnd))throw std::runtime_error("Desktop host disappeared before show");if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,preview?SW_SHOW:SW_SHOWNOACTIVATE);if(!preview&&!safe_order(host,hwnd)){if(owned_window(hwnd))ShowWindow(hwnd,SW_HIDE);throw std::runtime_error("Wallpaper is not below desktop icons");} };

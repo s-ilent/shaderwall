@@ -20,7 +20,7 @@ inline constexpr std::array<Preset, 5> presets{{{"graphite", "Graphite", {0x2324
     {"catppuccin", "Catppuccin-inspired", {0x1e1e2e, 0x181825, 0x313244, 0x45475a, 0xcba6f7, 0xcdd6f4, 0xa6adc8, 0xa6e3a1, 0xf9e2af, 0xf38ba8}},
     {"light", "Fluent-inspired light", {0xf3f3f3, 0xffffff, 0xe9e9e9, 0xbcbcbc, 0x0067c0, 0x202020, 0x565656, 0x18653d, 0x805100, 0xa5252a}}}};
 struct Preferences {
-    std::string theme = "graphite";
+    std::string theme = "catppuccin";
     bool compact = false, customAccent = false;
     RGB accent = 0x76aaa5;
     double scale = 1.;

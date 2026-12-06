@@ -11,16 +11,48 @@ struct Preview {
     Clock::time_point start{}, due{}, last{};
     uint32_t frame = 0;
     bool pending = false, ended = false;
-    double time = 0;
-    Preview(ID3D11Device* dev, ID3D11DeviceContext* ctx, const shader_source::Loaded& source, const swparam::Overrides& values = {}) {
+    double time = 0, exposureEV = 0;
+    Preview(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
         renderer = std::make_unique<Renderer>(dev, ctx, width, height, false);
-        renderer->load_prepared(source, values);
         ComPtr<ID3D11Resource> resource;
         renderer->rt->GetResource(&resource);
         check(dev->CreateShaderResourceView(resource.Get(), nullptr, &image), "preview SRV");
         D3D11_QUERY_DESC q{D3D11_QUERY_EVENT, 0};
         check(dev->CreateQuery(&q, &fence), "preview completion query");
+    }
+    Preview(ID3D11Device* dev, ID3D11DeviceContext* ctx, const shader_source::Loaded& source, const swparam::Overrides& values = {}) : Preview(dev, ctx) {
+        (void)load(source, values);
+    }
+    bool complete() {
+        if (!pending) return true;
+        const auto hr = renderer->ctx->GetData(fence.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+        check(hr, "preview completion");
+        if (hr != S_OK) return false;
+        pending = false;
+        return true;
+    }
+    // Exposure is a renderer preference, so it survives a shader swap on this
+    // surface. Reapplying it after load() re-arms the static latch.
+    bool load(const shader_source::Loaded& source, const swparam::Overrides& values = {}) {
+        if (!complete()) return false;
+        if (source.type == shader_source::Kind::Hlsl && !source.bytecode.empty())
+            renderer->load_text(source.source, values, source.bytecode);
+        else
+            renderer->load_prepared(source, values);
+        renderer->set_exposure(exposureEV);
+        frame = 0;
+        time = 0;
+        ended = false;
         start = due = last = Clock::now();
+        return true;
+    }
+    void update_exposure(double ev) {
+        exposureEV = ev;
+        if (renderer->set_exposure(ev)) {
+            start = Clock::now();
+            due = start;
+            ended = false;
+        }
     }
     void update_parameters(const swparam::Overrides& values) {
         if (renderer->set_parameters(values)) {
@@ -30,15 +62,10 @@ struct Preview {
             ended = false;
         }
     }
-    void tick(Clock::time_point now, swparam::Cursor cursor = {}) {
+    void tick(Clock::time_point now, swparam::Cursor cursor = {}, bool continuous = false) {
         auto* c = renderer->ctx.Get();
-        if (pending) {
-            auto hr = c->GetData(fence.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            check(hr, "preview completion");
-            if (hr != S_OK) return;
-            pending = false;
-        }
-        if (now - start >= std::chrono::seconds(15)) ended = true;
+        if (!complete()) return;
+        if (!continuous && now - start >= std::chrono::seconds(15)) ended = true;
         if (ended || !renderer->needs_frame() || now < due) return;
         c->ClearState();
         if (renderer->uses_cursor()) renderer->set_cursor(cursor);
@@ -51,7 +78,7 @@ struct Preview {
         pending = true;
         ++frame;
         renderer->cadence.presented_ok();
-        due = now + std::chrono::milliseconds(200);
+        due = now + std::chrono::milliseconds(continuous ? 67 : 200);
     }
 };
 }

@@ -98,6 +98,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .fast });
     const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
+    const developer_ui = b.option(bool, "developer-ui", "Enable the settings editor Appearance page") orelse false;
 
     product(b, target, optimize, .{
         .name = "ShaderWall",
@@ -130,7 +131,7 @@ pub fn build(b: *std.Build) void {
             .name = "ShaderWallSettings",
             .out_name = "ShaderWallSettings.exe",
             .sources = settings_sources,
-            .flags = &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD"},
+            .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD"},
             .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
             .gui = true,
             .wide_entry = true,

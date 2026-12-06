@@ -3,6 +3,7 @@
 // Both the Windows editor and the real-ImGui fixture use these exact widgets.
 #include "gallery_model.h"
 #include "ui_imgui.h"
+#include <type_traits>
 namespace swgallery {
 struct Image {
     ImTextureID texture = ImTextureID_Invalid;
@@ -31,7 +32,13 @@ template <class Lookup>
 inline void thumbnail_view(ImVec2 size, const swtheme::Palette& palette, Lookup&& lookup, const char* missing = "No thumbnail") {
     const auto lo = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
-    if (ImGui::IsItemVisible()) draw_thumbnail(lo, ImVec2(lo.x + size.x, lo.y + size.y), lookup(), palette, missing);
+    if (ImGui::IsItemVisible()) {
+        const ImVec2 hi(lo.x + size.x, lo.y + size.y);
+        if constexpr (std::is_invocable_v<Lookup, ImVec2, ImVec2>)
+            draw_thumbnail(lo, hi, lookup(lo, hi), palette, missing);
+        else
+            draw_thumbnail(lo, hi, lookup(), palette, missing);
+    }
 }
 template <class Lookup>
 inline bool card_view(const swlibrary::Entry& e, bool selected, float width, float height, float imageHeight, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
@@ -48,7 +55,10 @@ inline bool card_view(const swlibrary::Entry& e, bool selected, float width, flo
                                                                                                                                           : palette.surface;
         dl->AddRectFilled(a, b, tint(fill), round);
         const ImVec2 lo(a.x + pad, a.y + pad), hi(b.x - pad, a.y + pad + imageHeight);
-        draw_thumbnail(lo, hi, lookup(e), palette);
+        if constexpr (std::is_invocable_v<Lookup, const swlibrary::Entry&, ImVec2, ImVec2>)
+            draw_thumbnail(lo, hi, lookup(e, lo, hi), palette);
+        else
+            draw_thumbnail(lo, hi, lookup(e), palette);
         dl->PushClipRect(ImVec2(lo.x, hi.y), ImVec2(hi.x, b.y), true);
         const bool clipped = swui::clipped_text(ImVec2(lo.x, hi.y + pad), hi.x - lo.x, tint(palette.text), e.title.c_str());
         auto format = swlibrary::extension(e.payload).substr(1);
@@ -102,7 +112,7 @@ inline int picker(const std::vector<swlibrary::Entry>& entries, std::string& fil
         const auto l = layout(width, style.ItemSpacing.x, swui::dp(swui::metrics(false).thumbnail));
         const float pad = std::min(swui::dp(3), l.width * .1f);
         const float rowHeight = (l.width - pad * 2) * 9.f / 16.f + pad * 3 + ImGui::GetFontSize() * 2 + swui::dp(2);
-        const auto visibleRows = std::min(size_t(2), rows(indices.size(), l.columns));
+        const auto visibleRows = std::min(size_t(3), rows(indices.size(), l.columns));
         const float height = std::ceil(float(visibleRows) * rowHeight + float(visibleRows - 1) * style.ItemSpacing.y + 1.f);
         if (ImGui::BeginChild("##wallpapers", ImVec2(0, height), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
             selected = grid_view(entries, indices, selected, palette, lookup, true);

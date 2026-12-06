@@ -8,6 +8,7 @@
 #include "file_io.h"
 #include "package.h"
 #include "shader_parameters.h"
+#include "exposure_reflection.h"
 namespace shader_source {
 using Path = std::filesystem::path;
 enum class Kind { Hlsl,
@@ -180,7 +181,7 @@ inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
 struct Bindings {
     bool date = false, display = false, lut = false;
     unsigned lutSlot = 0;
-    bool parameters = false, cursor = false;
+    bool parameters = false, cursor = false, exposure = false;
 };
 // Metadata-dependent registers are accepted only for native source with its schema.
 inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHADER_BUFFER_DESC& buffer, unsigned slot, const swparam::Schema& schema) {
@@ -250,12 +251,22 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
             if ((bind.BindPoint > 1 && bind.BindPoint != 7) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
             result.date |= bind.BindPoint == 1;
             result.display |= bind.BindPoint == 7;
+            if (bind.BindPoint == 7) result.exposure = swexposure::reflected(cb, buffer);
         }
     }
     if (lutTexture != lutSampler || (lutTexture && !result.display)) throw std::runtime_error("Incomplete colour LUT binding");
     result.lut = lutTexture != 0;
     result.lutSlot = lutTexture;
     return result;
+}
+inline bool exposure_supported(const Path& path) {
+    const auto k = kind(path);
+    if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json) return true;
+    if (k == Kind::Dxbc) return inspect_bindings(read(path)).exposure;
+    const auto package = swp::parse(read(path));
+    for (const auto& p : package.passes)
+        if (p.id == 4) return swexposure::reflected_bytecode(p.code);
+    return false;
 }
 inline bool uses_date(const std::string& bytes) { return inspect_bindings(bytes).date; }
 }

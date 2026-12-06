@@ -1,6 +1,7 @@
 #pragma once
 #include "static_reflection.h"
 #include "native_inputs.h"
+#include "wallpaper_exposure.h"
 // Shared renderer.
 static ComPtr<ID3DBlob> compile(const std::string& src, const char* target) {
     ComPtr<ID3DBlob> blob, errors;
@@ -40,7 +41,8 @@ struct Renderer {
     ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
     swparam::NativeInputs inputs;
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
-    bool displayBound = false, lutBound = false;
+    bool displayBound = false, lutBound = false, exposureBound = false;
+    double exposureEV = 0;
     unsigned lutSlot = 0;
     swcolor::DisplayLut colorLut;
     ComPtr<ID3D11RenderTargetView> rt;
@@ -178,12 +180,14 @@ struct Renderer {
             dateBuffer.Swap(staged->dateBuffer);
             std::swap(inputs, staged->inputs);
             displayBound = staged->displayBound;
+            exposureBound = staged->exposureBound;
             lutBound = staged->lutBound;
             lutSlot = staged->lutSlot;
             if (!lutBound) colorLut.reset();
             graph.swap(staged->graph);
             shaderLease.swap(staged->shaderLease);
             cadence = staged->cadence;
+            sync_exposure();
         }
         if (values && !replacement) inputs.apply_packed(ctx.Get(), std::move(packed));
         cadence.loaded(cadence.renderOnce);
@@ -191,6 +195,7 @@ struct Renderer {
     }
     void set_display(const swcolor::DisplayDescription& description) {
         auto next = swcolor::shader_info(description);
+        next.padding[1] = displayInfo.padding[1];
         if (swap) next.encoding = swcolor::surface_encoding(surface);
         if (swcolor::same_info(displayInfo, next)) return;
         displayInfo = next;
@@ -208,6 +213,23 @@ struct Renderer {
             reconfigure(w, h, outputW, outputH, target.format(), nullptr);
         set_display(target.display);
         return changed;
+    }
+    bool sync_exposure() {
+        const bool supported = graph ? graph->usesExposure : exposureBound;
+        if ((graph || ps) && !supported && exposureEV != 0)
+            std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
+        const auto bits = supported ? swexposure::gain_delta_bits(exposureEV) : 0u;
+        if (displayInfo.padding[1] == bits) return false;
+        displayInfo.padding[1] = bits;
+        if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
+        cadence.presented = false;
+        return true;
+    }
+    bool set_exposure(double ev) {
+        if (!swexposure::valid(ev)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");
+        if (ev == exposureEV) return false;
+        exposureEV = ev;
+        return sync_exposure();
     }
     void create_display_buffer() {
         D3D11_BUFFER_DESC bd{};
@@ -353,21 +375,25 @@ struct Renderer {
         else
             inputs.set_cursor(ctx.Get(), value);
     }
-    void load_text(const std::string& source, const swparam::Overrides& values = {}) {
+    void load_text(const std::string& source, const swparam::Overrides& values = {}, std::string_view prepared = {}) {
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         auto metadata = swcolor::authored_metadata(source);
         auto packed = swparam::pack_overrides(metadata.schema, values);
-        auto code = compile(swnative::wrap(source, metadata), "ps_5_0");
-        auto bindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()), &metadata.schema);
+        ComPtr<ID3DBlob> code;
+        if (prepared.empty()) {
+            code = compile(swnative::wrap(source, metadata), "ps_5_0");
+            prepared = std::string_view(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+        }
+        auto bindings = shader_source::inspect_bindings(std::string(prepared), &metadata.schema);
         swparam::NativeInputs nextInputs(dev.Get(), std::move(metadata.schema), bindings.parameters, bindings.cursor);
         nextInputs.apply_packed(ctx.Get(), std::move(packed));
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
-            lease = shared->immutable.pixel(dev.Get(), code->GetBufferPointer(), code->GetBufferSize());
+            lease = shared->immutable.pixel(dev.Get(), prepared.data(), prepared.size());
             candidate = *lease;
         } else
-            check(dev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &candidate), "pixel shader");
+            check(dev->CreatePixelShader(prepared.data(), prepared.size(), nullptr, &candidate), "pixel shader");
         if ((graph && instrumented) || (adaptive && !instrumented)) timing = std::make_unique<GpuTiming>(dev.Get());
         release_shader_bindings();
         graph.reset();
@@ -376,10 +402,12 @@ struct Renderer {
         dateBuffer.Reset();
         inputs = std::move(nextInputs);
         displayBound = bindings.display;
+        exposureBound = bindings.exposure;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
         if (!lutBound) colorLut.reset();
-        classify(swstatic::is_static(code->GetBufferPointer(), code->GetBufferSize(), false, bindings.parameters));
+        sync_exposure();
+        classify(swstatic::is_static(prepared.data(), prepared.size(), false, bindings.parameters));
     }
     void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& values = {}) {
         if (shader.type == shader_source::Kind::Hlsl) {
@@ -407,9 +435,11 @@ struct Renderer {
             dateBuffer.Reset();
             inputs = std::move(nextInputs);
             displayBound = false;
+            exposureBound = false;
             lutBound = false;
             lutSlot = 0;
             colorLut.reset();
+            sync_exposure();
             classify(isStatic);
             return;
         }
@@ -439,9 +469,11 @@ struct Renderer {
         dateBuffer = extra;
         inputs = {};
         displayBound = bindings.display;
+        exposureBound = bindings.exposure;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
         if (!lutBound) colorLut.reset();
+        sync_exposure();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
     void load(const fs::path& path, const swparam::Overrides& values = {}) { load_prepared(shader_source::prepare(path, stopEvent), values); }

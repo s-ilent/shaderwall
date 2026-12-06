@@ -1,12 +1,41 @@
 #include "ui_layout.h"
 #include "editor_scope.h"
 #include "session_log_model.h"
+#include "preview_hover.h"
 #include <cassert>
 #include <iostream>
 #include <random>
 int main() {
     unsigned checks = 0;
     auto check = [&](bool b) {assert(b);++checks; };
+    {
+        using Clock = std::chrono::steady_clock;
+        using Ms = std::chrono::milliseconds;
+        swpreview::HoverDelay hover;
+        const auto t = Clock::time_point{};
+        auto frame = [&](unsigned id, int ms) {
+            hover.begin_frame();
+            const bool result = id && hover.offer(id, t + Ms(ms));
+            check(!hover.offer(0, t + Ms(ms)));
+            if (id) check(!hover.offer(id + 1, t + Ms(ms)));
+            hover.end_frame();
+            return result;
+        };
+        check(!frame(1, 0));
+        check(!frame(1, 499));
+        check(frame(1, 500));
+        check(frame(1, 15000));
+        check(!frame(2, 15001));
+        check(!frame(2, 15500));
+        check(frame(2, 15501));
+        check(!frame(0, 15502) && !hover.target());
+        check(!frame(2, 20000));
+        check(frame(2, 20500));
+        check(!frame(2, 20400));
+        hover.clear();
+        check(!hover.target());
+        check(!frame(2, 30000));
+    }
     {
         const auto checkTail = [&](const std::string& bytes, bool truncated, const std::string& expected) {
             const auto tail = swlog::tail(bytes, truncated);
@@ -40,11 +69,17 @@ int main() {
         error = true;
         n.active.detail = "desktop detail";
         for (int displays = 0; displays <= 16; ++displays) {
-            for (int i = 0; i <= displays; ++i) check(page(i, displays) == Scope::Desktop);
+            for (int i = 0; i <= displays; ++i) {
+                check(page(i, displays) == Scope::Desktop);
+                check(page(i, displays, false) == Scope::Desktop);
+            }
             check(page(displays + 1, displays) == Scope::Library);
             check(page(displays + 2, displays) == Scope::Screensaver);
             check(page(displays + 3, displays) == Scope::Appearance);
             check(page(displays + 4, displays) == Scope::Diagnostics);
+            check(page(displays + 1, displays, false) == Scope::Library);
+            check(page(displays + 2, displays, false) == Scope::Screensaver);
+            check(page(displays + 3, displays, false) == Scope::Diagnostics);
         }
         {
             Notices::Guard library(n, Scope::Library);

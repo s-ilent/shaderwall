@@ -275,6 +275,7 @@ struct Output {
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
         renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
         renderer->set_display(target.display);
+        renderer->set_exposure(settings.exposureEV);
         if (!lastGood)
             reload();
         else
@@ -677,6 +678,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                         const bool cadenceChanged = p->settings.fps != target->fps || p->settings.gpuBudget != target->gpuBudget;
                         p->settings.fps = target->fps;
                         p->settings.gpuBudget = target->gpuBudget;
+                        if (p->settings.exposureEV != target->exposureEV) {
+                            p->settings.exposureEV = target->exposureEV;
+                            if (p->renderer && p->renderer->set_exposure(target->exposureEV)) p->due = now;
+                        }
                         p->settings.cursorInput = target->cursorInput;
                         p->settings.pause = target->pause;
                         p->settings.recovery = target->recovery;

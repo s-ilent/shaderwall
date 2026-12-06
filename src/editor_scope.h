@@ -9,11 +9,11 @@ enum class Scope { Desktop,
     Appearance,
     Library,
     Diagnostics };
-inline Scope page(int selection, int displays) noexcept {
+inline Scope page(int selection, int displays, bool appearance = true) noexcept {
     if (selection == displays + 1) return Scope::Library;
     if (selection == displays + 2) return Scope::Screensaver;
-    if (selection == displays + 3) return Scope::Appearance;
-    if (selection == displays + 4) return Scope::Diagnostics;
+    if (appearance && selection == displays + 3) return Scope::Appearance;
+    if (selection == displays + (appearance ? 4 : 3)) return Scope::Diagnostics;
     return Scope::Desktop;
 }
 inline bool editable(Scope s) noexcept {

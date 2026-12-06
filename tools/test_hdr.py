@@ -30,7 +30,7 @@ class HDRTests(unittest.TestCase):
     def test_surface_encoding_independent_of_hdr(self):
         for source in (SDR, '// @shaderwall encoding linear\n' + SDR, SOURCE):
             wrapped = c.wrap(source, 'glsl')
-            self.assertIn('uint preview; uint _encoding; uint _lutDomain; uint _pad2;', wrapped)
+            self.assertIn('uint preview; uint _encoding; uint _lutDomain; uint _wallpaperExposureBits;', wrapped)
             self.assertIn('iDisplay._encoding', wrapped)
         self.assertIn('iDisplay._lutDomain', (ROOT/'src/color_lut_win.h').read_text())
         self.assertNotIn('iDisplay._encoding', (ROOT/'src/color_lut_win.h').read_text())

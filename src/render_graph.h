@@ -11,6 +11,7 @@
 #include "immutable_cache.h"
 #include "native_inputs.h"
 #include "graph_input_reflection.h"
+#include "exposure_reflection.h"
 namespace swgraph {
 using Microsoft::WRL::ComPtr;
 inline void check(HRESULT hr, const char* what) {
@@ -30,7 +31,7 @@ static_assert(sizeof(Channels) == 80);
 struct Binding {
     bool date = false, channels = false, display = false, lut = false;
     unsigned lutSlot = 0;
-    bool parameters = false, cursor = false;
+    bool parameters = false, cursor = false, exposure = false;
 };
 inline Binding inspect(const swp::Pass& p, const swparam::Schema& schema = {}) {
     ComPtr<ID3D11ShaderReflection> ref;
@@ -62,6 +63,7 @@ inline Binding inspect(const swp::Pass& p, const swparam::Schema& schema = {}) {
             b.date |= d.BindPoint == 1;
             b.channels |= d.BindPoint == 2;
             b.display |= d.BindPoint == 7;
+            if (d.BindPoint == 7 && p.id == 4) b.exposure = swexposure::reflected(reflected, cb);
         } else if (d.Type == D3D_SIT_TEXTURE || d.Type == D3D_SIT_SAMPLER) {
             if (p.id == 4 && (d.BindPoint == 8 || d.BindPoint == 9)) {
                 if (d.Type == D3D_SIT_SAMPLER && !lutSampler) {
@@ -317,7 +319,7 @@ class Graph {
 
   public:
     std::array<bool, 5> ids{};
-    bool usesParameters = false, usesCursor = false;
+    bool usesParameters = false, usesCursor = false, usesExposure = false;
     void set_cursor(swparam::Cursor cursor) noexcept { imageCursor = cursor; }
     unsigned lut_bakes() const { return colorLut.bake_count(); }
     Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height), sharedLuts(cache ? &cache->luts : nullptr) {
@@ -333,6 +335,7 @@ class Graph {
             q.binding = inspect(p, package.schema);
             usesParameters |= q.binding.parameters;
             usesCursor |= q.binding.cursor;
+            usesExposure |= q.binding.exposure;
             if (q.binding.lut) budget(swcolor::lutSize, swcolor::lutSize, 8, swcolor::lutSize, false);
             date |= q.binding.date;
             channels |= q.binding.channels;

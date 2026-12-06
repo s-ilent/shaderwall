@@ -134,6 +134,7 @@ struct alignas(16) DisplayInfo {
     uint32_t hdr;
     uint32_t preview;
     SurfaceEncoding encoding;
+    // Reserved word 0 stays zero in host buffers; word 1 stores exposure gain minus one as float bits.
     uint32_t padding[2];
 };
 static_assert(std::is_standard_layout_v<DisplayInfo> && sizeof(DisplayInfo) == 32 && alignof(DisplayInfo) == 16 && offsetof(DisplayInfo, hdr) == 12 && offsetof(DisplayInfo, preview) == 16 && offsetof(DisplayInfo, encoding) == 20 && offsetof(DisplayInfo, padding) == 24);
@@ -175,7 +176,7 @@ inline Presentation select_presentation(DisplayDescription physical, bool allowH
     return {target, !target.hdr() && highPrecisionSDR};
 }
 inline bool same_info(const DisplayInfo& a, const DisplayInfo& b) {
-    return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview && a.encoding == b.encoding;
+    return a.whiteNits == b.whiteNits && a.peakNits == b.peakNits && a.headroom == b.headroom && a.hdr == b.hdr && a.preview == b.preview && a.encoding == b.encoding && a.padding[1] == b.padding[1];
 }
 // Only the destination white/peak affect the baked transform. All SDR targets
 // share the same nominal mapping; preview and presentation flags are not keys.

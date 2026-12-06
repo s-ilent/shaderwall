@@ -27,7 +27,7 @@ layout(std140, set=0, binding=1) uniform SWDate {
 } sw_date;
 struct DisplayInfo {
     float whiteNits; float peakNits; float headroom; uint hdr;
-    uint preview; uint _encoding; uint _lutDomain; uint _pad2;
+    uint preview; uint _encoding; uint _lutDomain; uint _wallpaperExposureBits;
 };
 layout(std140, set=0, binding=7) uniform SWDisplay {
     DisplayInfo info;
@@ -46,6 +46,7 @@ const vec3 iChannelResolution[4] = vec3[4](vec3(0),vec3(0),vec3(0),vec3(0));
 layout(location=0) out vec4 sw_color;
 '''
 COLOR_LIBRARY = '''
+float swExposureGain() { return 1.0 + uintBitsToFloat(iDisplay._wallpaperExposureBits); }
 vec3 swSRGBToLinear(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
@@ -91,16 +92,19 @@ vec3 swPresentHDR(vec3 c) {
 '''
 
 SDR_OUTPUT = 'swPresentSDRSRGB(c)'
-HDR_OUTPUT = 'swPresentHDR(c.rgb)'
+HDR_OUTPUT = 'swPresentHDR(c.rgb * swExposureGain())'
 LINEAR_SDR_OUTPUT = 'swPresentSDRLinear(c)'
 SDR_PRESENT_LIBRARY = r'''vec3 swPresentSDRSRGB(vec4 c) {
-    if (iDisplay._encoding == 3u) return swPresentPQ(swSRGBToLinear(c.rgb));
-    return iDisplay._encoding == 2u ? swSRGBToLinear(c.rgb) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? swSRGBToLinear(c.rgb) : clamp(c.rgb, 0.0, 1.0));
+    if (iDisplay._encoding == 0u && iDisplay._wallpaperExposureBits == 0u) return clamp(c.rgb, 0.0, 1.0);
+    vec3 exposed = clamp(swSRGBToLinear(c.rgb) * swExposureGain(),0.0,1.0);
+    if (iDisplay._encoding == 3u) return swPresentPQ(exposed);
+    return iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed));
 }
 '''
 LINEAR_SDR_PRESENT_LIBRARY = r'''vec3 swPresentSDRLinear(vec4 c) {
-    if (iDisplay._encoding == 3u) return swPresentPQ(clamp(c.rgb,0.0,1.0));
-    return iDisplay._encoding == 2u ? clamp(c.rgb,0.0,1.0) * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? clamp(c.rgb,0.0,1.0) : swLinearToSRGB(clamp(c.rgb,0.0,1.0)));
+    vec3 exposed = clamp(clamp(c.rgb,0.0,1.0) * swExposureGain(),0.0,1.0);
+    if (iDisplay._encoding == 3u) return swPresentPQ(exposed);
+    return iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed));
 }
 '''
 FOOTER = '''

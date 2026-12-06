@@ -31,6 +31,7 @@
 #include "hdr_output.h"
 #include "settings_win.h"
 #include "saver_policy.h"
+#include "saver_preview_win.h"
 #include "parameter_file.h"
 #include "cli.h"
 #include "saver_coord.h"
@@ -508,8 +509,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             throw;
         }
         LocalFree(raw);
-        auto inv = swsaver::parse_args(std::move(args));
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (args.size() == 3 && args[0] == L"--preview-config") {
+            auto cfg = swspreview::read(reinterpret_cast<HANDLE>(swsaver::handle(args[1])), static_cast<size_t>(swsaver::handle(args[2])));
+            return run(instance, {swsaver::Mode::Full, 0}, cfg);
+        }
+        auto inv = swsaver::parse_args(std::move(args));
 #ifndef SW_SAVER_TEST
         if (inv.mode == swsaver::Mode::Config) {
             HWND parent = reinterpret_cast<HWND>(inv.parent);

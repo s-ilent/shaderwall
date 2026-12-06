@@ -52,9 +52,9 @@ int main(int argc, char** argv) {
     auto b = swnative::wrap("// @shaderwall hdr\n" + code);
     assert(a.find("saturate(c.rgb)") != std::string::npos);
     assert(b.find("saturate(c.rgb)") == std::string::npos);
-    assert(b.find("swPresentHDR(c.rgb)") != std::string::npos);
+    assert(b.find("swPresentHDR(c.rgb * swExposureGain())") != std::string::npos);
     assert(a.find("swSRGBToLinear(c.rgb)") != std::string::npos);
-    assert(a.find("swPresentPQ(swSRGBToLinear(c.rgb))") != std::string::npos);
+    assert(a.find("swPresentPQ(exposed)") != std::string::npos);
     assert(b.find("swPresentPQ(mapped)") != std::string::npos);
     assert(b.find("swColorLut.SampleLevel") != std::string::npos);
     assert(b.find("swGT7ToICtCp") == std::string::npos);
@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     assert(swcolor::authored_description(p3).gamut == Gamut::DisplayP3);
     assert(swnative::wrap(p3).find("#define SW_LUT_INPUT(c,w) swP3LutInput") != std::string::npos);
     const auto linear = std::string("// @shaderwall encoding linear\n") + code;
-    assert(swnative::wrap(linear).find("swLinearToSRGB(saturate(c.rgb))") != std::string::npos);
+    assert(swnative::wrap(linear).find("swLinearToSRGB(exposed)") != std::string::npos);
     assert(swnative::wrap(linear).find("swColorLut") == std::string::npos);
     using swcolor::AuthoredColor;
     assert(swcolor::authored_color(linear) == AuthoredColor::SDR_linear);

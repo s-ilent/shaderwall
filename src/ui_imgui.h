@@ -210,6 +210,7 @@ inline void split(const char* id, Main&& main, Detail&& detail) {
 // The root owns navigation, page scrolling and the measured footer.
 enum class NavigationGroup { Main,
     Displays,
+    Utilities,
     Settings };
 struct Tab {
     std::string id, title;
@@ -321,7 +322,7 @@ inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastD
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(7), dp(8)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, dp(2)));
     if (ImGui::BeginChild("##navigation", ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding)) {
-        for (auto group : {NavigationGroup::Main, NavigationGroup::Displays, NavigationGroup::Settings}) {
+        for (auto group : {NavigationGroup::Main, NavigationGroup::Displays, NavigationGroup::Utilities, NavigationGroup::Settings}) {
             bool heading = false;
             for (size_t i = 0; i < labels.size(); ++i) {
                 const auto& item = labels[i];
@@ -329,7 +330,7 @@ inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastD
                 if (!heading && group != NavigationGroup::Main) {
                     ImGui::Spacing();
                     ImGui::Separator();
-                    ImGui::TextDisabled("%s", group == NavigationGroup::Displays ? "Displays" : "Settings");
+                    if (group != NavigationGroup::Utilities) ImGui::TextDisabled("%s", group == NavigationGroup::Displays ? "Displays" : "Developer");
                     heading = true;
                 }
                 if (navigation_item(item, current == static_cast<int>(i))) requested = static_cast<int>(i);

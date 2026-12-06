@@ -17,7 +17,13 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 
 def inspect(path):
     raw=c.read_bounded(path, MAX_SOURCE);text=raw.decode('utf-8-sig');kind=path.suffix.lower()
-    if kind=='.glsl':return 'single',[],[(4,1000,[],c.wrap(text,'glsl'))],sha(raw),None,c.image_hdr(text)
+    if kind=='.glsl':
+        obj = {'renderpass':[{'type':'image','code':text}]}
+        schema = p.input_schema(obj)
+        if schema.wire:
+            assets,passes=p.parse(obj,{},path.parent,{})
+            return 'graph',assets,passes,sha(raw),None,p.image_hdr(obj),schema
+        return 'single',[],[(4,1000,[],c.wrap(text,'glsl'))],sha(raw),None,c.image_hdr(text),schema
     obj=c.parse_json(text)
     shader=obj.get('Shader',obj) if isinstance(obj,dict) else obj
     if isinstance(shader,list) and len(shader)==1:shader=shader[0]
@@ -33,11 +39,12 @@ def inspect(path):
             channel=i.get('ctype',i.get('type'))
             if channel not in ('texture','cubemap','buffer'):raise NotImplementedError('Unsupported channel: '+str(channel))
         graph=graph or typ=='buffer' or bool(inputs)
-    if not graph:return 'single',[],[(4,1000,[],c.wrap(text,'json'))],sha(raw),None,c.image_hdr(c.source_parts(text,'json')[1])
+    schema = p.input_schema(obj)
+    if not graph and not schema.wire:return 'single',[],[(4,1000,[],c.wrap(text,'json'))],sha(raw),None,c.image_hdr(c.source_parts(text,'json')[1]),schema
     asset_file=path.with_suffix('.assets.json')
     asset_raw=c.read_bounded(asset_file, c.MAX_SOURCE) if asset_file.is_file() else None
     assets,passes=p.parse(obj,c.parse_json(asset_raw.decode('utf-8-sig')) if asset_raw else {},path.parent,{})
-    return 'graph',assets,passes,sha(raw),sha(asset_raw) if asset_raw else None,p.image_hdr(obj)
+    return 'graph',assets,passes,sha(raw),sha(asset_raw) if asset_raw else None,p.image_hdr(obj),schema
 
 def run(root,out,tools=None):
     root=root.resolve();out=out.resolve()
@@ -50,7 +57,7 @@ def run(root,out,tools=None):
     for n,path in enumerate(paths):
         row={'path':path.relative_to(root).as_posix()};rows.append(row)
         try:
-            kind,assets,passes,source_hash,asset_map_hash,authored_hdr=inspect(path)
+            kind,assets,passes,source_hash,asset_map_hash,authored_hdr,schema=inspect(path)
             row.update(kind=kind,authored_hdr=authored_hdr,source_sha256=source_hash,asset_map_sha256=asset_map_hash,passes=len(passes),assets=[{'kind':k,'flags':f,'sha256':[sha(b) for b in faces]} for k,f,faces in assets],status='wrapper-ready')
         except NotImplementedError as e:row.update(status='unsupported',reason=str(e));continue
         except (OSError,ValueError,TypeError,KeyError,AttributeError) as e:row.update(status='input-error',reason=str(e));continue
@@ -60,10 +67,10 @@ def run(root,out,tools=None):
             # No cache: this checks the actual installed compiler pipeline.
             with (folder/'compiler.log').open('w',encoding='utf-8') as log,contextlib.redirect_stdout(log),contextlib.redirect_stderr(log):
                 for idx,scale,channels,wrapped in passes:
-                    dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools,metadata=metadata);c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
+                    dest=folder/f'pass-{idx}.dxbc';_,bytecode=c.compile_bytes(wrapped,None,tools,metadata=metadata,**({'input_schema':schema} if schema.wire else {}));c.atomic_write(dest,bytecode);compiled.append((idx,scale,channels,bytecode))
             row['bytecode']=[{'pass':i,'file':f'{n:04d}/pass-{i}.dxbc','sha256':sha(b)} for i,s,ch,b in compiled]
             if kind=='graph':
-                package=p.encode(assets,compiled,authored_hdr);(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)
+                package=p.encode(assets,compiled,authored_hdr,schema);(folder/'wallpaper.swp').write_bytes(package);row['package_sha256']=sha(package)
             row['status']='compiled'
         except (OSError,ValueError,TypeError,c.subprocess.SubprocessError) as e:row.update(status='compile-failed',reason=str(e))
     report={'schema':2,'root':str(root),'compile_requested':bool(tools),'tools':metadata['tools'] if metadata else [],'rows':rows}

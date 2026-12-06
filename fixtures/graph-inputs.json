@@ -1,0 +1,41 @@
+{
+  "renderpass": [
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "outputs": [
+        {
+          "id": 1
+        }
+      ],
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 1,
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "clamp"
+          }
+        }
+      ],
+      "code": "// @shaderwall size 2 2\nvoid mainImage(out vec4 c, vec2 p) {\n    float prior = iFrame == 0 ? 0.0 : texelFetch(iChannel0, ivec2(0), 0).r;\n    c = vec4(prior + swParam_gain, iCursorValid != 0u ? iCursor.x / iResolution.x : 0., iCursorValid != 0u ? iCursor.y / iResolution.y : 0., 1.);\n}"
+    },
+    {
+      "type": "image",
+      "name": "Image",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 1,
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "clamp"
+          }
+        }
+      ],
+      "code": "// @shaderwall param float gain .125 0 .5 \"Gain\"\n// @shaderwall param int count -2 -4 4 \"Count\"\n// @shaderwall param bool enabled true \"Enabled\"\n// @shaderwall param enum mode 1 \"Mode\" \"A\" \"B\"\n// @shaderwall param color tint 1 .5 0 \"Tint\"\n// @shaderwall cursor\n// @shaderwall preset \"Double\" gain .25 count -1 enabled false\nvoid mainImage(out vec4 c, vec2 p) {\n    vec4 v = texelFetch(iChannel0, ivec2(0), 0);\n    if (p.x < 4.) c = vec4(v.rgb, 1.);\n    else c = vec4(float(swParam_count + 4) * .125, swParam_enabled != 0u && swParam_mode == 1 ? swParam_tint.g : 0., iCursorValid != 0u && iCursorButtons == 1u ? 1. : 0., 1.);\n}"
+    }
+  ]
+}

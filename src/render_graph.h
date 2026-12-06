@@ -9,6 +9,8 @@
 #include "color_lut_win.h"
 #include "gpu_timing.h"
 #include "immutable_cache.h"
+#include "native_inputs.h"
+#include "graph_input_reflection.h"
 namespace swgraph {
 using Microsoft::WRL::ComPtr;
 inline void check(HRESULT hr, const char* what) {
@@ -28,8 +30,9 @@ static_assert(sizeof(Channels) == 80);
 struct Binding {
     bool date = false, channels = false, display = false, lut = false;
     unsigned lutSlot = 0;
+    bool parameters = false, cursor = false;
 };
-inline Binding inspect(const swp::Pass& p) {
+inline Binding inspect(const swp::Pass& p, const swparam::Schema& schema = {}) {
     ComPtr<ID3D11ShaderReflection> ref;
     check(D3DReflect(p.code.data(), p.code.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())), "Graph reflection");
     D3D11_SHADER_DESC desc{};
@@ -42,9 +45,18 @@ inline Binding inspect(const swp::Pass& p) {
         check(ref->GetResourceBindingDesc(i, &d), "Graph reflection binding");
         if (d.BindCount != 1) throw std::runtime_error("Graph resource arrays unsupported");
         if (d.Type == D3D_SIT_CBUFFER) {
-            if (d.BindPoint > 2 && d.BindPoint != 7) throw std::runtime_error("Graph constant buffer register invalid");
+            if (!d.Name) throw std::runtime_error("Graph constant buffer name missing");
+            auto* reflected = ref->GetConstantBufferByName(d.Name);
             D3D11_SHADER_BUFFER_DESC cb{};
-            check(ref->GetConstantBufferByName(d.Name)->GetDesc(&cb), "Graph CB reflection");
+            if (!reflected) throw std::runtime_error("Graph constant buffer missing");
+            check(reflected->GetDesc(&cb), "Graph CB reflection");
+            if (d.BindPoint == swparam::parameterSlot || d.BindPoint == swparam::cursorSlot) {
+                swparam::inspect_packed(reflected, cb, d.BindPoint, schema);
+                b.parameters |= d.BindPoint == swparam::parameterSlot;
+                b.cursor |= d.BindPoint == swparam::cursorSlot;
+                continue;
+            }
+            if (d.BindPoint > 2 && d.BindPoint != 7) throw std::runtime_error("Graph constant buffer register invalid");
             const UINT sizes[] = {32, 16, 80};
             if (cb.Size > (d.BindPoint == 7 ? sizeof(swcolor::DisplayInfo) : sizes[d.BindPoint])) throw std::runtime_error("Graph constant buffer ABI mismatch");
             b.date |= d.BindPoint == 1;
@@ -205,6 +217,7 @@ class Graph {
     swcolor::SharedLuts* sharedLuts = nullptr; // The device cache outlives its graphs.
     swcolor::DisplayLut colorLut;
     uint32_t frame = 0;
+    swparam::Cursor imageCursor{};
     float origin = 0;
     uint64_t allocated = 0;
     void budget(UINT x, UINT y, UINT bytes, UINT slices, bool mips) {
@@ -304,6 +317,8 @@ class Graph {
 
   public:
     std::array<bool, 5> ids{};
+    bool usesParameters = false, usesCursor = false;
+    void set_cursor(swparam::Cursor cursor) noexcept { imageCursor = cursor; }
     unsigned lut_bakes() const { return colorLut.bake_count(); }
     Graph(ID3D11Device* d, ID3D11DeviceContext* c, UINT width, UINT height, const swp::Package& package, ImmutableGpu* cache = nullptr) : dev(d), ctx(c), w(width), h(height), sharedLuts(cache ? &cache->luts : nullptr) {
         auto plan = swp::plan(package);
@@ -315,7 +330,9 @@ class Graph {
             Pass q;
             q.id = p.id;
             q.channel = p.channels;
-            q.binding = inspect(p);
+            q.binding = inspect(p, package.schema);
+            usesParameters |= q.binding.parameters;
+            usesCursor |= q.binding.cursor;
             if (q.binding.lut) budget(swcolor::lutSize, swcolor::lutSize, 8, swcolor::lutSize, false);
             date |= q.binding.date;
             channels |= q.binding.channels;
@@ -375,7 +392,16 @@ class Graph {
     }
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
-    void draw(Frame input, ID3D11VertexShader* vs, ID3D11RenderTargetView* image, GpuTiming* timing = nullptr, GpuTiming::Slot* slot = nullptr, swcolor::DisplayInfo display = swcolor::shader_info(swcolor::preview_display())) {
+    void draw(Frame input, ID3D11VertexShader* vs, ID3D11RenderTargetView* image, GpuTiming* timing = nullptr, GpuTiming::Slot* slot = nullptr, swcolor::DisplayInfo display = swcolor::shader_info(swcolor::preview_display()), swparam::NativeInputs* inputs = nullptr) {
+        if ((usesParameters && (!inputs || !inputs->parameters)) || (usesCursor && (!inputs || !inputs->cursorBuffer))) throw std::runtime_error("Graph inputs missing");
+        struct InputScope {
+            ID3D11DeviceContext* ctx;
+            swparam::NativeInputs* inputs;
+            ~InputScope() {
+                if (inputs) inputs->unbind(ctx);
+            }
+        } inputScope{ctx, usesParameters || usesCursor ? inputs : nullptr};
+        if (inputScope.inputs) inputScope.inputs->bind(ctx);
         if (frame == 0) {
             origin = input.t;
             input.dt = 0;
@@ -412,6 +438,7 @@ class Graph {
                 dest = &b.surface[b.history ? parity : 0];
                 target = dest->rtv.Get();
             }
+            if (p.binding.cursor) inputs->set_cursor(ctx, swparam::pass_cursor(imageCursor, w, h, x, y));
             Frame f = input;
             f.w = float(x);
             f.h = float(y);

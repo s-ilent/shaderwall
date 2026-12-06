@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP7.
+"""Compile a local Shadertoy JSON + explicit asset map to self-contained SWP7 or SWP8.
 No downloads. All source and textures are supplied locally.
 """
 import argparse
@@ -10,6 +10,7 @@ import re
 import struct
 import sys
 import compile_shader as c
+import shader_metadata as m
 
 NAMES = ['Buffer A', 'Buffer B', 'Buffer C', 'Buffer D', 'Image']
 FILTERS = {'nearest': 0, 'linear': 1, 'mipmap': 2}
@@ -29,6 +30,9 @@ class Resource(NamedTuple):
 
 
 def resource(source, idx, scales):
+    schema, source = m.split_source(source)
+    if idx != 4 and schema.wire:
+        raise ValueError("Shader input declarations belong on Image")
     d = c.source_declarations(source)
     c.channel_expectations(d)
     d = {name: args for name, args in d.items() if name not in c.CHANNEL_KEYS}
@@ -77,7 +81,7 @@ def parse(obj, asset_map, root, scales):
         if typ == 'common':
             if common is not None or p.get('inputs'): raise ValueError('Invalid Common pass')
             common = p['code']
-            if c.source_declarations(common): raise ValueError('ShaderWall declarations belong on individual passes, not Common')
+            if m.split_source(common)[0].wire or c.source_declarations(common): raise ValueError('ShaderWall declarations belong on individual passes, not Common')
             continue
         if typ == 'image': idx = 4
         elif typ == 'buffer' and p.get('name') in NAMES[:4]: idx = NAMES.index(p['name'])
@@ -93,11 +97,13 @@ def parse(obj, asset_map, root, scales):
     if 4 not in by_id: raise ValueError('Missing Image pass')
     if not isinstance(asset_map,dict): raise ValueError("Asset map must be a JSON object")
     if any(k not in [NAMES[i] for i in by_id] for k in scales): raise ValueError("Scale supplied for a missing pass")
+    schema, _ = m.split_source(by_id[4]['code'])
     assets, asset_ids, passes = [], {}, []
-    asset_bytes = 16 + 88 * len(by_id)  # header and fixed pass records
+    asset_bytes = 16 + 88 * len(by_id) + (4 + len(schema.wire.encode('utf-8')) if schema.wire else 0)  # header and fixed pass records
     for idx,p in sorted(by_id.items()):
         desc = resource(p['code'], idx, scales)
-        expectations = c.channel_expectations(c.source_declarations(p['code']))
+        _, clean_source = m.split_source(p['code'])
+        expectations = c.channel_expectations(c.source_declarations(clean_source))
         channels = [(0,0,0,0)] * 4
         inputs=p.get('inputs', [])
         if not isinstance(inputs,list) or not all(isinstance(inp,dict) for inp in inputs): raise ValueError('Invalid inputs array')
@@ -151,10 +157,10 @@ def parse(obj, asset_map, root, scales):
             else: raise ValueError('Unsupported channel type: '+str(typ))
         if any(not channels[ch][0] for ch in expectations):
             raise ValueError('ShaderWall channel expectation has no input binding')
-        passes.append((idx,desc,channels,wrap_pass(common or '',p['code'],idx,channels)))
+        passes.append((idx,desc,channels,wrap_pass(common or '',clean_source,idx,channels,schema)))
     return assets,passes
 
-def wrap_pass(common,source,idx,channels):
+def wrap_pass(common,source,idx,channels,schema=None):
     for part in (common,source):
         stripped=re.sub(r'/\*.*?\*/|//[^\n]*',' ',re.sub(r'\\\r?\n','',part),flags=re.S)
         if re.search(r'^\s*#\s*(include|version|extension)\b',stripped,re.M): raise ValueError('Unsupported shader directive')
@@ -172,6 +178,8 @@ layout(location=0) out vec4 sw_color;
     # Buffers are stored with GLSL logical row zero in D3D row zero, so texture()
     # and texelFetch() work without rewriting user source. Image is top-down.
     coord='vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y)' if idx==4 else 'gl_FragCoord.xy'
+    if schema is not None:
+        header += m.glsl_header(schema)
     header += c.COLOR_LIBRARY
     output = 'c'
     if idx == 4:
@@ -183,10 +191,19 @@ layout(location=0) out vec4 sw_color;
 def image_hdr(obj):
     if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
     if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
-    return c.image_hdr(next(p['code'] for p in obj['renderpass'] if p['type'] == 'image'), allow_channels=True)
+    return c.image_hdr(m.split_source(next(p['code'] for p in obj['renderpass'] if p['type'] == 'image'))[1], allow_channels=True)
 
 
-def encode(assets,passes,hdr=False):
+def input_schema(obj):
+    if isinstance(obj, dict) and 'Shader' in obj: obj = obj['Shader']
+    if isinstance(obj, list) and len(obj) == 1: obj = obj[0]
+    if not isinstance(obj, dict) or not isinstance(obj.get('renderpass'), list): raise ValueError('Expected Shadertoy renderpass array')
+    images = [p.get('code') for p in obj['renderpass'] if isinstance(p, dict) and p.get('type') == 'image']
+    if len(images) != 1 or not isinstance(images[0], str): raise ValueError('Expected one Image pass')
+    return m.split_source(images[0])[0]
+
+
+def encode(assets,passes,hdr=False,schema=None):
     if len(assets)>20 or not 1<=len(passes)<=5: raise ValueError('Package count limit')
     b=bytearray(b'SWP7')
     def append(v):
@@ -209,6 +226,9 @@ def encode(assets,passes,hdr=False):
         ints(idx,*desc)
         for ch in channels: ints(*ch)
         blob(dxbc)
+    if schema is not None and schema.wire:
+        if 4 + len(schema.wire.encode('utf-8')) > MAX_PACKAGE - len(b): raise ValueError('Package exceeds 256 MiB')
+        return m.add_metadata(bytes(b), schema)
     return b
 
 def main():
@@ -224,14 +244,15 @@ def main():
         obj = {'renderpass':[{'type':'image','code':source}]} if a.input.suffix.lower() == '.glsl' else c.parse_json(source)
         assets,passes=parse(obj,c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales)
         authored_hdr = image_hdr(obj)
+        schema = input_schema(obj)
         tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
         compiled=[]
         cache = None if a.no_cache else c.default_cache()
         metadata = c.compiler_metadata(tools)
         for idx,desc,channels,wrapped in passes:
-            _, bytecode = c.compile_bytes(wrapped, cache, tools, metadata=metadata)
+            _, bytecode = c.compile_bytes(wrapped, cache, tools, metadata=metadata, **({'input_schema': schema} if schema.wire else {}))
             compiled.append((idx,desc,channels,bytecode))
-        c.atomic_write(a.output,encode(assets,compiled,authored_hdr));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
+        c.atomic_write(a.output,encode(assets,compiled,authored_hdr,schema));print('Wrote',a.output,'with',len(compiled),'passes and',len(assets),'assets');return 0
     except (OSError,ValueError,TypeError,KeyError,AttributeError,c.subprocess.SubprocessError) as e:
         print('ShaderWall packer:',e,file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

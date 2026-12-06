@@ -27,14 +27,15 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 | HLSL SM5 `mainImage` | Native. Host-generated Image colour transform. |
 | GLSL `mainImage` | Offline glslang/SPIRV-Cross/fxc translation. No standalone channel bindings. |
 | Shadertoy JSON | Direct for Image plus optional Common; no channels. |
-| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP7. |
+| JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP7 or SWP8 (for declared inputs). |
 | Precompiled DXBC | ShaderWall ABI with reflection required. Authored colour cannot be inferred from raw bytecode. |
 | SWP7 | Self-contained compiled graph. Authored colour is independent of display mode. |
+| SWP8 | SWP7 graph records plus a bounded parameter, preset and cursor schema; import configurable GLSL through the packer. |
 | Common, Buffer A–D, Image | Supported and covered by the graph validator. |
 | Texture inputs | WIC-decoded assets with declared filtering, wrap, flip and sRGB. |
 | Feedback and mipmaps | Supported, with allocated history where required. |
 | Audio, keyboard, video, webcam, 3D textures, sound or cubemap output | Unsupported. |
-| Live mouse | Stubbed to zero; not full Shadertoy behaviour. |
+| Live mouse | Explicit `@shaderwall cursor` in native HLSL or SWP8; opt-in per desktop assignment. Legacy `iMouse` remains zero. |
 | `#include`, `#version`, `#extension` in snippets | Rejected by the wrapper. Arbitrary standalone GLSL programs are not accepted. |
 | Physical luminance and gamut | Unverified. Compositor output and panel response differ from encoded scRGB values. |
 

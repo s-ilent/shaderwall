@@ -1,4 +1,6 @@
-# SWP8 metadata foundation (not yet a production package format)
+# SWP8 metadata foundation (historical design)
+
+See [SWP8 runtime integration](SWP8-RUNTIME.md) for the subsequent compiler and renderer implementation. This document records the earlier guarded foundation.
 
 SWP7 remains the production package format and unchanged for metadata-free content. The experimental SWP8 parser is deliberately opt-in (`swp::parse(bytes, true)` only in tests); ordinary package loading rejects it until graph input bindings are implemented. No existing packer, compiler CLI, library import, editor or render path enables SWP8.
 

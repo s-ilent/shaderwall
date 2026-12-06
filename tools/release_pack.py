@@ -25,7 +25,7 @@ DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', '
         'GT7-LICENSE.txt', 'TOMLPLUSPLUS-LICENSE.txt')
 # ABI fixtures stay in the source validation tree, not the distribution.
 TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))
-TOOLS = ('src/gt7_shader.h', 'tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
+TOOLS = ('src/gt7_shader.h', 'tools/compile_shader.py', 'tools/pack_wallpaper.py', 'tools/shader_metadata.py', 'tools/strata_audit.py', 'tools/corpus_check.py')
 
 
 def digest(b): return hashlib.sha256(b).hexdigest()

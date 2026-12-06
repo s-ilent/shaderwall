@@ -1,11 +1,28 @@
 #pragma once
 #include "authored_color.h"
 #include "file_io.h"
+#include "package.h"
 namespace swparam {
 inline Schema file_schema(const std::filesystem::path& path) {
     auto ext = path.extension().u8string();
     for (auto& c : ext)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (ext == ".swp") {
+        if (!swfile::regular_file(path)) throw std::runtime_error("Missing shader package");
+        std::ifstream in(path, std::ios::binary);
+        std::string prefix(16, '\0');
+        if (!in.read(prefix.data(), 16)) throw std::runtime_error("Truncated shader package header");
+        if (prefix.compare(0, 4, "SWP7") == 0) return {};
+        if (prefix.compare(0, 4, "SWP8") != 0) throw std::runtime_error("Unknown shader package version");
+        std::string length(4, '\0');
+        if (!in.read(length.data(), 4)) throw std::runtime_error("Truncated shader metadata size");
+        swp::Reader reader{length};
+        const auto n = reader.u32();
+        if (!n || n > maxMetadataBytes) throw std::runtime_error("Invalid shader metadata size");
+        std::string wire(n, '\0');
+        if (!in.read(wire.data(), static_cast<std::streamsize>(n))) throw std::runtime_error("Truncated shader metadata");
+        return swp::metadata_schema(wire);
+    }
     if (ext != ".hlsl") return {};
     return swcolor::authored_metadata(swfile::read(path, 8u * 1024u * 1024u, "shader metadata")).schema;
 }

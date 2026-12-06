@@ -81,8 +81,8 @@ int main(int argc, char** argv) {
         auto old = swp::parse(legacy());
         expect(old.schema.empty() && old.passes.size() == 1 && old.passes[0].id == 4 && !old.hdr);
         auto bytes = package(wire);
-        rejects([&] { (void)swp::parse(bytes); }); // fail closed in production
-        auto p = swp::parse(bytes, true);
+        rejects([&] { (void)swp::parse(bytes, false); }); // explicit legacy-only policy
+        auto p = swp::parse(bytes);
         expect(p.passes[0].code == old.passes[0].code && p.assets.empty());
         expect(p.schema.parameters.size() == 5 && p.schema.presets.size() == 2 && p.schema.cursor);
         expect(p.schema.parameters[0].key == "gain" && std::get<float>(p.schema.parameters[0].initial) == .25f);

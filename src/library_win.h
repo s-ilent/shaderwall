@@ -76,7 +76,14 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         }
     }
     // Stage::commit already validates the complete payload before publication.
-    const bool hdr = outExt == ".swp" ? swp::parse(read(out, swp::MaxPackage)).hdr : outExt == ".hlsl" && swcolor::authored_metadata(source).description.color == swcolor::AuthoredColor::HDR_linear;
+    bool hdr = false;
+    if (outExt == ".swp") {
+        const auto package = swp::parse(read(out, swp::MaxPackage));
+        if (!package.schema.empty())
+            for (const auto& pass : package.passes) (void)swgraph::inspect(pass, package.schema);
+        hdr = package.hdr;
+    } else if (outExt == ".hlsl")
+        hdr = swcolor::authored_metadata(source).description.color == swcolor::AuthoredColor::HDR_linear;
     check_cancel(stop);
     return stage.commit(title, hdr);
 }

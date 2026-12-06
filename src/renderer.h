@@ -348,7 +348,10 @@ struct Renderer {
     bool uses_cursor() const noexcept { return bool(inputs.cursorBuffer); }
     void set_cursor(swparam::Cursor value) {
         if (value.x >= static_cast<float>(w) || value.y >= static_cast<float>(h)) value = {};
-        inputs.set_cursor(ctx.Get(), value);
+        if (graph)
+            graph->set_cursor(value);
+        else
+            inputs.set_cursor(ctx.Get(), value);
     }
     void load_text(const std::string& source, const swparam::Overrides& values = {}) {
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
@@ -383,24 +386,26 @@ struct Renderer {
             load_text(shader.source, values);
             return;
         }
-        if (!values.empty()) throw std::runtime_error("Shader parameters require native HLSL");
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         if (shader.type == shader_source::Kind::Package) {
             auto parsed = swp::parse(shader.source);
+            auto packed = swparam::pack_overrides(parsed.schema, values);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
+            swparam::NativeInputs nextInputs(dev.Get(), std::move(parsed.schema), candidate->usesParameters, candidate->usesCursor);
+            nextInputs.apply_packed(ctx.Get(), std::move(packed));
             std::unique_ptr<GpuTiming> newTiming;
             if (instrumented || adaptive) {
                 newTiming = std::make_unique<GpuTiming>(dev.Get(), instrumented ? candidate->ids : std::array<bool, 5>{});
                 if (!newTiming->valid) std::cerr << "Graph GPU timing unavailable\n";
             }
-            bool isStatic = swstatic::package_static(parsed);
+            bool isStatic = swstatic::package_static(parsed, candidate->usesParameters);
             release_shader_bindings();
             graph = std::move(candidate);
             if (instrumented || adaptive) timing = std::move(newTiming);
             ps.Reset();
             shaderLease.reset();
             dateBuffer.Reset();
-            inputs = {};
+            inputs = std::move(nextInputs);
             displayBound = false;
             lutBound = false;
             lutSlot = 0;
@@ -408,6 +413,7 @@ struct Renderer {
             classify(isStatic);
             return;
         }
+        if (!values.empty()) throw std::runtime_error("Shader parameters require HLSL or a metadata-bearing SWP8 package");
         const auto& bytecode = shader.compiled_bytes();
         auto bindings = shader_source::inspect_bindings(bytecode);
         ComPtr<ID3D11PixelShader> candidate;
@@ -443,7 +449,7 @@ struct Renderer {
         if (graph) {
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             swgraph::Frame frameData{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
-            graph->draw(frameData, vs.Get(), rt.Get(), timing.get(), slot, displayInfo);
+            graph->draw(frameData, vs.Get(), rt.Get(), timing.get(), slot, displayInfo, &inputs);
             if (slot) timing->end(ctx.Get(), slot);
         } else {
             ctx->UpdateSubresource(cb.Get(), 0, nullptr, &data, 0, 0);

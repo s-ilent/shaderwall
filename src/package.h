@@ -82,8 +82,8 @@ struct Reader {
         return b;
     }
 };
-// Only the offscreen foundation tests opt in until graph inputs are supported.
-inline Package parse(const std::string& bytes, bool allowMetadata = false) {
+// Metadata is validated here; reflected shader bindings are validated before execution.
+inline Package parse(const std::string& bytes, bool allowMetadata = true) {
     const bool metadata = bytes.compare(0, 4, "SWP8") == 0;
     if (bytes.size() < 16 || bytes.size() > MaxPackage || (bytes.compare(0, 4, "SWP7") && !metadata)) throw std::runtime_error("Expected SWP7 or SWP8 package; recompile older packages from source");
     if (metadata && !allowMetadata) throw std::runtime_error("SWP8 metadata requires graph shader input support");

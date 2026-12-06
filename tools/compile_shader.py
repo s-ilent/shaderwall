@@ -200,6 +200,8 @@ def source_declarations(source):
                 if seen_code or source[source.rfind('\n', 0, token.start()) + 1:token.start()].strip():
                     raise ValueError('ShaderWall declaration must precede shader code on its own line')
                 fields = (match.group(1) or '').split()
+                if fields and fields[0] in ('param', 'preset', 'cursor'):
+                    raise ValueError('Configurable GLSL requires a SWP8 package; use tools/pack_wallpaper.py')
                 if not fields or fields[0] in declarations:
                     raise ValueError('Empty or duplicate ShaderWall declaration')
                 declarations[fields[0]] = fields[1:]
@@ -366,10 +368,14 @@ def compiler_metadata(tools, translate_only=False):
             'stage': 'hlsl' if translate_only else 'dxbc'}
 
 
-def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metadata=None):
+def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metadata=None, input_schema=None):
     # A package uses the same toolchain snapshot for each of its passes.
     if metadata is None:
         metadata = compiler_metadata(tools, translate_only)
+    if input_schema is not None and input_schema.wire:
+        # Imported only by the packer path; the isolated legacy compiler stays standalone.
+        import shader_metadata as m
+        metadata = dict(metadata, shader_input_pipeline=sha(Path(m.__file__).read_bytes()), shader_input_schema=sha(input_schema.wire.encode('utf-8')))
     source = wrapped.encode('utf-8')
     key = sha(json.dumps(metadata, sort_keys=True).encode() + b'\0' + source)
     suffix = '.hlsl' if translate_only else '.dxbc'
@@ -397,6 +403,11 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
         glsl.write_bytes(source)
         runner([tools[0], '-V', '--target-env', 'vulkan1.0', '-S', 'frag', '-o', spv, glsl], d)
         runner([tools[1], spv, '--hlsl', '--shader-model', '50', '--output', hlsl], d)
+        if input_schema is not None and input_schema.wire:
+            remapped = m.remap_hlsl(read_bounded(hlsl, MAX_HLSL).decode('utf-8'), input_schema).encode('utf-8')
+            if len(remapped) > MAX_HLSL:
+                raise ValueError('Remapped HLSL exceeds size limit')
+            hlsl.write_bytes(remapped)
         if not translate_only:
             runner([tools[2], '/nologo', '/T', 'ps_5_0', '/E', 'main', '/O3', '/Ges', '/Fo', dxbc, hlsl], d)
         data = read_bounded(hlsl if translate_only else dxbc, limit)

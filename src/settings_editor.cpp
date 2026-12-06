@@ -47,6 +47,7 @@ static void check(HRESULT hr, const char* message) {
 #include "embedded_preview.h"
 #include "cursor_policy.h"
 #include "library_win.h"
+#include "theme_model.h"
 #include "ui/theme_imgui.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
@@ -150,7 +151,7 @@ struct Appearance {
         if (nextDpi <= 0) nextDpi = 1;
         const bool effectiveLight = prefs.theme == "system" && light;
         if (!applied || !swtheme::same(*applied, prefs) || effectiveLight != appliedLight || dpi != nextDpi) {
-            swtheme::apply(prefs, light, nextDpi);
+            swtheme::apply(swtheme::Style{colors(), prefs.compact, prefs.scale, nextDpi}, nextDpi);
             applied = prefs;
             appliedLight = effectiveLight;
             dpi = nextDpi;
@@ -1955,9 +1956,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             swtheme::Preferences themeCheck;
             themeCheck.scale = 1.25;
-            swtheme::apply(themeCheck, false, 1.5f);
+            swtheme::apply({swtheme::palette(themeCheck, false), themeCheck.compact, themeCheck.scale, 1.5f}, 1.5f);
             auto padding = ImGui::GetStyle().FramePadding;
-            swtheme::apply(themeCheck, false, 1.5f);
+            swtheme::apply({swtheme::palette(themeCheck, false), themeCheck.compact, themeCheck.scale, 1.5f}, 1.5f);
             if (ImGui::GetStyle().FramePadding.x != padding.x || ImGui::GetStyle().FramePadding.y != padding.y || ImGui::GetStyle().FontScaleDpi != 1.5f || ImGui::GetStyle().FontScaleMain != 1.25f) throw std::runtime_error("Appearance scale accumulated");
             state.appearance.applied.reset();
             for (const auto& t : swtheme::presets) {

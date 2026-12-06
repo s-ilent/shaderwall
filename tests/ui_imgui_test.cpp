@@ -1,5 +1,6 @@
 // Real Dear ImGui, no desktop/window/backend dependencies. Exercise the same
 // workspace, gallery, command bar, fields and display controls as the editor.
+#include "theme_model.h"
 #include "display_controls.h"
 #include "gallery_view.h"
 #include <cassert>
@@ -140,7 +141,7 @@ struct Fixture {
         auto& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(w, h);
         io.DeltaTime = 1.f / 60;
-        swtheme::apply(prefs, false, dpi);
+        swtheme::apply({swtheme::palette(prefs, false), prefs.compact, prefs.scale, dpi}, dpi);
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);

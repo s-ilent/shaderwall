@@ -1,21 +1,28 @@
 #pragma once
-// Only included by settings_editor.cpp, with ImGui context current.
-#include "../theme_model.h"
+// Portable ImGui style application. The caller resolves its own preference
+// document into a Style, so this header depends on no settings format.
+#include "theme_palette.h"
 #include "ui_layout.h"
 #include "imgui.h"
 namespace swtheme {
-// Set by the editor once the system Semibold face is loaded.
+// Set by the host once the system Semibold face is loaded.
 inline ImFont* semiboldFont = nullptr;
 inline ImVec4 color(RGB c) { return ImVec4(float(component(c, 16)) / 255.f, float(component(c, 8)) / 255.f, float(component(c, 0)) / 255.f, 1); }
-inline void apply(const Preferences& prefs, bool light, float dpi) {
-    auto p = palette(prefs, light);
+struct Style {
+    Palette palette;
+    bool compact = false;
+    double scale = 1.;
+    float dpi = 1.f;
+};
+inline void apply(const Style& style, float dpi) {
+    const auto& p = style.palette;
     auto& st = ImGui::GetStyle();
     st = ImGuiStyle();
     if (luminance(p.background) > .5)
         ImGui::StyleColorsLight();
     else
         ImGui::StyleColorsDark();
-    const auto m = swui::metrics(prefs.compact);
+    const auto m = swui::metrics(style.compact);
     st.WindowRounding = 0;
     st.WindowBorderSize = 0;
     st.ChildRounding = m.radius;
@@ -82,13 +89,13 @@ inline void apply(const Preferences& prefs, bool light, float dpi) {
     c[ImGuiCol_TableHeaderBg] = color(p.control);
     c[ImGuiCol_TableBorderStrong] = c[ImGuiCol_TableBorderLight] = color(p.border);
     c[ImGuiCol_TableRowBgAlt] = color(blend(p.surface, p.control, .4));
-    st.ScaleAllSizes(dpi * static_cast<float>(prefs.scale));
+    st.ScaleAllSizes(dpi * static_cast<float>(style.scale));
     // ScaleAllSizes rounds sizes down; retain a visible hairline at 85%.
     st.FrameBorderSize = std::max(1.f, st.FrameBorderSize);
     st.PopupBorderSize = std::max(1.f, st.PopupBorderSize);
     st.FontSizeBase = m.font;
     st.FontScaleDpi = dpi;
-    st.FontScaleMain = static_cast<float>(prefs.scale);
+    st.FontScaleMain = static_cast<float>(style.scale);
 }
 // Use ImGui's normal button item for keyboard focus, ID, activation and disabled state.
 // Standard navigable ImGui item with a custom-painted switch; no internal API or animation timer.

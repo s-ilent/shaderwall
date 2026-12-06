@@ -1,6 +1,7 @@
 #pragma once
 // Platform-free shared application view: settings fields are declared once,
 // consumed by both the Windows editor and the portable real-ImGui test harness.
+#include "settings.h"
 #include "ui/ui_imgui.h"
 namespace swui {
 inline Field enabled_field(Field f, bool enabled, const char* reason) {

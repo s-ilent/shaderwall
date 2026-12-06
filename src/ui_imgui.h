@@ -43,23 +43,58 @@ inline void caption(const char* text) {
     ImGui::TextWrapped("%s", text);
     ImGui::PopStyleColor();
 }
+// Draw literal text inside a measured single-line slot. Keep the original UTF-8
+// string intact; clipping must not split a codepoint or reinterpret ## as an ID.
+inline bool clipped_text(ImVec2 pos, float width, ImU32 color, const char* text) {
+    const float height = ImGui::GetTextLineHeight();
+    const float extent = ImGui::CalcTextSize(text, nullptr, false).x;
+    if (width <= 0) return extent > 0;
+    auto* dl = ImGui::GetWindowDrawList();
+    const bool clipped = extent > width;
+    const float dots = ImGui::CalcTextSize("...").x;
+    const bool ellipsis = clipped && width > dots * 2;
+    const float end = pos.x + width;
+    dl->PushClipRect(pos, ImVec2(end - (ellipsis ? dots : 0), pos.y + height), true);
+    dl->AddText(pos, color, text);
+    dl->PopClipRect();
+    if (ellipsis) {
+        dl->PushClipRect(ImVec2(end - dots, pos.y), ImVec2(end, pos.y + height), true);
+        dl->AddText(ImVec2(end - dots, pos.y), color, "...");
+        dl->PopClipRect();
+    }
+    return clipped;
+}
 inline void section(const char* title) {
-    ImGui::Dummy(ImVec2(0, dp(4)));
-    ImGui::PushFont(swtheme::semiboldFont, 16);
-    ImGui::TextUnformatted(title);
+    ImGui::Spacing();
+    ImGui::PushFont(swtheme::semiboldFont, 14);
+    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+    const float height = ImGui::GetFrameHeight();
+    ImGui::Dummy(ImVec2(width, height));
+    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    auto* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
+    const float pad = dp(6);
+    clipped_text(ImVec2(a.x + pad, a.y + ImGui::GetStyle().FramePadding.y), std::max(0.f, width - 2 * pad), ImGui::GetColorU32(ImGuiCol_Text), title);
     ImGui::PopFont();
 }
-// Non-owning callbacks only live for the current frame. Label text is measured
-// before rendering, and long labels wrap at the same column boundary.
+// An unframed disclosure keeps the accent for selection, not section chrome.
+inline bool disclosure(const char* label) {
+    return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding);
+}
+// Non-owning callbacks only live for the current frame. Forms share a label
+// column, with long labels wrapping and narrow panels stacking.
 struct Field {
     const char* label;
     std::function<void(float)> draw;
     const char* help = nullptr;
 };
 inline void form(const char* id, std::initializer_list<Field> fields, float labelWidth = 0) {
-    float widest = 0;
-    for (const auto& f : fields) widest = std::max(widest, ImGui::CalcTextSize(f.label).x);
-    auto l = form_layout(ImGui::GetContentRegionAvail().x, labelWidth > 0 ? dp(labelWidth) : widest, scale(), metrics(false));
+    auto m = metrics(false);
+    m.gap = ImGui::GetStyle().ItemSpacing.x / scale();
+    const float label = dp(labelWidth > 0 ? labelWidth : 148.f);
+    // Property fields should use the available value column, not stop at 320 dp.
+    m.fieldMax = std::max(m.fieldMax, ImGui::GetContentRegionAvail().x / scale());
+    auto l = form_layout(ImGui::GetContentRegionAvail().x, label, scale(), m);
     ImGui::PushID(id);
     if (l.stacked) {
         for (const auto& f : fields) {
@@ -70,7 +105,7 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
             ImGui::PopID();
         }
     } else if (ImGui::BeginTable("##form", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, l.label + dp(metrics(false).gap));
+        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, l.label + dp(m.gap));
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         for (const auto& f : fields) {
             ImGui::PushID(f.label);
@@ -96,32 +131,52 @@ inline Field toggle(const char* label, bool& value, const char* help = nullptr) 
 inline Field text(const char* label, std::string& value, const char* hint = "", const char* help = nullptr) {
     return {label, [&value, hint](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##value",hint,&value); }, help};
 }
-// Native slider and separate editable value: both share the same value and
-// have independent keyboard IDs. No paint-over of the active text input.
+// A single value, two native controls. Keep a fixed-width editable number at
+// the right and let the slider occupy the remaining width; narrow rows use
+// only the numeric field. Grouping also gives context menus the whole field.
+template <class T>
+inline bool numeric_pair(float width, ImGuiDataType type, T& value, T low, T high, const char* format) {
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const auto layout = numeric_layout(width, gap, scale());
+    T next = value;
+    bool changed = false;
+    ImGui::BeginGroup();
+    if (layout.slider > 0 && low < high) {
+        ImGui::SetNextItemWidth(layout.slider);
+        const auto track = ImGui::GetColorU32(ImGuiCol_FrameBg), fill = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+        const auto thumb = ImGui::GetColorU32(ImGuiCol_Text);
+        for (auto col : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive})
+            ImGui::PushStyleColor(col, ImVec4(0, 0, 0, 0));
+        changed = ImGui::SliderScalar("##range", type, &next, &low, &high, "",
+            ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_NoInput);
+        ImGui::PopStyleColor(5);
+        if (ImGui::IsItemVisible()) {
+            const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            const float inset = ImGui::GetStyle().GrabMinSize * .5f + 2.f;
+            const float x0 = a.x + inset, x1 = std::max(x0, b.x - inset), y = (a.y + b.y) * .5f;
+            const float fraction = static_cast<float>(std::clamp((double(next) - double(low)) / (double(high) - double(low)), 0., 1.));
+            const float x = x0 + (x1 - x0) * fraction;
+            auto* dl = ImGui::GetWindowDrawList();
+            dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), track, dp(4));
+            dl->AddLine(ImVec2(x0, y), ImVec2(x, y), fill, dp(4));
+            dl->AddRectFilled(ImVec2(x - dp(4), y - dp(6)), ImVec2(x + dp(4), y + dp(6)), thumb, dp(2));
+        }
+        ImGui::SameLine(0, gap);
+    }
+    ImGui::SetNextItemWidth(low < high && layout.slider > 0 ? layout.number : std::max(1.f, width));
+    changed = ImGui::InputScalar("##number", type, &next, nullptr, nullptr, format) || changed;
+    ImGui::EndGroup();
+    if (!changed || !std::isfinite(next)) return false;
+    next = std::clamp(next, low, high);
+    if (next == value) return false;
+    value = next;
+    return true;
+}
 inline Field range(const char* label, double& value, double low, double high, double factor = 1, const char* format = "%.0f", const char* help = nullptr) {
     return {label, [&value, low, high, factor, format](float w) {
-                float v = static_cast<float>(value * factor), lo = static_cast<float>(low * factor), hi = static_cast<float>(high * factor);
-                bool changed = false;
-                const float num = std::min(dp(metrics(false).numericWidth), w), gap = ImGui::GetStyle().ItemSpacing.x;
-                if (w >= num + gap + dp(70)) {
-                    ImGui::SetNextItemWidth(w - num - gap);
-                    const auto track = ImGui::GetColorU32(ImGuiCol_FrameBg), fill = ImGui::GetColorU32(ImGuiCol_SliderGrab);
-                    for (auto col : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive}) ImGui::PushStyleColor(col, ImVec4(0, 0, 0, 0));
-                    changed = ImGui::SliderFloat("##range", &v, lo, hi, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
-                    ImGui::PopStyleColor(5);
-                    if (ImGui::IsItemVisible()) {
-                        auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-                        auto* dl = ImGui::GetWindowDrawList();
-                        float r = dp(4), x0 = a.x + r + 2, x1 = std::max(x0, b.x - r - 2), y = (a.y + b.y) * .5f, x = x0 + (x1 - x0) * std::clamp((v - lo) / (hi - lo), 0.f, 1.f);
-                        dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), track, dp(3));
-                        dl->AddLine(ImVec2(x0, y), ImVec2(x, y), fill, dp(3));
-                        dl->AddCircleFilled(ImVec2(x, y), r, fill);
-                    }
-                    ImGui::SameLine(0, gap);
-                }
-                ImGui::SetNextItemWidth(num);
-                changed = ImGui::InputFloat("##number", &v, 0, 0, format, ImGuiInputTextFlags_CharsDecimal) || changed;
-                if (changed && std::isfinite(v)) value = std::clamp(double(v) / factor, low, high);
+                double v = value * factor;
+                if (numeric_pair(w, ImGuiDataType_Double, v, low * factor, high * factor, format))
+                    value = std::clamp(v / factor, low, high);
             },
         help};
 }
@@ -133,31 +188,100 @@ inline void split(const char* id, Main&& main, Detail&& detail) {
     ImGui::PushID(id);
     const auto a = ImGui::GetContentRegionAvail();
     const auto gap = ImGui::GetStyle().ItemSpacing;
-    const bool horizontal = a.x >= dp(620);
-    if (horizontal) {
-        const float right = std::clamp(a.x * .36f, dp(244), dp(370));
-        const float left = std::max(1.f, a.x - right - gap.x);
-        if (ImGui::BeginChild("##main", ImVec2(left, std::max(1.f, a.y)), ImGuiChildFlags_None)) main();
+    const auto l = split_layout(a.x, a.y, gap.x, gap.y, scale());
+    if (l.horizontal) {
+        if (ImGui::BeginChild("##main", ImVec2(l.main, std::max(1.f, a.y)), ImGuiChildFlags_None)) main();
         ImGui::EndChild();
         ImGui::SameLine(0, gap.x);
         if (ImGui::BeginChild("##detail", ImVec2(0, std::max(1.f, a.y)), ImGuiChildFlags_None)) detail();
         ImGui::EndChild();
     } else {
-        const float height = std::max(dp(110), a.y * .47f);
-        if (ImGui::BeginChild("##main", ImVec2(0, height), ImGuiChildFlags_None)) main();
+        if (ImGui::BeginChild("##main", ImVec2(0, l.main), ImGuiChildFlags_None)) main();
         ImGui::EndChild();
-        if (ImGui::BeginChild("##detail", ImVec2(0, std::max(dp(100), a.y - height - gap.y)), ImGuiChildFlags_None)) detail();
+        if (ImGui::BeginChild("##detail", ImVec2(0, l.detail), ImGuiChildFlags_None)) detail();
         ImGui::EndChild();
     }
     ImGui::PopID();
 }
-// A workspace owns the root layout and reserves exactly the footer's measured
-// line count. Content has one scroll owner, no per-page height calculations.
+// The root owns navigation, page scrolling and the measured footer.
+enum class NavigationGroup { Main,
+    Displays,
+    Settings };
 struct Tab {
     std::string id, title;
+    NavigationGroup group = NavigationGroup::Main;
 };
+// Small original line icons. No icon font, texture atlas or platform glyphs.
+inline void navigation_icon(const Tab& tab, ImVec2 pos, float size, ImU32 color) {
+    auto* dl = ImGui::GetWindowDrawList();
+    const float stroke = std::max(1.f, size / 12.f);
+    auto p = [&](float x, float y) { return ImVec2(pos.x + x * size, pos.y + y * size); };
+    auto line = [&](float x0, float y0, float x1, float y1) { dl->AddLine(p(x0, y0), p(x1, y1), color, stroke); };
+    auto rect = [&](float x0, float y0, float x1, float y1) { dl->AddRect(p(x0, y0), p(x1, y1), color, size * .08f, 0, stroke); };
+    auto dot = [&](float x, float y, float radius) { dl->AddCircleFilled(p(x, y), radius * size, color, 12); };
+    if (tab.group == NavigationGroup::Displays) {
+        rect(.08f, .12f, .92f, .72f);
+        line(.5f, .72f, .5f, .88f);
+        line(.29f, .88f, .71f, .88f);
+    } else if (tab.id == "library") {
+        rect(.08f, .12f, .92f, .88f);
+        dot(.68f, .32f, .075f);
+        line(.13f, .75f, .39f, .45f);
+        line(.39f, .45f, .57f, .65f);
+        line(.57f, .65f, .72f, .52f);
+        line(.72f, .52f, .88f, .72f);
+    } else if (tab.id == "screensaver") {
+        dl->AddCircle(p(.5f, .5f), size * .39f, color, 20, stroke);
+        line(.5f, .27f, .5f, .51f);
+        line(.5f, .51f, .67f, .62f);
+    } else if (tab.id == "appearance") {
+        dl->AddCircle(p(.5f, .5f), size * .39f, color, 20, stroke);
+        line(.5f, .12f, .5f, .88f);
+        for (float y : {.35f, .5f, .65f}) line(.54f, y, .78f, y);
+    } else if (tab.id == "diagnostics") {
+        line(.08f, .54f, .26f, .54f);
+        line(.26f, .54f, .40f, .23f);
+        line(.40f, .23f, .58f, .78f);
+        line(.58f, .78f, .73f, .43f);
+        line(.73f, .43f, .92f, .43f);
+    } else {
+        for (float y : {.24f, .50f, .76f}) line(.12f, y, .88f, y);
+        dot(.33f, .24f, .10f);
+        dot(.67f, .50f, .10f);
+        dot(.44f, .76f, .10f);
+    }
+}
+inline bool navigation_item(const Tab& tab, bool selected) {
+    ImGui::PushID(static_cast<int>(tab.group));
+    ImGui::PushID(tab.id.c_str());
+    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+    const float height = std::max(ImGui::GetFrameHeight(), dp(26));
+    const auto pos = ImGui::GetCursorScreenPos();
+    const auto l = navigation_row(width, scale());
+    // Native Selectable owns focus, keyboard activation, hover and clipping.
+    const bool pressed = ImGui::Selectable("##entry", selected, ImGuiSelectableFlags_None, ImVec2(width, height));
+    if (ImGui::IsItemVisible()) {
+        auto* dl = ImGui::GetWindowDrawList();
+        const auto accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
+        const auto text = ImGui::GetColorU32(ImGuiCol_Text);
+        if (selected) dl->AddRectFilled(ImVec2(pos.x, pos.y + dp(3)), ImVec2(pos.x + std::min(dp(2), width), pos.y + height - dp(3)), accent, dp(1));
+        if (l.icon > 0) navigation_icon(tab, ImVec2(pos.x + l.padding, pos.y + (height - l.icon) * .5f), l.icon, text);
+        const bool clipped = clipped_text(ImVec2(pos.x + l.textX, pos.y + (height - ImGui::GetTextLineHeight()) * .5f), l.textWidth, text, tab.title.c_str());
+        if (clipped && (ImGui::IsItemHovered() || ImGui::IsItemFocused())) ImGui::SetTooltip("%s", tab.title.c_str());
+    }
+    ImGui::PopID();
+    ImGui::PopID();
+    return pressed;
+}
 inline Slot status_slot(const std::string& text, swtheme::RGB color) {
-    return flexible([text, color](float w) {auto origin=ImGui::GetCursorScreenPos();auto h=ImGui::GetFrameHeight();ImGui::Dummy(ImVec2(w,h));auto* dl=ImGui::GetWindowDrawList();dl->PushClipRect(origin,ImVec2(origin.x+w,origin.y+h),true);dl->AddText(ImVec2(origin.x,origin.y+ImGui::GetStyle().FramePadding.y),ImGui::GetColorU32(swtheme::color(color)),text.c_str());dl->PopClipRect();if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",text.c_str()); }, 80, 140);
+    return flexible([text, color](float w) {
+        auto origin = ImGui::GetCursorScreenPos();
+        const float h = ImGui::GetFrameHeight();
+        ImGui::Dummy(ImVec2(w, h));
+        const bool clipped = clipped_text(ImVec2(origin.x, origin.y + (h - ImGui::GetTextLineHeight()) * .5f), w, ImGui::GetColorU32(swtheme::color(color)), text.c_str());
+        if (clipped && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
+    },
+        80, 140);
 }
 inline float row_height(std::initializer_list<Slot> items) {
     std::vector<Item> sizes;
@@ -175,30 +299,62 @@ inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastD
     ImGui::PushFont(swtheme::semiboldFont, 18);
     ImGui::TextUnformatted("ShaderWall");
     ImGui::PopFont();
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", version);
-    const int requested = selection;
-    const bool force = requested != lastDrawn;
+    const float versionX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(version).x;
+    const float titleEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+    if (versionX >= titleEnd + ImGui::GetStyle().ItemSpacing.x) {
+        ImGui::SameLine(versionX);
+        ImGui::TextDisabled("%s", version);
+    }
+    ImGui::Separator();
+    const int current = selection;
+    int requested = current;
+    const auto avail = ImGui::GetContentRegionAvail();
     const float reserve = row_height(footer) + ImGui::GetStyle().ItemSpacing.y * 2 + 1;
-    if (ImGui::BeginTabBar("##displays", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
-        for (size_t i = 0; i < labels.size(); ++i) {
-            auto title = labels[i].title + "###" + labels[i].id;
-            if (ImGui::BeginTabItem(title.c_str(), nullptr, force && requested == static_cast<int>(i) ? ImGuiTabItemFlags_SetSelected : 0)) {
-                selection = static_cast<int>(i);
-                if (ImGui::BeginChild("##page", ImVec2(0, -reserve), ImGuiChildFlags_None)) {
-                    draw(selection);
+    const float height = std::max(1.f, avail.y - reserve);
+    const float width = sidebar_width(avail.x, scale());
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(7), dp(8)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, dp(2)));
+    if (ImGui::BeginChild("##navigation", ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding)) {
+        for (auto group : {NavigationGroup::Main, NavigationGroup::Displays, NavigationGroup::Settings}) {
+            bool heading = false;
+            for (size_t i = 0; i < labels.size(); ++i) {
+                const auto& item = labels[i];
+                if (item.group != group) continue;
+                if (!heading && group != NavigationGroup::Main) {
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::TextDisabled("%s", group == NavigationGroup::Displays ? "Displays" : "Settings");
+                    heading = true;
                 }
-                ImGui::EndChild();
-                ImGui::EndTabItem();
+                if (navigation_item(item, current == static_cast<int>(i))) requested = static_cast<int>(i);
             }
         }
-        ImGui::EndTabBar();
     }
-    if (!force || selection == requested)
-        lastDrawn = selection;
-    else
-        selection = requested;
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    if (current >= 0 && static_cast<size_t>(current) < labels.size()) {
+        const auto& page = labels[static_cast<size_t>(current)];
+        ImGui::PushID(page.id.c_str());
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(8), dp(4)));
+        if (ImGui::BeginChild("##page", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding)) {
+            ImGui::PushFont(swtheme::semiboldFont, 22);
+            ImGui::TextWrapped("%s", page.title.c_str());
+            ImGui::PopFont();
+            ImGui::Spacing();
+            draw(current);
+            lastDrawn = current;
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopID();
+    }
     ImGui::Separator();
     row(footer);
+    // The footer was constructed for the current page. Navigation takes effect
+    // next frame, so its commands never acquire the newly selected page's scope.
+    if (selection == current) selection = requested;
 }
 }

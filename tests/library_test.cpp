@@ -102,6 +102,47 @@ int main(int argc, char** argv) {
     lib::write(pkg, package);
     lib::validate_payload(pkg, true);
     ++checks;
+    {
+        const auto get = [](const lib::InspectorRows& rows, const std::string& key) {
+            for (const auto& item : rows)
+                if (item.first == key) return item.second;
+            return std::string{};
+        };
+        expect(std::string(lib::inspector_source(pkg)) == "Shader package");
+        const auto rows = lib::inspector_metadata({root, pkg, "Package", true});
+        expect(get(rows, "Package") == "SWP7");
+        expect(get(rows, "Passes") == "1");
+        expect(get(rows, "Assets") == "0");
+        expect(get(rows, "Encoding") == "Linear");
+        expect(get(rows, "Parameters") == "0");
+        reject([&] { (void)lib::inspector_metadata({root, pkg, "Package", false}); });
+        const std::string wire = "// @shaderwall param float gain .5 0 1 \"Gain\"\n";
+        std::string v8 = package;
+        v8[3] = '8';
+        std::string length(4, '\0');
+        for (unsigned i = 0; i < 4; ++i) length[i] = static_cast<char>((wire.size() >> (8 * i)) & 255);
+        v8.insert(16, length + wire);
+        const auto pkg8 = root / "metadata-test.swp";
+        lib::write(pkg8, v8);
+        const auto rows8 = lib::inspector_metadata({root, pkg8, "Package v8", true});
+        expect(get(rows8, "Package") == "SWP8");
+        expect(get(rows8, "Parameters") == "1");
+        expect(get(rows8, "Presets") == "0");
+        lib::write(pkg8, v8.substr(0, 19));
+        reject([&] { (void)lib::inspector_metadata({root, pkg8, "Truncated", true}); });
+        lib::write(pkg8, v8.substr(0, 21));
+        reject([&] { (void)lib::inspector_metadata({root, pkg8, "Truncated metadata", true}); });
+        const auto native = root / "inspector.hlsl";
+        lib::write(native, "// @shaderwall encoding linear\n// @shaderwall param float gain .5 0 1 \"Gain\"\nsource");
+        const auto hlsl = lib::inspector_metadata({root, native, "Native", false});
+        expect(get(hlsl, "Encoding") == "Linear");
+        expect(get(hlsl, "Gamut") == "Rec. 709");
+        expect(get(hlsl, "Parameters") == "1");
+        expect(get(hlsl, "Cursor input") == "Not declared");
+        expect(lib::inspector_metadata({root, root / "raw.dxbc", "Raw", false}).empty());
+        lib::write(native, "// @shaderwall unknown\nsource");
+        reject([&] { (void)lib::inspector_metadata({root, native, "Native", false}); });
+    }
     reject([&] { lib::validate_payload(pkg, false); });
     package.pop_back();
     lib::write(pkg, package);

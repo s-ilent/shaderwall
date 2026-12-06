@@ -65,7 +65,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                     auto& v = std::get<float>(value);
                                     const auto lo = std::get<float>(p.minimum), hi = std::get<float>(p.maximum);
                                     if (lo < hi && lo > -1e30f && hi < 1e30f)
-                                        edited = ImGui::SliderFloat("##value", &v, lo, hi, "%.5g", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat);
+                                        edited = numeric_pair(w, ImGuiDataType_Float, v, lo, hi, "%.5g");
                                     else {
                                         edited = ImGui::InputFloat("##value", &v, 0, 0, "%.9g");
                                         if (edited && std::isfinite(v)) v = std::clamp(v, lo, hi);
@@ -99,8 +99,14 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 }
                                 case swparam::Kind::Color: edited = ImGui::ColorEdit3("##value", std::get<swparam::Color>(value).data(), ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB); break;
                                 }
-                            }}},
-            132);
+                                if (ImGui::BeginPopupContextItem("##parameter-reset")) {
+                                    if (ImGui::MenuItem("Reset to default", nullptr, false, value != p.initial)) {
+                                        value = p.initial;
+                                        edited = true;
+                                    }
+                                    ImGui::EndPopup();
+                                }
+                            }}});
         if (edited && swparam::valid(p, value)) {
             swparam::edit_override(values, p, value);
             changed = true;

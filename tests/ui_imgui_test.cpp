@@ -122,7 +122,12 @@ struct Fixture {
     std::vector<swlibrary::Entry> entries;
     int apply = 0, refresh = 0, import = 0;
     bool testControl = true;
-    ImVec2 applyPos{}, checkPos{};
+    double numericProbe = .375;
+    ImVec2 applyPos{}, checkPos{}, numericMin{}, numericMax{}, literalPos{};
+    int literalClicks = 0;
+    std::array<int, 2> displayChoice{};
+    int saverChoice = 0;
+    std::string pickerFilter;
     std::array<ImVec2, 6> cards{};
     Fixture() {
         raster.thumbnails();
@@ -144,15 +149,63 @@ struct Fixture {
         auto action = swui::button("Apply", [&] { ++apply; }, true, &palette);
         auto original = action.draw;
         action.draw = [&](float width) {original(width);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();applyPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f); };
-        swui::workspace({{"general", "General"}, {"dell", "Dell S3225QC"}, {"spectrum", "Spectrum ES07D03"}}, selected, last, ImTextureID_Invalid, "UI component test", [&](int tab) {
+        swui::workspace({{"general", "General"}, {"dell", "Dell S3225QC", swui::NavigationGroup::Displays}, {"spectrum", "Spectrum ES07D03 ## long literal monitor title", swui::NavigationGroup::Displays}, {"library", "Library"}, {"screensaver", "Screensaver"}, {"appearance", "Appearance", swui::NavigationGroup::Settings}, {"diagnostics", "Diagnostics", swui::NavigationGroup::Settings}}, selected, last, ImTextureID_Invalid, "UI component test", [&](int tab) {
             if (tab == 0) {
+                auto numeric = swui::range("Numeric probe", numericProbe, .1, 1, 100, "%.1f");
+                auto drawNumeric = numeric.draw;
+                numeric.draw = [&](float width) {
+                    drawNumeric(width);
+                    numericMin = ImGui::GetItemRectMin();
+                    numericMax = ImGui::GetItemRectMax();
+                };
+                swui::form("numeric-probe", {numeric});
+                if (swui::navigation_item({"literal-test", "Long literal ## display name", swui::NavigationGroup::Displays}, false)) ++literalClicks;
+                auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+                literalPos = ImVec2((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
                 swui::section("Application");
                 swui::row({swui::button("Launch ShaderWall", [] {}), swui::button("Screensaver...", [] {}), swui::button("Session log", [] {})});
                 swui::form("general", {swui::toggle("Suspend during games / GPU workloads", settings.pauseGpu), swui::toggle("Fullscreen override", settings.pauseFullscreen), swui::text("Process overrides", settings.pauseApps, "Optional")});
                 return;
             }
+            if (tab == 3) {
+                swui::split("library-browser", [&] {
+                    swgallery::toolbar(filter, mode, [&] { ++refresh; }, [&] { ++import; });
+                    auto indices = swgallery::filtered(entries, filter, static_cast<swgallery::Mode>(mode));
+                    choice = swgallery::grid_view(entries, indices, choice, palette, [&](const auto& e) {
+                        auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+                        auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                        cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
+                        return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
+                    }); }, [&] {
+                    swui::section("Preview");
+                    ImGui::TextUnformatted(entries[static_cast<size_t>(choice)].title.c_str());
+                    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+                    swgallery::thumbnail_view(ImVec2(width, width * 9.f / 16.f), palette, [&] { return swgallery::Image{static_cast<ImTextureID>(choice + 1), true}; });
+                    swui::row({swui::button("Preview", [] {})}); });
+                return;
+            }
+            if (tab != 1 && tab != 2 && tab != 4) return;
+            int& assigned = tab == 4 ? saverChoice : displayChoice.at(static_cast<size_t>(tab - 1));
             ImGui::TextDisabled("3840 x 2160  |  Rendering");
-            swui::split("wallpaper-browser", [&] {swgallery::toolbar(filter,mode,[&]{++refresh;},[&]{++import;});auto indices=swgallery::filtered(entries,filter,static_cast<swgallery::Mode>(mode));choice=swgallery::grid_view(entries,indices,choice,palette,[&](const auto& e){auto i=static_cast<size_t>(std::stoi(e.folder.u8string()));auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();cards.at(i)=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f);return swgallery::Image{static_cast<ImTextureID>(i+1),true};}); }, [&] {swui::section("Wallpaper settings");ImGui::TextUnformatted(entries[static_cast<size_t>(choice)].title.c_str());swui::row({swui::button("Preview",[]{}),swui::button("Stop",[]{},false),swui::button("Thumbnail",[]{},false)});swui::row({swui::button("Browse file...",[]{}),swui::button("Built-in",[]{})});swui::section("Display");swui::display_controls(settings);if(testControl)swui::form("event-test",{{"Test toggle",[&](float){ImGui::Checkbox("##value",&settings.pauseGpu);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();checkPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f);}}});ImGui::CollapsingHeader("Diagnostics"); });
+            swui::section("Wallpapers");
+            swgallery::thumbnail_view(ImVec2(swui::dp(80), swui::dp(45)), palette, [&] { return swgallery::Image{static_cast<ImTextureID>(assigned + 1), true}; });
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s", entries[static_cast<size_t>(assigned)].title.c_str());
+            swui::row({swui::button("Browse file...", [] {}), swui::button("Use built-in", [] {})});
+            if (testControl) swui::form("event-test", {{"Test toggle", [&](float) {
+                                                            ImGui::Checkbox("##value", &settings.pauseGpu);
+                                                            auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                                                            checkPos = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
+                                                        }}});
+            assigned = swgallery::picker(entries, pickerFilter, assigned, palette, [&](const auto& e) {
+                const auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+                const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
+                return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
+            });
+            swui::section("Rendering");
+            swui::display_controls(settings);
+            swui::disclosure("Diagnostics");
         },
             {swui::status_slot("Unsaved changes - live update available", palette.warning), swui::button("Details", [] {}), swui::button("Reload", [] {}), action});
         ImGui::End();
@@ -199,6 +252,25 @@ int main(int argc, char** argv) {
     events.AddMouseButtonEvent(0, false);
     f.frame(940, 780, 1);
     check(f.settings.pauseGpu != prev);
+    check(f.cards[2].x > 0 && f.cards[2].y > 0 && f.cards[2].x < 940 && f.cards[2].y < 780);
+    events.AddMousePosEvent(f.cards[2].x, f.cards[2].y);
+    events.AddMouseButtonEvent(0, true);
+    f.frame(940, 780, 1);
+    events.AddMouseButtonEvent(0, false);
+    f.frame(940, 780, 1);
+    check(f.selected == 1 && f.last == 1 && f.displayChoice[0] == 2 && f.displayChoice[1] == 0 && f.saverChoice == 0 && f.choice == 0);
+    f.selected = 4;
+    for (int i = 0; i < 4; ++i) f.frame(940, 780, 1);
+    events.AddMousePosEvent(f.cards[1].x, f.cards[1].y);
+    events.AddMouseButtonEvent(0, true);
+    f.frame(940, 780, 1);
+    events.AddMouseButtonEvent(0, false);
+    f.frame(940, 780, 1);
+    check(f.selected == 4 && f.last == 4 && f.saverChoice == 1 && f.displayChoice[0] == 2 && f.displayChoice[1] == 0);
+    f.selected = 3;
+    for (int i = 0; i < 4; ++i) f.frame(940, 780, 1);
+    check(f.last == 3 && f.choice == 0 && f.displayChoice[0] == 2 && f.saverChoice == 1);
+    check(f.cards[2].x > 0 && f.cards[2].y > 0 && f.cards[2].x < 940 && f.cards[2].y < 780);
     events.AddMousePosEvent(f.cards[2].x, f.cards[2].y);
     events.AddMouseButtonEvent(0, true);
     f.frame(940, 780, 1);
@@ -209,13 +281,41 @@ int main(int argc, char** argv) {
     f.selected = 0;
     for (int i = 0; i < 4; ++i) f.frame(940, 780, 1);
     check(f.selected == 0 && f.last == 0);
+    check(f.numericProbe == .375);
+    check(f.numericMax.x > f.numericMin.x && f.numericMax.y > f.numericMin.y);
+    events.AddMousePosEvent(f.numericMin.x + (f.numericMax.x - f.numericMin.x) * .60f, (f.numericMin.y + f.numericMax.y) * .5f);
+    events.AddMouseButtonEvent(0, true);
+    f.frame(940, 780, 1);
+    events.AddMouseButtonEvent(0, false);
+    f.frame(940, 780, 1);
+    check(f.numericProbe > .375 && f.numericProbe <= 1);
+    events.AddMousePosEvent(f.literalPos.x, f.literalPos.y);
+    events.AddMouseButtonEvent(0, true);
+    f.frame(940, 780, 1);
+    events.AddMouseButtonEvent(0, false);
+    f.frame(940, 780, 1);
+    check(f.literalClicks == 1 && f.selected == 0);
     f.selected = 1;
     for (int i = 0; i < 4; ++i) f.frame(940, 780, 1);
     check(f.selected == 1 && f.last == 1);
     events.AddMousePosEvent(-1000, -1000);
     f.frame(940, 780, 1);
     f.testControl = false;
-    f.frame(940, 780, 1);
+    for (const char* theme : {"graphite", "light", "tokyo-night", "catppuccin", "spectrum"}) {
+        f.prefs.theme = theme;
+        for (bool compact : {false, true}) {
+            f.prefs.compact = compact;
+            for (int page : {0, 1, 2, 3, 4}) {
+                f.selected = page;
+                for (int i = 0; i < 3; ++i) f.frame(940, 780, 1.25f);
+                check(f.last == page && ImGui::GetDrawData()->TotalVtxCount > 0);
+                check(f.applyPos.x >= 0 && f.applyPos.x < 940 && f.applyPos.y > 0 && f.applyPos.y < 780);
+            }
+        }
+    }
+    f.prefs = swtheme::Preferences{};
+    f.selected = 1;
+    for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
     if (argc > 1) f.raster.export_ppm(argv[1], ImGui::GetDrawData());
     if (argc > 2) {
         for (int i = 0; i < 3; ++i) f.frame(640, 680, 1.25f);

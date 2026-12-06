@@ -21,7 +21,7 @@ inline void apply(const Preferences& prefs, bool light, float dpi) {
     st.ChildRounding = m.radius;
     st.ChildBorderSize = 0;
     st.FrameRounding = m.radius;
-    st.FrameBorderSize = 0;
+    st.FrameBorderSize = 1;
     st.PopupRounding = m.radius;
     st.PopupBorderSize = 1;
     st.GrabRounding = m.radius;
@@ -39,8 +39,11 @@ inline void apply(const Preferences& prefs, bool light, float dpi) {
     st.SeparatorTextBorderSize = 0;
     st.SeparatorTextPadding = ImVec2(0, m.rowGap);
     auto& c = st.Colors;
-    auto hover = readable_tint(p.control, p.accent, p.text, .13), active = readable_tint(p.control, p.accent, p.text, .25);
-    auto selected = readable_tint(p.surface, p.accent, p.text, .18);
+    // Ordinary hover and press are neutral; accent belongs to selection,
+    // focus, checkmarks and the primary action.
+    const auto hover = readable_tint(p.control, p.text, p.text, .09);
+    const auto active = readable_tint(p.control, p.text, p.text, .16);
+    const auto selected = readable_tint(p.surface, p.accent, p.text, .24);
     c[ImGuiCol_Text] = color(p.text);
     c[ImGuiCol_TextDisabled] = color(blend(p.muted, p.text, .28));
     c[ImGuiCol_WindowBg] = color(p.background);
@@ -54,8 +57,8 @@ inline void apply(const Preferences& prefs, bool light, float dpi) {
     c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgCollapsed] = color(p.background);
     c[ImGuiCol_TitleBgActive] = c[ImGuiCol_MenuBarBg] = color(p.surface);
     c[ImGuiCol_Header] = color(selected);
-    c[ImGuiCol_HeaderHovered] = color(hover);
-    c[ImGuiCol_HeaderActive] = color(active);
+    c[ImGuiCol_HeaderHovered] = color(readable_tint(p.surface, p.text, p.text, .10));
+    c[ImGuiCol_HeaderActive] = color(readable_tint(p.surface, p.accent, p.text, .30));
     c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = color(p.accent);
     c[ImGuiCol_Separator] = color(p.border);
     c[ImGuiCol_SeparatorHovered] = c[ImGuiCol_SeparatorActive] = color(p.accent);
@@ -80,6 +83,9 @@ inline void apply(const Preferences& prefs, bool light, float dpi) {
     c[ImGuiCol_TableBorderStrong] = c[ImGuiCol_TableBorderLight] = color(p.border);
     c[ImGuiCol_TableRowBgAlt] = color(blend(p.surface, p.control, .4));
     st.ScaleAllSizes(dpi * static_cast<float>(prefs.scale));
+    // ScaleAllSizes rounds sizes down; retain a visible hairline at 85%.
+    st.FrameBorderSize = std::max(1.f, st.FrameBorderSize);
+    st.PopupBorderSize = std::max(1.f, st.PopupBorderSize);
     st.FontSizeBase = m.font;
     st.FontScaleDpi = dpi;
     st.FontScaleMain = static_cast<float>(prefs.scale);

@@ -6,19 +6,61 @@
 #include <vector>
 namespace swui {
 struct Metrics {
-    float font = 14, heading = 18, margin = 8, gap = 6, rowGap = 3, padX = 7, padY = 3,
-          radius = 3, sectionGap = 9, fieldMin = 112, fieldMax = 320, labelMax = 172,
+    float font = 14, heading = 18, margin = 16, gap = 8, rowGap = 6, padX = 8, padY = 4,
+          radius = 4, sectionGap = 12, fieldMin = 112, fieldMax = 320, labelMax = 172,
           numericWidth = 64, thumbnail = 148;
 };
 inline Metrics metrics(bool compact) {
     Metrics m;
     if (compact) {
-        m.rowGap = 2;
-        m.padY = 2;
-        m.margin = 7;
-        m.sectionGap = 7;
+        m.rowGap = 4;
+        m.padY = 3;
+        m.margin = 12;
+        m.gap = 6;
+        m.radius = 3;
+        m.sectionGap = 8;
     }
     return m;
+}
+// Preserve the sidebar at narrow widths without starving the page of space.
+inline float sidebar_width(float available, float scale) {
+    available = std::max(1.f, available);
+    scale = std::max(.1f, scale);
+    return std::max(1.f, std::min(available * .36f, std::clamp(available * .25f, 168.f * scale, 232.f * scale)));
+}
+struct NumericLayout {
+    float slider, number;
+};
+inline NumericLayout numeric_layout(float width, float gap, float scale) {
+    width = std::max(1.f, width);
+    gap = std::max(0.f, gap);
+    scale = std::max(.1f, scale);
+    const float number = 88.f * scale;
+    if (width < number + gap + 70.f * scale) return {0.f, width};
+    return {width - number - gap, number};
+}
+struct NavigationRow {
+    float padding, icon, textX, textWidth;
+};
+inline NavigationRow navigation_row(float width, float scale) {
+    width = std::max(1.f, width);
+    scale = std::max(.1f, scale);
+    const float pad = std::min(7.f * scale, width * .12f);
+    const float icon = width >= 88.f * scale ? 16.f * scale : 0.f;
+    const float x = pad + (icon > 0 ? icon + 8.f * scale : 0.f);
+    return {pad, icon, x, std::max(0.f, width - x - pad)};
+}
+struct SplitLayout {
+    bool horizontal;
+    float main, detail;
+};
+inline SplitLayout split_layout(float width, float height, float gapX, float gapY, float scale) {
+    scale = std::max(.1f, scale);
+    const bool horizontal = width >= 620.f * scale;
+    const float available = std::max(2.f, horizontal ? width - gapX : height - gapY);
+    const float detail = horizontal ? std::clamp(width * .36f, 244.f * scale, 370.f * scale) : available * .46f;
+    const float bounded = std::clamp(detail, 1.f, available - 1.f);
+    return {horizontal, available - bounded, bounded};
 }
 struct Item {
     float min, preferred, grow = 0;

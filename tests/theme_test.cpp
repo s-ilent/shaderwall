@@ -29,6 +29,13 @@ int main() {
             check(a.background == c.background);
             check(contrast(a.text, readable_tint(a.control, a.accent, a.text, .25)) >= 4.5);
             check(contrast(a.text, readable_tint(a.surface, a.accent, a.text, .18)) >= 4.5);
+            check(contrast(a.text, readable_tint(a.control, a.text, a.text, .09)) >= 4.5);
+            check(contrast(a.text, readable_tint(a.control, a.text, a.text, .16)) >= 4.5);
+            check(contrast(a.text, readable_tint(a.surface, a.accent, a.text, .24)) >= 4.5);
+            check(contrast(a.text, readable_tint(a.surface, a.text, a.text, .10)) >= 4.5);
+            check(contrast(a.text, readable_tint(a.surface, a.accent, a.text, .30)) >= 4.5);
+            check(contrast(a.muted, readable_tint(a.surface, a.accent, a.muted, .20)) >= 4.5);
+            check(contrast(a.muted, readable_tint(a.surface, a.text, a.muted, .09)) >= 4.5);
         }
     }
     Preferences p;

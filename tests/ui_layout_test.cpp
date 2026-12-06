@@ -26,6 +26,28 @@ int main() {
     for (float s : {.85f, 1.f, 1.25f, 1.5f, 2.f, 3.f})
         for (float w : {1.f, 80.f, 160.f, 280.f, 500.f, 940.f, 1400.f}) {
             auto l = swui::form_layout(w, 200 * s, s, swui::metrics(false));
+            const auto numeric = swui::numeric_layout(w, 8 * s, s);
+            check(numeric.number > 0 && numeric.number <= w);
+            check(numeric.slider >= 0);
+            if (numeric.slider > 0) {
+                check(std::abs(numeric.number - 88 * s) < .01f);
+                check(std::abs(numeric.number + numeric.slider + 8 * s - w) < .01f);
+            } else
+                check(numeric.number == w);
+            const auto sidebar = swui::sidebar_width(w, s);
+            check(sidebar >= 1 && sidebar <= w);
+            if (w >= 80) check(sidebar <= w * .36f + .01f && sidebar <= 232 * s + .01f);
+            const auto nav = swui::navigation_row(sidebar, s);
+            check(nav.textWidth >= 0 && nav.textX >= nav.padding);
+            check(nav.textX + nav.textWidth + nav.padding <= sidebar + .01f);
+            check(nav.icon == 0 || nav.textX >= nav.padding + nav.icon);
+            for (float h : {40.f, 160.f, 320.f, 780.f, 1200.f}) {
+                auto split = swui::split_layout(w, h, 8 * s, 6 * s, s);
+                check(split.horizontal == (w >= 620 * s));
+                check(split.main >= 1 && split.detail >= 1);
+                const float available = split.horizontal ? w - 8 * s : h - 6 * s;
+                check(std::abs(split.main + split.detail - std::max(2.f, available)) < .01f);
+            }
             check(l.field > 0 && l.field <= w + .01f);
             if (!l.stacked) check(l.label + l.field + swui::metrics(false).gap * s <= w + .01f);
         }

@@ -207,6 +207,7 @@ struct Editor {
     HWND hwnd;
     Appearance& appearance;
     int section = 0, lastTab = -1;
+    bool discardSaver = false;
     fs::path config, dir;
     bool custom = false, loaded = false;
     std::optional<std::string> original;
@@ -247,6 +248,10 @@ struct Editor {
     std::string activeDisplay;
     bool libraryLoaded = false, refreshLibraryPending = false, refreshRequested = false;
     std::string libraryFilter, importTitle, importSource, importAssets;
+    std::string wallpaperFilter;
+    fs::path inspectorPath;
+    swlibrary::InspectorRows inspectorRows;
+    std::string inspectorError;
     swgallery::ThumbnailCache galleryCache;
     int galleryMode = 0;
     explicit Editor(HWND w, fs::path p, bool c, ID3D11Device* d, ID3D11DeviceContext* ctx, Appearance& a, bool fixture = false) : hwnd(w), appearance(a), config(std::move(p)), dir(app_dir()), custom(c), device(d), context(ctx) {
@@ -609,6 +614,9 @@ struct Editor {
         queue_thumbnails();
         galleryCache.clear();
         preview.reset();
+        inspectorPath.clear();
+        inspectorRows.clear();
+        inspectorError.clear();
     }
     std::optional<fs::path> pick_import(bool assets) {
         ComPtr<IFileOpenDialog> dlg;
@@ -668,7 +676,7 @@ struct Editor {
         }
         ImGui::EndPopup();
     }
-    void library_panel(swsettings::Settings* assignment) {
+    void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
             action([&] { refresh_library(); });
@@ -679,20 +687,14 @@ struct Editor {
             ImGui::TextDisabled("%d thumbnail(s) failed. Refresh to retry.", thumbnailFailed);
         swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] { ImGui::OpenPopup("Import wallpaper"); });
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
-        const int librarySelected = assignment ? find_wallpaper(*assignment) : swlibrary::find_folder(library, libraryBrowseFolder);
+        const int librarySelected = swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
             swui::caption(library.empty() ? "Import a wallpaper to get started." : "No wallpapers match this filter.");
         else {
             int choice = swgallery::grid(library, indices, librarySelected, galleryCache, device, appearance.colors());
             if (choice != librarySelected && choice >= 0) {
-                const auto& e = library.at(static_cast<size_t>(choice));
                 preview.reset();
-                if (assignment) {
-                    assignment->parameters.clear();
-                    assignment->shader = e.payload.u8string();
-                    status = "Wallpaper selected. Save to apply.";
-                } else
-                    libraryBrowseFolder = e.folder;
+                libraryBrowseFolder = library.at(static_cast<size_t>(choice)).folder;
             }
         }
         import_dialog();
@@ -741,7 +743,6 @@ struct Editor {
                             ImGui::PopID();
                         }
                     ImGui::EndCombo();
-                    swtheme::combo_chevron();
                 }
             }
         }
@@ -751,7 +752,7 @@ struct Editor {
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
         } else
             ImGui::TextWrapped("No fresh diagnostics for this display/profile.");
-        if (ImGui::CollapsingHeader("Measurement details")) {
+        if (swui::disclosure("Measurement details")) {
             ImGui::TextWrapped("One-second snapshots. Accent = measured/mean; muted = target/peak. Missing samples appear as gaps. GPU execution excludes desktop composition. CPU draw-start interval is not scanout timing. Extra timing collection expires automatically when this page is closed, minimised, or collection is disabled.");
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, 15);
@@ -803,23 +804,91 @@ struct Editor {
             action([&] { preview->update_parameters(values); });
         }
     }
-    void monitor_settings(swsettings::Settings& s, int di) {
-        swui::section("Wallpaper settings");
-        int chosen = find_wallpaper(s);
-        if (chosen >= 0) {
-            const auto& e = library.at(static_cast<size_t>(chosen));
-            ImGui::TextWrapped("%s", e.title.c_str());
-        } else
-            ImGui::TextWrapped("%s", s.shader.empty() ? "Built-in shader" : fs::u8path(s.shader).filename().u8string().c_str());
-        auto p = swsettings::resolve_shader(s, config, dir);
-        if (preview && previewPath != p) preview.reset();
-        swui::row({swui::button("Preview", [&] { launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr, s.parameters); }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr), swui::button("Thumbnail", [&] { action([&] {if(!preview||!preview->frame||preview->pending||chosen<0)return;const auto& e=library.at(static_cast<size_t>(chosen));auto pixels=swlibrary::capture(device,context,preview->image.Get());swsettings::atomic_save_bytes(e.folder/"thumbnail.rgba",pixels);galleryCache.invalidate(e.folder);status="Thumbnail saved."; }); }, chosen >= 0 && preview && preview->frame && !preview->pending)});
-        swui::row({swui::button("Browse file...", [&] { browse(s); if (swsettings::resolve_shader(s, config, dir) != p) preview.reset(); }), swui::button("Built-in", [&] {s.shader.clear();s.parameters.clear();preview.reset(); })});
-        shader_parameters(swsettings::resolve_shader(s, config, dir), s.parameters);
-        if (preview) {
-            preview_panel();
+    // One configured entry today; the row can be repeated for a future collection.
+    // No new playback state is introduced until the runtime supports cycling.
+    void wallpaper_row(const swsettings::Settings& s, bool saver = false) {
+        const int chosen = find_wallpaper(s);
+        const auto* entry = chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr;
+        ImGui::BeginGroup();
+        if (ImGui::GetContentRegionAvail().x >= swui::dp(170)) {
+            swgallery::thumbnail_view(ImVec2(swui::dp(80), swui::dp(45)), appearance.colors(), [&] { return entry ? swgallery::lookup(galleryCache, device, *entry) : swgallery::Image{ImTextureID_Invalid, true}; }, entry ? "No thumbnail" : s.shader.empty() ? "Built-in"
+                                                                                                                                                                                                                                                                : "External");
+            ImGui::SameLine();
         }
-        swui::section("Display");
+        ImGui::BeginGroup();
+        if (entry) {
+            ImGui::TextWrapped("%s", entry->title.c_str());
+            swui::caption(entry->hdr ? "HDR library wallpaper" : "SDR library wallpaper");
+        } else {
+            ImGui::TextWrapped("%s", s.shader.empty() ? (saver ? "Built-in dim animation" : "Built-in shader") : fs::u8path(s.shader).filename().u8string().c_str());
+            swui::caption(s.shader.empty() ? "Built-in" : "External shader file");
+        }
+        ImGui::EndGroup();
+        ImGui::EndGroup();
+    }
+    // Selection edits only the caller's draft; no navigation or persistence here.
+    bool select_wallpaper(swsettings::Settings& s, const swlibrary::Entry& entry, bool saver = false) {
+        return action([&] {
+            if (!fs::is_regular_file(entry.payload) || !sweditor::supported(entry.payload))
+                throw std::runtime_error("Wallpaper file is missing or unsupported");
+            const auto current = saver ? fs::u8path(s.shader) : swsettings::resolve_shader(s, config, dir);
+            if (swmulti::fold(current.lexically_normal().u8string()) == swmulti::fold(entry.payload.lexically_normal().u8string())) return;
+            auto next = s;
+            next.shader = entry.payload.u8string();
+            next.parameters.clear();
+            if (saver) {
+                auto candidate = saverDraft;
+                candidate.shader = next.shader;
+                candidate.parameters = next.parameters;
+                swsaver::validate(candidate);
+            } else
+                swsettings::validate(next);
+            s = std::move(next);
+            preview.reset();
+            status = "Wallpaper selected. Apply to save the change.";
+        });
+    }
+    void wallpaper_picker(swsettings::Settings& s, bool saver = false) {
+        if (!libraryLoaded) {
+            libraryLoaded = true;
+            action([&] { refresh_library(); });
+        }
+        swui::section("Wallpapers");
+        wallpaper_row(s, saver);
+        swui::row({swui::button("Browse file...", [&] { browse(s, saver); }), swui::button("Use built-in", [&] {s.shader.clear();s.parameters.clear();preview.reset(); })});
+        const int chosen = find_wallpaper(s);
+        const auto palette = appearance.colors();
+        const int selected = swgallery::picker(library, wallpaperFilter, chosen, palette, [&](const auto& entry) {
+            return swgallery::lookup(galleryCache, device, entry);
+        });
+        if (selected >= 0 && selected != chosen) select_wallpaper(s, library.at(static_cast<size_t>(selected)), saver);
+    }
+    // Animated preview remains opt-in, on the same settings page or in Library.
+    void wallpaper_preview(const fs::path& path, const swparam::Overrides& parameters, bool saver, const swlibrary::Entry* entry = nullptr) {
+        if (preview && previewPath != path) preview.reset();
+        swui::row({swui::button("Preview", [&] {
+                       if (saver && path.empty()) {
+                           action([&] {
+                               shader_source::Loaded source{shader_source::Kind::Hlsl, swsaver::default_shader, {}};
+                               preview = std::make_unique<swpreview::Preview>(device, context, source);
+                               previewPath.clear();
+                               previewHdr = false;
+                               status = "Embedded screensaver preview started.";
+                           });
+                       } else
+                           launch_preview_path(path, entry && entry->hdr, parameters);
+                   }),
+            swui::button("Stop", [&] { preview.reset(); }, preview != nullptr)});
+        preview_panel(!saver);
+    }
+    void monitor_settings(swsettings::Settings& s, int di) {
+        wallpaper_picker(s);
+        const auto path = swsettings::resolve_shader(s, config, dir);
+        const int chosen = find_wallpaper(s);
+        if (preview && previewPath != path) preview.reset();
+        shader_parameters(path, s.parameters);
+        wallpaper_preview(path, s.parameters, false, chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr);
+        swui::section("Rendering");
         swui::display_controls(s);
         if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
             swui::caption("Windows HDR is off; using SDR until it is enabled.");
@@ -871,7 +940,8 @@ struct Editor {
         auto next = initial;
         ImGui::TextDisabled("%dx%d  |  %s", static_cast<int>(m.area.right - m.area.left), static_cast<int>(m.area.bottom - m.area.top), runtime_state(di));
         ImGui::PushID(utf8(m.id.empty() ? m.name : m.id).c_str());
-        swui::split("wallpaper-browser", [&] { library_panel(&next); }, [&] {monitor_settings(next,di);if(ImGui::CollapsingHeader("Diagnostics"))diagnostics_panel(di); });
+        monitor_settings(next, di);
+        if (swui::disclosure("Diagnostics")) diagnostics_panel(di);
         ImGui::PopID();
         action_if_changed(initial, next, di, oi);
     }
@@ -903,7 +973,7 @@ struct Editor {
         swui::section("Application");
         swui::row({swui::button("Launch ShaderWall", [&] { launch(); }, original.has_value() && !dirty() && !start.running()), swui::button("Screensaver...", [&] { section = static_cast<int>(displays.size()) + 2; }), swui::button("Session log", [&] { action([&] {auto p=swsettings::default_path().parent_path()/L"session.log";if(!fs::is_regular_file(p))throw std::runtime_error("No quiet-session log yet");if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log"); }); })});
         swui::row({swui::button("Enable start at sign-in", [&] { autostart(true); }, !custom && original.has_value() && !dirty()), swui::button("Disable start at sign-in", [&] { autostart(false); }, !custom), swui::button("Refresh displays", [&] { refreshRequested = true; })});
-        if (ImGui::CollapsingHeader("Profile details")) {
+        if (swui::disclosure("Profile details")) {
             ImGui::TextWrapped("%s", config.u8string().c_str());
             bool all = draft.all;
             swui::form("mode", {swui::toggle("Manage all displays", all)});
@@ -921,55 +991,77 @@ struct Editor {
                 }
         }
     }
+    void library_detail() {
+        const int chosen = swlibrary::find_folder(library, libraryBrowseFolder);
+        if (chosen < 0) {
+            swui::caption("Select a wallpaper to preview.");
+            return;
+        }
+        const auto& entry = library.at(static_cast<size_t>(chosen));
+        swui::section("Preview");
+        ImGui::TextWrapped("%s", entry.title.c_str());
+        swui::caption(entry.hdr ? "HDR library wallpaper" : "SDR library wallpaper");
+        if (!preview || previewPath != entry.payload) {
+            const float width = std::max(1.f, std::min(swui::dp(560), ImGui::GetContentRegionAvail().x));
+            swgallery::thumbnail_view(ImVec2(width, width * 9.f / 16.f), appearance.colors(), [&] {
+                return swgallery::lookup(galleryCache, device, entry);
+            });
+        }
+        wallpaper_preview(entry.payload, {}, false, &entry);
+        if (inspectorPath != entry.payload) {
+            inspectorPath = entry.payload;
+            inspectorRows.clear();
+            inspectorError.clear();
+            try {
+                inspectorRows = swlibrary::inspector_metadata(entry);
+            } catch (const std::exception& e) {
+                inspectorError = e.what();
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::BeginTable("##metadata", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX)) {
+            ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, .40f);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, .60f);
+            const auto row = [](const char* label, const char* value) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                swui::caption(label);
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextWrapped("%s", value);
+            };
+            row("Mode", entry.hdr ? "HDR" : "SDR");
+            row("Source", swlibrary::inspector_source(entry.payload));
+            for (const auto& item : inspectorRows) row(item.first.c_str(), item.second.c_str());
+            ImGui::EndTable();
+        }
+        if (!inspectorError.empty()) swui::caption(inspectorError.c_str());
+    }
     void library_tab() {
-        library_panel(nullptr);
+        swui::split("library-browser", [&] { library_panel(); }, [&] { library_detail(); });
     }
     void screensaver_page() {
         if (!saverWarning.empty()) swui::caption(saverWarning.c_str());
         if (!saverLoaded) return;
         swui::caption("One screensaver shader for all displays. Windows controls the idle timeout and resume security.");
-        swui::row({swui::button("Restore defaults", [&] {saverDraft={};preview.reset(); })});
-        // The gallery selects a shader path; its other desktop settings are not used here.
+        swui::row({swui::button("Restore defaults", [&] { saverDraft = {}; preview.reset(); })});
         swsettings::Settings selection;
         selection.shader = saverDraft.shader;
         selection.parameters = saverDraft.parameters;
-        swui::split("screensaver-browser", [&] { library_panel(&selection); }, [&] {
-            swui::section("Screensaver wallpaper");
-            const int chosen = find_wallpaper(selection);
-            if (chosen >= 0)
-                ImGui::TextWrapped("%s", library.at(static_cast<size_t>(chosen)).title.c_str());
-            else
-                ImGui::TextWrapped("%s", selection.shader.empty() ? "Built-in dim animation" : fs::u8path(selection.shader).filename().u8string().c_str());
-            auto p = fs::u8path(selection.shader);
-            if (preview && previewPath != p) preview.reset();
-            swui::row({swui::button("Preview", [&] {
-                if (!p.empty()) {
-                    launch_preview_path(p, chosen >= 0 && library.at(static_cast<size_t>(chosen)).hdr, selection.parameters);
-                } else {
-                    action([&] {
-                        shader_source::Loaded source{shader_source::Kind::Hlsl, swsaver::default_shader, {}};
-                        preview = std::make_unique<swpreview::Preview>(device, context, source);
-                        previewPath.clear();
-                        previewHdr = false;
-                        status = "Embedded screensaver preview started.";
-                    });
-                }
-            }), swui::button("Stop", [&] { preview.reset(); }, preview != nullptr)});
-            swui::row({swui::button("Browse file...", [&] { browse(selection, true); if (fs::u8path(selection.shader) != p) preview.reset(); }), swui::button("Built-in", [&] {selection.shader.clear();selection.parameters.clear();preview.reset(); })});
-            shader_parameters(fs::u8path(selection.shader), selection.parameters);
-            preview_panel(false);
-            swui::section("Display");
-            swui::form("screensaver-display", {swui::range("Frame rate (FPS)", saverDraft.fps, 1, 60, 1, "%.1f"), swui::range("Render scale (%)", saverDraft.scale, .1, 1, 100, "%.0f"), swui::toggle("Allow HDR", saverDraft.allowHDR), swui::hdr_output(saverDraft.packedHDR)}, 132);
-            swui::caption("Preview is SDR. For an unattended OLED, prefer display standby over a screensaver."); });
+        wallpaper_picker(selection, true);
+        const auto path = fs::u8path(selection.shader);
+        if (preview && previewPath != path) preview.reset();
+        shader_parameters(path, selection.parameters);
+        wallpaper_preview(path, selection.parameters, true);
+        swui::section("Rendering");
+        swui::form("screensaver-display", {swui::range("Frame rate (FPS)", saverDraft.fps, 1, 60, 1, "%.1f"), swui::range("Render scale (%)", saverDraft.scale, .1, 1, 100, "%.0f"), swui::toggle("Allow HDR", saverDraft.allowHDR), swui::hdr_output(saverDraft.packedHDR)});
+        swui::caption("For an unattended OLED, prefer display standby over a screensaver.");
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
     }
     void general_page() {
         general();
         performance();
-        if (ImGui::CollapsingHeader("Default settings for new displays")) monitor_settings(draft.defaults, -1);
-        if (ImGui::CollapsingHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) appearance_panel();
-        if (ImGui::CollapsingHeader("System diagnostics")) diagnostics_panel();
+        if (swui::disclosure("Default settings for new displays")) monitor_settings(draft.defaults, -1);
     }
     std::optional<fs::path> pick_theme(bool write) {
         ComPtr<IFileDialog> dlg;
@@ -1004,8 +1096,11 @@ struct Editor {
             refreshRequested = false;
             auto old = activeDisplay;
             if (refresh()) {
-                section = old == "library" ? static_cast<int>(displays.size()) + 1 : old == "screensaver" ? static_cast<int>(displays.size()) + 2
-                                                                                                          : 0;
+                const auto count = static_cast<int>(displays.size());
+                section = old == "library" ? count + 1 : old == "screensaver" ? count + 2
+                    : old == "appearance"                                     ? count + 3
+                    : old == "diagnostics"                                    ? count + 4
+                                                                              : 0;
                 for (size_t i = 0; i < displays.size(); ++i)
                     if (utf8(displays[i].id.empty() ? displays[i].name : displays[i].id) == old) section = static_cast<int>(i + 1);
                 lastTab = -1;
@@ -1023,14 +1118,16 @@ struct Editor {
         auto palette = appearance.colors();
         auto scale = swui::scale();
         std::vector<swui::Tab> tabs;
-        tabs.reserve(displays.size() + 3);
+        tabs.reserve(displays.size() + 5);
         tabs.push_back({"general", "General"});
         for (size_t i = 0; i < displays.size(); ++i) {
             auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name)});
+            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), swui::NavigationGroup::Displays});
         }
         tabs.push_back({"library", "Library"});
         tabs.push_back({"screensaver", "Screensaver"});
+        tabs.push_back({"appearance", "Appearance", swui::NavigationGroup::Settings});
+        tabs.push_back({"diagnostics", "Diagnostics", swui::NavigationGroup::Settings});
         if (section < 0 || static_cast<size_t>(section) >= tabs.size()) section = 0;
         const bool saverPage = saver_page_selected();
         const bool modified = saverPage ? saver_dirty() : dirty();
@@ -1046,22 +1143,26 @@ struct Editor {
             auto id = tabs.at(static_cast<size_t>(tab)).id;
             if (activeDisplay != id) {
                 preview.reset();
+                galleryCache.clear();
                 activeDisplay = id;
             }
             if (tab == 0) {
-                galleryCache.clear();
                 general_page();
             } else if (tab == static_cast<int>(displays.size()) + 1)
                 library_tab();
             else if (tab == static_cast<int>(displays.size()) + 2)
                 screensaver_page();
+            else if (tab == static_cast<int>(displays.size()) + 3)
+                appearance_panel();
+            else if (tab == static_cast<int>(displays.size()) + 4)
+                diagnostics_panel();
             else
                 display_page(tab - 1);
         },
-            {swui::status_slot(summary, statusColor), swui::button("Details", [&] { ImGui::OpenPopup("Status details"); }), swui::button("Reload", [&] {if(saver_page_selected()?saver_dirty():dirty())ImGui::OpenPopup("Discard changes?");else if(saver_page_selected())reload_saver();else reload(); }), swui::button("Apply", [&] { if (saver_page_selected()) save_saver(); else save(); }, canApply, &palette)});
+            {swui::status_slot(summary, statusColor), swui::button("Details", [&] { ImGui::OpenPopup("Status details"); }), swui::button("Reload", [&] {if(saverPage?saver_dirty():dirty()){discardSaver=saverPage;ImGui::OpenPopup("Discard changes?");}else if(saverPage)reload_saver();else reload(); }), swui::button("Apply", [&] { if (saverPage) save_saver(); else save(); }, canApply, &palette)});
         if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted(saver_page_selected() ? "Discard unsaved screensaver edits and reload?" : "Discard unsaved edits and reload the desktop profile?");
-            swui::row({swui::button("Discard", [&] {if(saver_page_selected()?reload_saver():reload())ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
+            ImGui::TextUnformatted(discardSaver ? "Discard unsaved screensaver edits and reload?" : "Discard unsaved edits and reload the desktop profile?");
+            swui::row({swui::button("Discard", [&] {if(discardSaver?reload_saver():reload())ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
         ImGui::SetNextWindowSize(ImVec2(480 * scale, 260 * scale), ImGuiCond_Appearing);
@@ -1645,6 +1746,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 fixture.displays = {{{0, 0, 3840, 2160}, {0, 0, 3840, 2120}, L"Fixture display", L"\\\\?\\DISPLAY#FixtureA", true}, {{3840, 0, 7680, 2160}, {3840, 0, 7680, 2120}, L"Fixture secondary", L"\\\\?\\DISPLAY#FixtureB", false}};
                 fixture.descriptions = {"Fixture display", "Fixture secondary"};
                 fixture.hdrStates = {1, 0};
+                if (exportDir.empty()) {
+                    const auto before = fixture.draft;
+                    const auto beforeSaver = fixture.saverDraft;
+                    const auto shader = fixture.dir / L"shaders" / L"silk.hlsl";
+                    const swlibrary::Entry entry{shader.parent_path(), shader, "Selection fixture", false};
+                    fixture.section = 2;
+                    const auto initial = fixture.draft.defaults;
+                    auto selected = initial;
+                    if (!fixture.select_wallpaper(selected, entry) || selected.shader != shader.u8string() || fixture.section != 2 || !swmulti::same(fixture.draft, before) || !swsaver::same(fixture.saverDraft, beforeSaver)) throw std::runtime_error("Local wallpaper selection changed navigation or another profile");
+                    selected.parameters = {{"speed", .2f}};
+                    const auto sameShader = selected;
+                    if (!fixture.select_wallpaper(selected, entry) || !swsettings::same(selected, sameShader)) throw std::runtime_error("Repeated selection lost parameters");
+                    fixture.action_if_changed(initial, selected, 1, -1);
+                    if (fixture.output_for_display(0) >= 0 || fixture.output_for_display(1) < 0 || !swsaver::same(fixture.saverDraft, beforeSaver)) throw std::runtime_error("Display selection changed another output");
+                    const auto assigned = fixture.draft;
+                    std::swap(fixture.displays[0], fixture.displays[1]);
+                    if (fixture.output_for_display(0) < 0 || fixture.output_for_display(1) >= 0) throw std::runtime_error("Display assignment followed enumeration order");
+                    std::swap(fixture.displays[0], fixture.displays[1]);
+                    swsettings::Settings saverSelection;
+                    fixture.section = static_cast<int>(fixture.displays.size()) + 2;
+                    if (!fixture.select_wallpaper(saverSelection, entry, true) || !swmulti::same(fixture.draft, assigned) || !swsaver::same(fixture.saverDraft, beforeSaver)) throw std::runtime_error("Screensaver selection changed another profile");
+                    saverSelection.parameters = {{"speed", .2f}};
+                    const auto saverSame = saverSelection;
+                    if (!fixture.select_wallpaper(saverSelection, entry, true) || !swsettings::same(saverSelection, saverSame)) throw std::runtime_error("Screensaver repeated selection lost parameters");
+                    const auto otherShader = fixture.dir / L"shaders" / L"gradient.hlsl";
+                    const swlibrary::Entry other{otherShader.parent_path(), otherShader, "Other shader", false};
+                    if (!fixture.select_wallpaper(saverSelection, other, true) || !saverSelection.parameters.empty() || saverSelection.shader != otherShader.u8string()) throw std::runtime_error("Changed shader retained old parameters");
+                    const swlibrary::Entry missing{shader.parent_path(), shader.parent_path() / L"missing-ui-fixture.hlsl", "Missing", false};
+                    const auto unchanged = saverSelection;
+                    if (fixture.select_wallpaper(saverSelection, missing, true) || !swsettings::same(saverSelection, unchanged)) throw std::runtime_error("Invalid selection modified settings");
+                    fixture.draft = before;
+                    fixture.saverDraft = beforeSaver;
+                    fixture.section = 0;
+                    fixture.error = false;
+                    fixture.status = "Profile loaded.";
+                }
                 fixture.diagnosticPoll = Clock::time_point::max();
                 fixture.diagnosticCollect = false;
                 fixture.diagnosticText = "Synthetic diagnostics fixture";
@@ -1665,7 +1802,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 f.rows[0].state = swdiag::State::Rendering;
                 f.tick = GetTickCount64();
                 if (!fixture.diagnosticHistory.ingest(f)) throw std::runtime_error("Layout fixture invalid");
-                for (int page = 0; page < static_cast<int>(fixture.displays.size()) + 3; ++page) {
+                for (int page = 0; page < static_cast<int>(fixture.displays.size()) + 5; ++page) {
                     fixture.section = page;
                     for (int i = 0; i < 3; ++i) state.frame(true, true);
                     if (ImGui::GetDrawData()->TotalVtxCount <= 0 || fixture.lastTab != page) throw std::runtime_error("Editor layout did not render requested page");
@@ -1711,6 +1848,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     for (size_t i = 0; i < fixture.displays.size(); ++i) exportPages.push_back(static_cast<int>(i + 1));
                     exportPages.push_back(static_cast<int>(fixture.displays.size()) + 1);
                     exportPages.push_back(static_cast<int>(fixture.displays.size()) + 2);
+                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 3);
+                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 4);
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);
@@ -1728,10 +1867,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         state.ctx->CopyResource(stage.Get(), shot.Get());
                         D3D11_MAPPED_SUBRESOURCE map{};
                         require(state.ctx->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &map), "Export map");
-                        const std::string name = page == 0                          ? (tallExport ? "page-general-tall.png" : "page-general.png")
-                            : page == static_cast<int>(fixture.displays.size()) + 1 ? "page-library.png"
-                            : page == static_cast<int>(fixture.displays.size()) + 2 ? "page-screensaver.png"
-                                                                                    : "page-display-" + std::to_string(page) + ".png";
+                        const auto count = static_cast<int>(fixture.displays.size());
+                        const std::string name = page == 0 ? (tallExport ? "page-general-tall.png" : "page-general.png")
+                            : page == count + 1            ? "page-library.png"
+                            : page == count + 2            ? "page-screensaver.png"
+                            : page == count + 3            ? "page-appearance.png"
+                            : page == count + 4            ? "page-diagnostics.png"
+                                                           : "page-display-" + std::to_string(page) + ".png";
                         write_png(exportDir / name, sd.Width, sd.Height, static_cast<const unsigned char*>(map.pData), map.RowPitch);
                         state.ctx->Unmap(stage.Get(), 0);
                     }

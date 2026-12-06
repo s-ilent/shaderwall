@@ -63,6 +63,64 @@ struct Entry {
     std::string title;
     bool hdr = false;
 };
+// Inspector-only, read on selection or explicit library refresh. A package
+// header describes counts and schema without loading compiled code or textures.
+using InspectorRows = std::vector<std::pair<std::string, std::string>>;
+inline const char* inspector_source(const fs::path& payload) {
+    const auto ext = extension(payload);
+    if (ext == ".hlsl") return "HLSL shader";
+    if (ext == ".dxbc") return "Compiled DXBC";
+    if (ext == ".swp") return "Shader package";
+    return "Unknown";
+}
+inline InspectorRows inspector_metadata(const Entry& e) {
+    InspectorRows rows;
+    const auto append_schema = [&](const swparam::Schema& schema) {
+        rows.emplace_back("Parameters", std::to_string(schema.parameters.size()));
+        rows.emplace_back("Presets", std::to_string(schema.presets.size()));
+        rows.emplace_back("Cursor input", schema.cursor ? "Supported" : "Not declared");
+    };
+    const auto ext = extension(e.payload);
+    if (ext == ".hlsl") {
+        const auto m = swcolor::authored_metadata(read(e.payload, maxSource));
+        using Color = swcolor::AuthoredColor;
+        using Gamut = swcolor::Gamut;
+        if ((m.description.color == Color::HDR_linear) != e.hdr) throw std::runtime_error("Library mode does not match shader metadata");
+        rows.emplace_back("Encoding", m.description.color == Color::SDR_sRGB ? "sRGB" : "Linear");
+        rows.emplace_back("Gamut", m.description.gamut == Gamut::Rec709 ? "Rec. 709" : m.description.gamut == Gamut::Rec2020 ? "Rec. 2020"
+                                                                                                                             : "Display P3");
+        append_schema(m.schema);
+    } else if (ext == ".swp") {
+        if (!ordinary(e.payload)) throw std::runtime_error("Missing or nonregular shader package");
+        std::ifstream in(e.payload, std::ios::binary);
+        std::string header(16, '\0');
+        if (!in.read(header.data(), 16)) throw std::runtime_error("Truncated shader package header");
+        const bool v8 = header.compare(0, 4, "SWP8") == 0;
+        if (!v8 && header.compare(0, 4, "SWP7") != 0) throw std::runtime_error("Unknown shader package version");
+        swp::Reader r{header, 4};
+        const auto assets = r.u32(), passes = r.u32(), flags = r.u32();
+        if (assets > 20 || passes < 1 || passes > 5 || flags > 1 || (flags == 1) != e.hdr)
+            throw std::runtime_error("Invalid shader package header");
+        rows.emplace_back("Package", v8 ? "SWP8" : "SWP7");
+        rows.emplace_back("Passes", std::to_string(passes));
+        rows.emplace_back("Assets", std::to_string(assets));
+        if (flags == 1) rows.emplace_back("Encoding", "Linear");
+        swparam::Schema schema;
+        if (v8) {
+            std::string length(4, '\0');
+            if (!in.read(length.data(), 4)) throw std::runtime_error("Truncated shader metadata size");
+            swp::Reader sizeReader{length};
+            const auto n = sizeReader.u32();
+            if (!n || n > swparam::maxMetadataBytes) throw std::runtime_error("Invalid shader metadata size");
+            std::string wire(n, '\0');
+            if (!in.read(wire.data(), static_cast<std::streamsize>(n))) throw std::runtime_error("Truncated shader metadata");
+            schema = swp::metadata_schema(wire);
+        }
+        append_schema(schema);
+    }
+    // Raw DXBC has no authored schema/encoding declarations. Do not guess.
+    return rows;
+}
 inline int find_folder(const std::vector<Entry>& entries, const fs::path& folder) {
     for (size_t i = 0; i < entries.size(); ++i)
         if (entries[i].folder == folder) return static_cast<int>(i);

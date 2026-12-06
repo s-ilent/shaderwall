@@ -9,8 +9,11 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
     try {
         (void)swparam::pack_overrides(schema, values);
     } catch (const std::exception& e) {
-        caption(e.what());
-        if (ImGui::Button("Reset incompatible parameters")) {
+        caption("Saved parameters are incompatible with this shader.");
+        help_tip(e.what());
+        const bool reset = ImGui::Button("Restore defaults");
+        help_tip("Restore the original values of all parameters for this wallpaper.");
+        if (reset) {
             values.clear();
             return true;
         }
@@ -48,7 +51,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
             dl->PushClipRect(lo, hi, true);
             dl->AddText(ImVec2(lo.x + style.FramePadding.x, lo.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), preset.label.c_str());
             dl->PopClipRect();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", preset.label.c_str());
+            if (width > hi.x - lo.x) help_tip(preset.label.c_str());
             ImGui::PopID();
         }
         ImGui::PopID();
@@ -104,6 +107,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                         value = p.initial;
                                         edited = true;
                                     }
+                                    help_tip("Restore this parameter's original value.");
                                     ImGui::EndPopup();
                                 }
                             }}});
@@ -113,9 +117,13 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
         }
         ImGui::PopID();
     }
-    if (!values.empty() && ImGui::Button("Reset shader parameters")) {
-        values.clear();
-        changed = true;
+    if (!values.empty()) {
+        const bool reset = ImGui::Button("Restore defaults");
+        help_tip("Restore the original values of all parameters for this wallpaper.");
+        if (reset) {
+            values.clear();
+            changed = true;
+        }
     }
     return changed;
 }

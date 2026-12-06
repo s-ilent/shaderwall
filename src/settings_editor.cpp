@@ -255,6 +255,7 @@ struct Editor {
     std::string activeDisplay;
     bool libraryLoaded = false, refreshLibraryPending = false, refreshRequested = false;
     std::string libraryFilter, importTitle, importSource, importAssets;
+    bool importCompleted = false, importCancelling = false, importFailed = false;
     std::string wallpaperFilter;
     fs::path inspectorPath;
     swlibrary::InspectorRows inspectorRows;
@@ -452,7 +453,8 @@ struct Editor {
             displays = std::move(next);
             descriptions = std::move(labels);
             hdrStates = std::move(modes);
-        });
+        },
+            "Could not refresh displays.");
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
     bool save() {
@@ -489,7 +491,8 @@ struct Editor {
                 : candidate.type == shader_source::Kind::Package ? swp::parse(candidate.source).hdr
                                                                  : hdr;
             status.clear();
-        });
+        },
+            "Could not preview wallpaper.");
     }
     void preview_panel(bool allowCursor = true) {
         if (!preview) return;
@@ -506,7 +509,8 @@ struct Editor {
         try {
             preview->tick(Clock::now(), cursor);
         } catch (const std::exception& e) {
-            status = e.what();
+            status = "Could not preview wallpaper.";
+            notices.active.detail = e.what();
             error = true;
             preview.reset();
             return;
@@ -683,14 +687,26 @@ struct Editor {
         try {
             auto completed = importJob.poll();
             if (completed) {
+                importCompleted = true;
+                importFailed = false;
+                importCancelling = false;
                 libraryBrowseFolder = completed->folder;
-                refresh_library();
-                status = "Imported. Select the wallpaper on a display, then save.";
+                libraryFilter.clear();
+                galleryMode = 0;
+                status = "Wallpaper imported";
+                notices.active.detail.clear();
                 error = false;
+                action([&] { refresh_library(); }, "Could not refresh the Library.");
             }
         } catch (const std::exception& e) {
-            status = e.what();
-            error = true;
+            const std::string detail = e.what();
+            const bool cancelled = detail == "Import cancelled" || detail == "Shader compilation cancelled";
+            importCancelling = false;
+            status = cancelled ? "Import cancelled" : detail.find("Import tools missing.") == 0 || detail.find("Python 3.9+ not found;") == 0 || detail.find("SHADERWALL_PYTHON must be") == 0 ? "The shader import tools are unavailable."
+                                                                                                                                                                                               : "Could not import wallpaper.";
+            notices.active.detail = cancelled ? "" : detail;
+            error = !cancelled;
+            importFailed = !cancelled;
         }
     }
     int find_wallpaper(const swsettings::Settings& s) const {
@@ -700,41 +716,102 @@ struct Editor {
             if (swmulti::fold(library[i].payload.lexically_normal().u8string()) == key) return static_cast<int>(i);
         return -1;
     }
+    void error_details_dialog() {
+        ImGui::SetNextWindowSize(ImVec2(swui::dp(480), swui::dp(260)), ImGuiCond_Appearing);
+        if (ImGui::BeginPopupModal("Error details", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+            if (ImGui::BeginChild("##message", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_None)) {
+                ImGui::TextWrapped("%s", detailsNotice.text.c_str());
+                ImGui::TextWrapped("%s", detailsNotice.detail.c_str());
+            }
+            ImGui::EndChild();
+            swui::row({swui::button("Copy details", [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button("Close", [] { ImGui::CloseCurrentPopup(); })});
+            ImGui::EndPopup();
+        }
+    }
     void import_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(510), 0), ImGuiCond_Appearing);
         if (!ImGui::BeginPopupModal("Import wallpaper", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-        ImGui::BeginDisabled(importJob.active());
-        swui::form("import", {{"Source", [&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputText("##source",&importSource); }}, swui::text("Title", importTitle)});
-        swui::row({swui::button("Choose source...", [&] { action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }); })});
-        auto lower = swmulti::fold(importSource);
-        bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
-        if (json) {
-            swui::form("assets", {swui::text("Asset map", importAssets, "Optional local JSON")});
-            if (ImGui::Button("Choose map...")) action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); });
+        if (importCompleted) {
+            importCompleted = false;
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
         }
-        swui::caption("GLSL and Shadertoy JSON require the offline import tools. Local assets only.");
-        if (swtheme::primary("Import", appearance.colors())) action([&] {auto input=fs::absolute(fs::u8path(importSource));auto assets=json&&!importAssets.empty()?fs::absolute(fs::u8path(importAssets)):fs::path{};importJob.start(library_root(),dir,input,assets,importTitle);status="Import running."; });
+        const auto sourceHelp = "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.";
+        const auto mapHelp = "A JSON file mapping Shadertoy texture references to local files.";
+        ImGui::BeginDisabled(importJob.active());
+        swui::form("import", {{"Shader file", [&](float w) {
+                                   const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
+                                   const bool beside = w > browseWidth + gap + swui::dp(64);
+                                   ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
+                                   ImGui::InputTextWithHint("##source", "No file selected", &importSource);
+                                   swui::help_tip(sourceHelp);
+                                   if (beside) ImGui::SameLine();
+                                   if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }, "Could not import wallpaper.");
+                               },
+                                  sourceHelp},
+                                 swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
+        const auto lower = swmulti::fold(importSource);
+        const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
+        if (json) {
+            swui::form("assets", {{"Asset map", [&](float w) {
+                                       const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
+                                       const bool beside = w > browseWidth + gap + swui::dp(64);
+                                       ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
+                                       ImGui::InputTextWithHint("##assets", "Optional", &importAssets);
+                                       swui::help_tip(mapHelp);
+                                       if (beside) ImGui::SameLine();
+                                       if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); }, "Could not import wallpaper.");
+                                   },
+                                     mapHelp}});
+            swui::caption("Shadertoy imports support local assets only.");
+        }
+        bool validName = false, validSource = false;
+        try {
+            swlibrary::validate_title(importTitle);
+            validName = true;
+        } catch (const std::exception&) {
+        }
+        try {
+            if (!importSource.empty()) {
+                (void)swlibrary::output_extension(fs::u8path(importSource));
+                validSource = true;
+            }
+        } catch (const std::exception&) {
+        }
+        if (!importSource.empty() && !validSource) swui::caption("Unsupported shader file.");
         ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button(importJob.active() ? "Cancel import" : "Close")) {
-            if (importJob.active()) {
-                importJob.cancel();
-                status = "Cancelling import...";
-            } else
-                ImGui::CloseCurrentPopup();
+        if (importJob.active() || status == "Import cancelled" || importFailed) {
+            ImGui::TextWrapped("%s", status.c_str());
+            if (importFailed && error && !notices.active.detail.empty()) {
+                if (ImGui::Button("Details")) {
+                    detailsNotice = notices.active;
+                    ImGui::OpenPopup("Error details");
+                }
+                swui::help_tip("Show additional information about this message.");
+                error_details_dialog();
+            }
+        }
+        auto palette = appearance.colors();
+        if (importJob.active()) {
+            swui::row({swui::button("Cancel import", [&] {importJob.cancel();importCancelling=true;status="Cancelling import..."; }, !importCancelling, nullptr, "Stop the current import without adding the wallpaper.")});
+        } else {
+            swui::row({swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); }), swui::button("Import", [&] { importFailed = !action([&] {auto input=fs::absolute(fs::u8path(importSource));auto assets=json&&!importAssets.empty()?fs::absolute(fs::u8path(importAssets)):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status="Importing wallpaper..."; }, "Could not import wallpaper."); }, validName && validSource, &palette, "Add the wallpaper to the Library.")});
         }
         ImGui::EndPopup();
     }
     void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
-            action([&] { refresh_library(); });
+            action([&] { refresh_library(); }, "Could not refresh the Library.");
         }
         if (!thumbnailQueue.empty())
             ImGui::TextDisabled("Preparing thumbnails: %d/%d", thumbnailDone, thumbnailTotal);
-        else if (thumbnailFailed)
-            ImGui::TextDisabled("%d thumbnail(s) failed. Refresh to retry.", thumbnailFailed);
-        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] { ImGui::OpenPopup("Import wallpaper"); });
+        else if (thumbnailFailed == 1)
+            ImGui::TextDisabled("1 thumbnail failed. Refresh to retry.");
+        else if (thumbnailFailed > 1)
+            ImGui::TextDisabled("%d thumbnails failed. Refresh to retry.", thumbnailFailed);
+        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); });
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const int librarySelected = swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
@@ -823,7 +900,7 @@ struct Editor {
         action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status="Launch requested. See session.log for engine diagnostics."; });
     }
     bool autostart(bool enable) {
-        return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status=enable?"Start at sign-in enabled.":"Start at sign-in disabled."; });
+        return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, "Could not update start at sign-in.");
     }
     void shader_parameters(const fs::path& p, swparam::Overrides& values) {
         const auto now = Clock::now();
@@ -846,11 +923,17 @@ struct Editor {
             }
         }
         if (!parameterError.empty()) {
-            swui::caption(parameterError.c_str());
+            swui::caption("Could not read shader parameters.");
+            if (ImGui::Button("Details##parameter-error")) {
+                detailsNotice = {"Could not read shader parameters.", parameterError, true};
+                ImGui::OpenPopup("Error details");
+            }
+            swui::help_tip("Show additional information about this message.");
+            error_details_dialog();
             return;
         }
         if (swui::parameter_controls(parameterSchema, values) && preview && previewPath == p) {
-            action([&] { preview->update_parameters(values); });
+            action([&] { preview->update_parameters(values); }, "Could not preview wallpaper.");
         }
     }
     // One configured entry today; the row can be repeated for a future collection.
@@ -900,7 +983,7 @@ struct Editor {
     void wallpaper_picker(swsettings::Settings& s, bool saver = false) {
         if (!libraryLoaded) {
             libraryLoaded = true;
-            action([&] { refresh_library(); });
+            action([&] { refresh_library(); }, "Could not refresh the Library.");
         }
         swui::section("Wallpapers");
         wallpaper_row(s, saver);
@@ -928,7 +1011,7 @@ struct Editor {
                                previewPath.clear();
                                previewHdr = false;
                                status.clear();
-                           });
+                           }, "Could not preview wallpaper.");
                        } else
                            launch_preview_path(path, entry && entry->hdr, parameters); }, true, nullptr, "Animate the wallpaper temporarily without applying it. Previews run at reduced resolution and frame rate for up to 15 seconds.")});
     }
@@ -940,11 +1023,12 @@ struct Editor {
         shader_parameters(path, s.parameters);
         wallpaper_preview(path, s.parameters, false, chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr);
         swui::section("Rendering");
-        swui::display_controls(s);
+        const auto extension = swlibrary::extension(path);
+        const bool cursorKnown = parameterPath == path && parameterError.empty() && parameterStamp.has_value() && (extension == ".hlsl" || extension == ".swp");
+        swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor);
         if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
             swui::caption("Windows HDR is disabled. Using SDR output.");
         }
-        if (s.adaptiveResolution && s.gpuBudget <= 0 && draft.adapterBudget <= 0) swui::caption("Adaptive resolution needs a GPU budget.");
     }
     int output_for_display(int di) const {
         for (size_t i = 0; i < draft.outputs.size(); ++i)
@@ -1003,7 +1087,7 @@ struct Editor {
         auto& s = draft.defaults;
         const auto old = s;
         swui::form("workload", {swui::toggle("Pause during games and GPU workloads", s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle("Pause during fullscreen applications", s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text("Additional applications", s.pauseApps, "Optional", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
-        if (s.pauseGpu) swui::form("threshold", {swui::range("Background GPU threshold (%)", s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.")}, 148);
+        swui::form("threshold", {swui::enabled_field(swui::range("Background GPU threshold (%)", s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%."), s.pauseGpu, "Enable Pause during games and GPU workloads to use this setting.")}, 148);
         for (auto& p : draft.outputs) {
             if (s.pauseGpu != old.pauseGpu) p.settings.pauseGpu = s.pauseGpu;
             if (s.pauseGpuThreshold != old.pauseGpuThreshold) p.settings.pauseGpuThreshold = s.pauseGpuThreshold;
@@ -1070,7 +1154,7 @@ struct Editor {
                 const bool remove = ImGui::Button("Remove");
                 swui::help_tip("Remove this disconnected display's saved configuration.");
                 if (remove) {
-                    action([&] { sweditor::remove(draft, i); });
+                    action([&] { sweditor::remove(draft, i); }, "Could not remove display configuration.");
                     ImGui::PopID();
                     break;
                 }
@@ -1131,7 +1215,12 @@ struct Editor {
         }
         if (!inspectorError.empty()) {
             swui::caption("Could not read shader metadata.");
-            swui::help_tip(inspectorError.c_str());
+            if (ImGui::Button("Details##metadata-error")) {
+                detailsNotice = {"Could not read shader metadata.", inspectorError, true};
+                ImGui::OpenPopup("Error details");
+            }
+            swui::help_tip("Show additional information about this message.");
+            error_details_dialog();
         }
     }
     void library_tab() {
@@ -1150,7 +1239,8 @@ struct Editor {
         shader_parameters(path, selection.parameters);
         wallpaper_preview(path, selection.parameters, true);
         swui::section("Rendering");
-        swui::form("screensaver-display", {swui::range("Frame rate (FPS)", saverDraft.fps, 1, 60, 1, "%.1f"), swui::range("Render scale (%)", saverDraft.scale, .1, 1, 100, "%.0f"), swui::toggle("Allow HDR", saverDraft.allowHDR), swui::hdr_output(saverDraft.packedHDR)});
+        swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps), swui::render_scale(saverDraft.scale), swui::allow_hdr(saverDraft.allowHDR)});
+        swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
         swui::row({swui::button("Restore defaults", [&] { saverDraft = {}; preview.reset(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
@@ -1218,7 +1308,6 @@ struct Editor {
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGui::Begin("ShaderWall settings", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto palette = appearance.colors();
-        auto scale = swui::scale();
         std::vector<swui::Tab> tabs;
         tabs.reserve(displays.size() + 5);
         tabs.push_back({"general", "General"});
@@ -1279,16 +1368,7 @@ struct Editor {
             swui::row({swui::button("Discard", [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
-        ImGui::SetNextWindowSize(ImVec2(480 * scale, 260 * scale), ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal("Error details", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
-            if (ImGui::BeginChild("##message", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_None)) {
-                ImGui::TextWrapped("%s", detailsNotice.text.c_str());
-                ImGui::TextWrapped("%s", detailsNotice.detail.c_str());
-            }
-            ImGui::EndChild();
-            swui::row({swui::button("Copy details", [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button("Close", [] { ImGui::CloseCurrentPopup(); })});
-            ImGui::EndPopup();
-        }
+        error_details_dialog();
         if (closePrompt) {
             closePrompt = false;
             closeError = false;

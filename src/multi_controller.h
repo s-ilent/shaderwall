@@ -145,6 +145,7 @@ struct Output {
     std::unique_ptr<shader_source::Loaded> lastGood;
     std::unique_ptr<swhdr::MonitorProbe> hdr;
     double adapterBudget = 0;
+    double effective_fps() const noexcept { return swrefresh::effective(settings.fps, monitor.refreshHz); }
     double initial_budget() const noexcept { return adapterBudget > 0 ? (settings.gpuBudget > 0 ? std::min(adapterBudget, settings.gpuBudget) : adapterBudget) : settings.gpuBudget; }
     swperf::Budget budget;
     swrecovery::Retry retry;
@@ -186,8 +187,8 @@ struct Output {
             renderer->timing.reset();
             diagAttempted = false;
         }
-        budget.reset(settings.fps, budget.limit > 0 ? budget.limit : initial_budget(), frame);
-        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+        budget.reset(effective_fps(), budget.limit > 0 ? budget.limit : initial_budget(), frame);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / effective_fps()));
     }
     UINT width_at(double scale) const { return swresolution::pixels(static_cast<unsigned>(monitor.area.right - monitor.area.left), scale); }
     UINT height_at(double scale) const { return swresolution::pixels(static_cast<unsigned>(monitor.area.bottom - monitor.area.top), scale); }
@@ -195,8 +196,8 @@ struct Output {
         if (newSurface) reserved = false;
         diagAttempted = false;
         reset_diagnostic();
-        budget.reset(settings.fps, budget.limit > 0 ? budget.limit : initial_budget(), frame);
-        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+        budget.reset(effective_fps(), budget.limit > 0 ? budget.limit : initial_budget(), frame);
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / effective_fps()));
         last = due = Clock::now();
     }
     void switch_shader() {
@@ -294,11 +295,11 @@ struct Output {
         poll = attached + std::chrono::milliseconds(250);
         hdrCheck = attached + std::chrono::seconds(2);
         stamp = fs::last_write_time(path, ec);
-        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / settings.fps));
+        period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / effective_fps()));
         frame = 0;
         reset_diagnostic();
         diagAttempted = false;
-        budget.reset(settings.fps, initial_budget());
+        budget.reset(effective_fps(), initial_budget());
         animation = 0;
         resolution.reset(settings.scale, attached);
         paused = true;
@@ -446,6 +447,12 @@ struct Runtime {
     }
 };
 inline int run(swmulti::Config config, const Options& opts) {
+    const bool recoveryOverride = std::any_of(opts.overrides.begin(), opts.overrides.end(), [](const auto& v) { return v.first == L"--recover" || v.first == L"--no-recovery"; });
+    auto normal_recovery = [](swmulti::Config& c) {
+        c.defaults.recovery = true;
+        for (auto& out : c.outputs) out.settings.recovery = true;
+    };
+    if (!recoveryOverride) normal_recovery(config);
     SessionLease lease(!opts.quiet);
     swperf::GamePause gamePause;
     gamePause.set_gpu_threshold(config.defaults.pauseGpuThreshold);
@@ -540,6 +547,13 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->defer(now, reconnected && p->settings.recovery);
                 if (wasAttached && !p->settings.recovery) p->terminal = true;
                 p->attempt = now;
+            } else if (p->monitor.refreshHz != m.refreshHz) {
+                p->monitor.refreshHz = m.refreshHz;
+                p->resolution.expensive = p->resolution.cheap = 0;
+                if (p->budget.recap(p->effective_fps())) {
+                    p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / p->budget.rate));
+                    p->due = std::max(now, p->last + p->period);
+                }
             }
         }
         // Retain disconnected outputs and their last known-good shaders for reconnection.
@@ -602,6 +616,7 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (profileChanged.h && WaitForSingleObject(profileChanged.h, 0) == WAIT_OBJECT_0) {
             try {
                 auto next = swmulti::load(opts.config);
+                normal_recovery(next);
                 if (!sweditor::live_compatible(config, next)) {
                     std::cout << "Profile saved; restart required for structural settings changes\n";
                     for (auto& p : outputs) {
@@ -687,8 +702,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                         p->settings.recovery = target->recovery;
                         if (cadenceChanged) {
                             p->resolution.expensive = p->resolution.cheap = 0;
-                            p->budget.reset(target->fps, p->initial_budget(), p->frame);
-                            p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / target->fps));
+                            p->budget.reset(p->effective_fps(), p->initial_budget(), p->frame);
+                            p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / p->effective_fps()));
                             p->due = std::max(now, p->last + p->period);
                         }
                     }
@@ -865,7 +880,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
             if ((p->budget.enabled() || collect) && p->renderer->timing) {
-                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->settings.fps,now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
+                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
             }
             if (resize) {
                 try {
@@ -980,7 +995,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     std::memcpy(row.label, label.data(), label.size());
                     row.fps = double(p->diagnosticPresents) / elapsed;
                     row.configured = p->settings.fps;
-                    row.target = p->budget.enabled() ? p->budget.rate : p->settings.fps;
+                    row.target = p->budget.enabled() ? p->budget.rate : p->effective_fps();
                     row.gpuMean = p->diagGpu.mean();
                     row.gpuMax = p->diagGpu.peak();
                     row.gpuSamples = p->diagGpu.count;
@@ -993,7 +1008,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 text << "\n"
                      << fs::path(p->label).u8string() << " | " << fs::path(p->key).u8string() << "\n"
                      << "Active shader: " << p->path.u8string() << "\n";
-                text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->settings.fps) << " | Configured FPS: " << p->settings.fps << "\n";
+                text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->effective_fps()) << " | Configured FPS: " << p->settings.fps << "\n";
                 p->diagnosticPresents = 0;
                 if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (p->renderer->graph ? "ineligible (multipass)" : p->renderer->cadence.renderOnce ? "ineligible (static)"
                                                                                                                                                               : !p->budget.enabled()                                                   ? "inactive (no GPU budget)"
@@ -1012,13 +1027,13 @@ inline int run(swmulti::Config config, const Options& opts) {
                                                                                           : "rendering")
                      << "\n";
                 if (p->renderer && p->settings.adaptiveResolution) {
-                    text << "Resolution policy: effective scale " << p->resolution.current << " | expensive samples " << p->resolution.expensive << " | cheap samples " << p->resolution.cheap << " | budget " << p->budget.limit << " ms/s | target " << p->settings.fps << " FPS\n";
+                    text << "Resolution policy: effective scale " << p->resolution.current << " | expensive samples " << p->resolution.expensive << " | cheap samples " << p->resolution.cheap << " | budget " << p->budget.limit << " ms/s | target " << p->effective_fps() << " FPS\n";
                     if (p->renderer->timing)
                         text << "Timing ring: " << (p->renderer->timing->valid ? "valid" : "invalid") << " | pending " << p->renderer->timing->pending() << " | skipped " << p->renderer->timing->skipped << " | rejected " << p->renderer->timing->rejected << "\n";
                     else
                         text << "Timing ring: absent\n";
                     if (p->budget.sampled)
-                        text << "Estimated full-rate demand: " << p->budget.estimate * p->settings.fps << " ms/s\n";
+                        text << "Estimated full-rate demand: " << p->budget.estimate * p->effective_fps() << " ms/s\n";
                     else
                         text << "No accepted budget samples\n";
                 }

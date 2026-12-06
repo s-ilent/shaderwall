@@ -75,7 +75,7 @@ class EngineQuery {
     }
 };
 // Inspect only candidates with appreciable work. Never open or inspect their memory.
-inline bool external_work(const std::vector<EngineReading>& samples, bool& busy, double threshold = 15.0) {
+inline bool external_work(const std::vector<EngineReading>& samples, bool& busy, double threshold = swperf::background_threshold) {
     busy = false;
     DWORD self = GetCurrentProcessId(), foreground = 0, shell = 0, session = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
@@ -107,7 +107,7 @@ inline bool external_work(const std::vector<EngineReading>& samples, bool& busy,
 // 2=initial warm-up, 1=busy, 0=idle, -1=unavailable, 3=busy with stale counters.
 class GpuWatch {
     std::atomic<int> result{2};
-    std::atomic<double> threshold{15.0};
+    std::atomic<double> threshold{swperf::background_threshold};
     std::mutex mutex;
     std::condition_variable cv;
     bool stopping = false;

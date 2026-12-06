@@ -26,6 +26,7 @@ inline uint32_t rendering_pid(std::wstring_view name) noexcept {
 // One engine, not the sum/average of unrelated engines. A lower bar applies to the
 // foreground window because contending with what the user is looking at is worse.
 inline constexpr double foreground_threshold = 3.0;
+inline constexpr double background_threshold = 15.0;
 inline bool competing_engine(double percent, double threshold) noexcept {
     return std::isfinite(percent) && percent >= threshold && percent <= 100.01;
 }

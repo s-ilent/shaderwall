@@ -32,9 +32,12 @@ inline void row(std::initializer_list<Slot> items) {
         ++i;
     }
 }
-inline Slot button(const char* label, std::function<void()> fn, bool enabled = true, const swtheme::Palette* primary = nullptr) {
+inline void help_tip(const char* help) {
+    if (help && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", help);
+}
+inline Slot button(const char* label, std::function<void()> fn, bool enabled = true, const swtheme::Palette* primary = nullptr, const char* help = nullptr) {
     const auto w = button_width(label);
-    return {{w, w, 0}, [=](float width) {ImGui::BeginDisabled(!enabled);if(primary){ImGui::PushStyleColor(ImGuiCol_Button,swtheme::color(primary->accent));ImGui::PushStyleColor(ImGuiCol_Text,swtheme::color(swtheme::ink(primary->accent)));ImGui::PushStyleColor(ImGuiCol_ButtonHovered,swtheme::color(swtheme::blend(primary->accent,swtheme::ink(primary->accent),.1)));ImGui::PushStyleColor(ImGuiCol_ButtonActive,swtheme::color(swtheme::blend(primary->accent,swtheme::ink(primary->accent),.2)));}if(ImGui::Button(label,ImVec2(width,0)))fn();if(primary)ImGui::PopStyleColor(4);ImGui::EndDisabled(); }};
+    return {{w, w, 0}, [=](float width) {ImGui::BeginDisabled(!enabled);if(primary){ImGui::PushStyleColor(ImGuiCol_Button,swtheme::color(primary->accent));ImGui::PushStyleColor(ImGuiCol_Text,swtheme::color(swtheme::ink(primary->accent)));ImGui::PushStyleColor(ImGuiCol_ButtonHovered,swtheme::color(swtheme::blend(primary->accent,swtheme::ink(primary->accent),.1)));ImGui::PushStyleColor(ImGuiCol_ButtonActive,swtheme::color(swtheme::blend(primary->accent,swtheme::ink(primary->accent),.2)));}const bool pressed=ImGui::Button(label,ImVec2(width,0));help_tip(help);if(pressed)fn();if(primary)ImGui::PopStyleColor(4);ImGui::EndDisabled(); }};
 }
 inline Slot flexible(std::function<void(float)> fn, float minimum = 90, float preferred = 160) { return {{dp(minimum), dp(preferred), 1}, std::move(fn)}; }
 inline Slot fixed(std::function<void(float)> fn, float width) { return {{dp(width), dp(width), 0}, std::move(fn)}; }
@@ -66,7 +69,7 @@ inline bool clipped_text(ImVec2 pos, float width, ImU32 color, const char* text)
 }
 inline void section(const char* title) {
     ImGui::Spacing();
-    ImGui::PushFont(swtheme::semiboldFont, 14);
+    ImGui::PushFont(swtheme::semiboldFont, metrics(false).font);
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
     const float height = ImGui::GetFrameHeight();
     ImGui::Dummy(ImVec2(width, height));
@@ -100,8 +103,9 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
         for (const auto& f : fields) {
             ImGui::PushID(f.label);
             ImGui::TextWrapped("%s", f.label);
+            help_tip(f.help);
             f.draw(l.field);
-            if (f.help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.help);
+            help_tip(f.help);
             ImGui::PopID();
         }
     } else if (ImGui::BeginTable("##form", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
@@ -115,10 +119,10 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + l.label);
             ImGui::TextUnformatted(f.label);
             ImGui::PopTextWrapPos();
-            if (f.help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.help);
+            help_tip(f.help);
             ImGui::TableSetColumnIndex(1);
             f.draw(std::max(1.f, std::min(l.field, ImGui::GetContentRegionAvail().x)));
-            if (f.help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.help);
+            help_tip(f.help);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -210,6 +214,7 @@ enum class NavigationGroup { Main,
 struct Tab {
     std::string id, title;
     NavigationGroup group = NavigationGroup::Main;
+    std::string subtitle;
 };
 // Small original line icons. No icon font, texture atlas or platform glyphs.
 inline void navigation_icon(const Tab& tab, ImVec2 pos, float size, ImU32 color) {
@@ -296,7 +301,7 @@ inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastD
         ImGui::SameLine();
     }
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(swtheme::semiboldFont, 18);
+    ImGui::PushFont(swtheme::semiboldFont, metrics(false).heading);
     ImGui::TextUnformatted("ShaderWall");
     ImGui::PopFont();
     const float versionX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(version).x;
@@ -339,12 +344,14 @@ inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastD
         const auto& page = labels[static_cast<size_t>(current)];
         ImGui::PushID(page.id.c_str());
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(8), dp(4)));
-        if (ImGui::BeginChild("##page", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding)) {
-            ImGui::PushFont(swtheme::semiboldFont, 22);
+        if (ImGui::BeginChild("##page", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::PushFont(swtheme::semiboldFont, metrics(false).heading * 1.22f);
             ImGui::TextWrapped("%s", page.title.c_str());
             ImGui::PopFont();
+            if (!page.subtitle.empty()) caption(page.subtitle.c_str());
             ImGui::Spacing();
-            draw(current);
+            if (ImGui::BeginChild("##page-content", ImVec2(0, 0), ImGuiChildFlags_None)) draw(current);
+            ImGui::EndChild();
             lastDrawn = current;
         }
         ImGui::EndChild();

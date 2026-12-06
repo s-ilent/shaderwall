@@ -163,8 +163,8 @@ struct Fixture {
                 auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
                 literalPos = ImVec2((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
                 swui::section("Application");
-                swui::row({swui::button("Launch ShaderWall", [] {}), swui::button("Screensaver...", [] {}), swui::button("Session log", [] {})});
-                swui::form("general", {swui::toggle("Suspend during games / GPU workloads", settings.pauseGpu), swui::toggle("Fullscreen override", settings.pauseFullscreen), swui::text("Process overrides", settings.pauseApps, "Optional")});
+                swui::form("startup", {{"Start at sign-in", [](float) { bool enabled = true; ImGui::BeginDisabled(); ImGui::Checkbox("##value", &enabled); ImGui::EndDisabled(); }, "Automatically start ShaderWall when you sign in to Windows."}});
+                swui::form("general", {swui::toggle("Pause during games and GPU workloads", settings.pauseGpu), swui::toggle("Pause during fullscreen applications", settings.pauseFullscreen), swui::text("Additional applications", settings.pauseApps, "Optional")});
                 return;
             }
             if (tab == 3) {
@@ -177,7 +177,6 @@ struct Fixture {
                         cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                         return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
                     }); }, [&] {
-                    swui::section("Preview");
                     ImGui::TextUnformatted(entries[static_cast<size_t>(choice)].title.c_str());
                     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
                     swgallery::thumbnail_view(ImVec2(width, width * 9.f / 16.f), palette, [&] { return swgallery::Image{static_cast<ImTextureID>(choice + 1), true}; });
@@ -205,7 +204,6 @@ struct Fixture {
             });
             swui::section("Rendering");
             swui::display_controls(settings);
-            swui::disclosure("Diagnostics");
         },
             {swui::status_slot("Unsaved changes - live update available", palette.warning), swui::button("Details", [] {}), swui::button("Reload", [] {}), action});
         ImGui::End();

@@ -14,17 +14,37 @@ verify --fix-format   apply clang-format in place, whitespace only
 
 `verify.cmd` enters the real MSVC environment through `SHADERWALL_VCVARS` and puts
 LLVM on `PATH`. `tools/verify.py` holds the logic. `--json PATH` writes machine
-readable results.
+readable results, `--all` ignores the clang-tidy result cache.
 
 Every stage reports PASS, FAIL, SKIP or UNAVAILABLE. A missing tool is
 UNAVAILABLE and never counts as a pass. Any FAIL exits non-zero.
+
+## Cost
+
+Measured on the 24-logical-CPU build machine before and after the stage
+parallelisation:
+
+| Stage | Before | After |
+|---|---|---|
+| `clang-format` over 119 files | 8.3 s (one process per file) | 1.2 s (batched) |
+| `cl /Zs` over 45 units | ~40 s serial | ~10 s, up to 16 workers |
+| clang-tidy over 4 units | 142 s serial | ~91 s, 4 workers |
+| `verify --quick` total | 194 s | ~100 s |
+
+`settings_editor.cpp` is a 1938-line unit that costs ~70 s by itself, so the
+clang-tidy stage is bounded by its slowest unit rather than by the worker count.
+Raising workers further does not help that stage. A clean unit is recorded in
+`build/verify-cache.json` keyed on its content, the whole project header set,
+`.clang-tidy`, the compile flags and the clang-tidy version; a repeat run reuses
+it. Only units that produced no error are cached, so a cached pass can never
+mask a live failure.
 
 ## Tools
 
 | Tool | Version | Role |
 |---|---|---|
 | Zig | 0.17.1 | Builds products and tests for `x86_64-windows-gnu` |
-| MSVC | 19.44.35229 | `cl /Zs` compiles every unit with the real build flags |
+| MSVC | 19.44.35229 | `cl /Zs` syntax-checks every unit with the build defines |
 | clang-format | 23.1.5 | LLVM on `PATH` |
 | clang-tidy | 23.1.5 | driven by `build/compile_commands.json` |
 | Cppcheck | absent | reported UNAVAILABLE, never assumed clean |
@@ -34,6 +54,11 @@ UNAVAILABLE and never counts as a pass. Any FAIL exits non-zero.
 `tools/verify.py` emits `build/compile_commands.json` through clang-cl using the
 same defines and include paths as `build.zig`, so tidy analyses the source
 configuration rather than an approximation. The product and test build uses Zig.
+
+The MSVC syntax stage deliberately omits `build.zig`'s `-include zig-shim.h`.
+That header only back-fills `D3D11_SHVER_*`, which the Zig/mingw-w64 toolchain
+lacks and the Windows SDK already supplies, so MSVC checks the same sources
+without it. The stage is cross-compiler coverage, not the shipping compiler.
 
 ## Configuration
 

@@ -2,6 +2,10 @@
 """Windows-only, noninteractive release-candidate gate, isolated source copy.
 Runs inherited private/off-screen validators and compiles the original fixture corpus.
 No desktop wallpaper attachment, autostart writes, or sign-in testing.
+
+The build tree lives in a persistent workspace that is re-populated from the
+working tree on every run, so only content-keyed compiler caches survive between
+runs; --cold drops those too.
 """
 import argparse
 import hashlib
@@ -9,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import tempfile
 import tomllib
 import shutil
 import subprocess
@@ -20,36 +25,55 @@ import imgui_dependency as imgui
 ROOT=Path(__file__).resolve().parents[1]
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--workspace',type=Path,default=Path(tempfile.gettempdir())/'shaderwall-gate-workspace',help='persistent build tree and compiler caches; sources are re-copied every run')
+    p.add_argument('--cold',action='store_true',help='ignore the compiler cache and build from scratch')
+    a=p.parse_args()
     if os.name!='nt':p.error('Windows SDK/runtime required')
     if sys.version_info<(3,11):p.error('Python 3.11+ required for full release gate (Strata TOML audit)')
     out=a.out.resolve()
+    workspace=a.workspace.resolve()
     if out.exists():p.error('Output must be a new directory')
     if out==ROOT or ROOT in out.parents:p.error('Output must be outside the source tree')
+    if workspace==ROOT or ROOT in workspace.parents:p.error('Workspace must be outside the source tree')
     dependency=ROOT/'third_party'/'imgui'
     try:imgui.verify(dependency)
     except (OSError,ValueError) as e:p.error('Settings editor dependency required: python tools/imgui_dependency.py fetch ('+str(e)+')')
-    out.mkdir(parents=True);rows=[];build=out/'source';manifest={}
+    out.mkdir(parents=True);rows=[];build=workspace/'source';manifest={}
     bin_dir=build/'build'/'bin';val_dir=build/'build'/'validation'
-    # Allowlisted source files; no old .exe/.obj/report/config artifacts or caches.
+    # The source tree is rebuilt from the working tree on every run, so no stale
+    # source, .exe, .obj, report or config artefact survives. Only the compiler
+    # caches under the workspace persist, keyed on content; --cold drops them.
+    if build.exists():shutil.rmtree(build,ignore_errors=True)
+    build.mkdir(parents=True)
+    # Allowlisted source files; no old .exe/.obj/report/config artifacts are ever
+    # copied. copy2 keeps mtimes so a content-keyed compiler cache still hits.
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
         if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md'):
-            dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+            dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
-        src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+        src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     rel = Path('third_party/tomlplusplus/toml.hpp')
     src = ROOT / rel
     dest = build / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dest)
+    shutil.copy2(src, dest)
     manifest[rel.as_posix()] = hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
+    # Keep the caches outside the re-copied source tree. LOCALAPPDATA stays
+    # isolated so the binaries still write config only into the throwaway tree.
+    env['ZIG_LOCAL_CACHE_DIR']=str(workspace/'zig-cache')
+    env['ZIG_GLOBAL_CACHE_DIR']=str(workspace/'zig-global')
+    reused=bool((workspace/'zig-cache').is_dir()) and not a.cold
+    if a.cold:
+        for stale in ('zig-cache','zig-global'):
+            shutil.rmtree(workspace/stale,ignore_errors=True)
     def save():
-        (out/'gate.json').write_text(json.dumps({'schema':1,'candidate':rp.version(ROOT),'os':platform.platform(),'python':sys.version,'steps':rows,'status':'offscreen-pass-only' if rows and all(x['exit']==0 for x in rows) and rows[-1]['name']=='verify-package' else 'incomplete-or-failed'},indent=2),encoding='utf-8')
+        (out/'gate.json').write_text(json.dumps({'schema':1,'candidate':rp.version(ROOT),'os':platform.platform(),'python':sys.version,'cache':{'workspace':str(workspace),'reused':reused,'cold':a.cold},'steps':rows,'status':'offscreen-pass-only' if rows and all(x['exit']==0 for x in rows) and rows[-1]['name']=='verify-package' else 'incomplete-or-failed'},indent=2),encoding='utf-8')
     def step(name,args,timeout=900,cwd=build):
         start=time.monotonic();log=out/(name+'.log');code=-1
         with log.open('wb') as f:

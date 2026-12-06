@@ -69,12 +69,12 @@ int main() {
     test(rendering_pid(L"pid_8_luid_0x0_0x1_phys_0_eng_2_engtype_CUDA") == 8);
     test(rendering_pid(L"pid_9_luid_0x0_0x1_phys_0_eng_2_engtype_3D#1") == 9);
     for (auto x : {L"pid_0_luid_0x0_engtype_3D", L"pid_4294967296_luid_0x0_engtype_3D", L"pid__luid_0x0_engtype_3D", L"pid_7_luid_0x0_engtype_VideoDecode", L"pid_7_luid_0x0_engtype_Copy", L"pid_7_luid_0x0_engtype_3Dfake", L"pid_7_bad_engtype_3D", L"pid_7_luid_0x0", L"_Total"}) test(rendering_pid(x) == 0);
-    test(!competing_engine(2.99, true));
-    test(competing_engine(3, true));
-    test(!competing_engine(14.99, false));
-    test(competing_engine(15, false));
-    test(!competing_engine(1000, true));
-    test(!competing_engine(std::numeric_limits<double>::quiet_NaN(), true));
+    test(!competing_engine(2.99, foreground_threshold));
+    test(competing_engine(3, foreground_threshold));
+    test(!competing_engine(background_threshold - .01, background_threshold));
+    test(competing_engine(background_threshold, background_threshold));
+    test(!competing_engine(1000, foreground_threshold));
+    test(!competing_engine(std::numeric_limits<double>::quiet_NaN(), foreground_threshold));
     WorkloadLatch wl;
     test(!wl.update(false, false, t));
     test(wl.update(true, true, t));

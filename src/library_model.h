@@ -68,17 +68,17 @@ struct Entry {
 using InspectorRows = std::vector<std::pair<std::string, std::string>>;
 inline const char* inspector_source(const fs::path& payload) {
     const auto ext = extension(payload);
-    if (ext == ".hlsl") return "HLSL shader";
-    if (ext == ".dxbc") return "Compiled DXBC";
-    if (ext == ".swp") return "Shader package";
+    if (ext == ".hlsl") return "HLSL";
+    if (ext == ".dxbc") return "DXBC";
+    if (ext == ".swp") return "SWP";
     return "Unknown";
 }
 inline InspectorRows inspector_metadata(const Entry& e) {
     InspectorRows rows;
     const auto append_schema = [&](const swparam::Schema& schema) {
-        rows.emplace_back("Parameters", std::to_string(schema.parameters.size()));
-        rows.emplace_back("Presets", std::to_string(schema.presets.size()));
-        rows.emplace_back("Cursor input", schema.cursor ? "Supported" : "Not declared");
+        if (!schema.parameters.empty()) rows.emplace_back("Parameters", std::to_string(schema.parameters.size()));
+        if (!schema.presets.empty()) rows.emplace_back("Presets", std::to_string(schema.presets.size()));
+        if (schema.cursor) rows.emplace_back("Cursor input", "Supported");
     };
     const auto ext = extension(e.payload);
     if (ext == ".hlsl") {
@@ -87,8 +87,8 @@ inline InspectorRows inspector_metadata(const Entry& e) {
         using Gamut = swcolor::Gamut;
         if ((m.description.color == Color::HDR_linear) != e.hdr) throw std::runtime_error("Library mode does not match shader metadata");
         rows.emplace_back("Encoding", m.description.color == Color::SDR_sRGB ? "sRGB" : "Linear");
-        rows.emplace_back("Gamut", m.description.gamut == Gamut::Rec709 ? "Rec. 709" : m.description.gamut == Gamut::Rec2020 ? "Rec. 2020"
-                                                                                                                             : "Display P3");
+        rows.emplace_back("Colour gamut", m.description.gamut == Gamut::Rec709 ? "Rec. 709" : m.description.gamut == Gamut::Rec2020 ? "Rec. 2020"
+                                                                                                                                    : "Display P3");
         append_schema(m.schema);
     } else if (ext == ".swp") {
         if (!ordinary(e.payload)) throw std::runtime_error("Missing or nonregular shader package");
@@ -101,9 +101,9 @@ inline InspectorRows inspector_metadata(const Entry& e) {
         const auto assets = r.u32(), passes = r.u32(), flags = r.u32();
         if (assets > 20 || passes < 1 || passes > 5 || flags > 1 || (flags == 1) != e.hdr)
             throw std::runtime_error("Invalid shader package header");
-        rows.emplace_back("Package", v8 ? "SWP8" : "SWP7");
+        rows.emplace_back("Package version", v8 ? "SWP8" : "SWP7");
         rows.emplace_back("Passes", std::to_string(passes));
-        rows.emplace_back("Assets", std::to_string(assets));
+        if (assets) rows.emplace_back("Assets", std::to_string(assets));
         if (flags == 1) rows.emplace_back("Encoding", "Linear");
         swparam::Schema schema;
         if (v8) {

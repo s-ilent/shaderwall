@@ -6,7 +6,9 @@
 #include <vector>
 namespace swui {
 struct Metrics {
-    float font = 14, heading = 18, margin = 16, gap = 8, rowGap = 6, padX = 8, padY = 4,
+    // Logical base size. ImGui draws at FontSizeBase * FontScaleMain * FontScaleDpi
+    // and bakes glyphs on demand, so this is the only place the body size is set.
+    float font = 16, heading = 20, margin = 16, gap = 8, rowGap = 6, padX = 8, padY = 4,
           radius = 4, sectionGap = 12, fieldMin = 112, fieldMax = 320, labelMax = 172,
           numericWidth = 64, thumbnail = 148;
 };

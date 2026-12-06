@@ -10,6 +10,7 @@ counts as a pass. Usage:
     verify --fix-format   apply clang-format in place, no semantic edits
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -18,15 +19,25 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent import futures
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 TESTS = ROOT / 'tests'
+IMGUI = ROOT / 'third_party' / 'imgui'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
 CXX = '/std:c++17 /EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
 INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui']
 EDITOR_ONLY = '/DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD'
+# Subprocess-per-unit stages are limited rather than unbounded: build.cmd already
+# documents that a busy desktop can exhaust process creation resources, and every
+# cl and clang-tidy instance carries its own header parse in memory.
+WORKER_CAP = 16
+# Windows caps a command line near 32 KiB, so a batched clang-format call is chunked.
+FORMAT_CHUNK = 200
+CACHE_PATH = ROOT / 'build' / 'verify-cache.json'
+CACHE_SCHEMA = 1
 
 results = []
 
@@ -65,6 +76,32 @@ def git_output(*args):
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip() or f"git {' '.join(args)} exited {proc.returncode}")
     return proc.stdout
+
+
+def worker_limit(items):
+    """Bounded worker count for the subprocess-per-unit stages."""
+    try:
+        requested = int(os.environ.get('SHADERWALL_JOBS', '') or 0)
+    except ValueError:
+        requested = 0
+    if requested > 0:
+        return max(1, min(requested, len(items) or 1))
+    return max(1, min(os.cpu_count() or 1, WORKER_CAP, len(items) or 1))
+
+
+def parallel_map(items, func):
+    """Map func over items on a bounded pool, returning results in input order.
+
+    Order matters: stage output and failure attribution must not depend on which
+    subprocess finished first, so completion order is never used.
+    """
+    items = list(items)
+    if not items:
+        return []
+    if len(items) == 1 or worker_limit(items) == 1:
+        return [func(item) for item in items]
+    with futures.ThreadPoolExecutor(max_workers=worker_limit(items)) as pool:
+        return list(pool.map(func, items))
 
 
 def tracked_files(suffixes=None, *, include_excluded=False):
@@ -110,6 +147,11 @@ def git_hygiene():
     return not bad
 
 
+def chunks(items, size):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
 def formatting(fix=False):
     tool = which('clang-format')
     if not tool:
@@ -123,18 +165,27 @@ def formatting(fix=False):
     if not files:
         record('formatting', 'FAIL', 'no tracked C++ sources')
         return False
+    # One process for many files: the per-file spawn cost dominated the check.
     if fix:
-        failed = [str(rel) for rel in files if run([tool, '-i', str(rel)]).returncode != 0]
+        failed = []
+        for group in chunks(files, FORMAT_CHUNK):
+            if run([tool, '-i', *map(str, group)]).returncode != 0:
+                failed.extend(str(rel) for rel in group)
         if failed:
             record('formatting', 'FAIL', f'{len(failed)} files could not be formatted, e.g. {failed[0]}')
             return False
         record('formatting', 'PASS', f'formatted {len(files)} files')
         return True
     changed = []
-    for rel in files:
-        proc = run([tool, '--dry-run', '--Werror', str(rel)])
-        if proc.returncode != 0:
-            changed.append(str(rel))
+    for group in chunks(files, FORMAT_CHUNK):
+        proc = run([tool, '--dry-run', '--Werror', *map(str, group)])
+        if proc.returncode == 0:
+            continue
+        # clang-format echoes whichever separator it was given, so compare both.
+        text = (proc.stdout + proc.stderr).replace('\\', '/')
+        hits = [rel for rel in group if str(rel).replace('\\', '/') in text]
+        # If the diagnostic names no file we still must not read that as clean.
+        changed.extend(str(rel) for rel in (hits or group))
     if changed:
         record('formatting', 'FAIL', f'{len(changed)} files differ, e.g. {changed[0]}')
         return False
@@ -147,17 +198,21 @@ def syntax():
     if not cl:
         record('syntax', 'UNAVAILABLE', 'cl.exe not on PATH; run verify.cmd')
         return False
-    failures = []
     units = translation_units()
-    for unit in units:
+
+    def check(unit):
+        # /Zs is syntax only, so concurrent cl instances write no objects and
+        # cannot clobber each other.
         args = [cl, '/nologo', '/Zs'] + CXX.split() + INCLUDES
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args.append(str(unit))
         proc = run(args)
-        if proc.returncode != 0:
-            first = next((l for l in (proc.stdout + proc.stderr).splitlines() if 'error' in l), 'unknown error')
-            failures.append(f'{unit.name}: {first.strip()}')
+        if proc.returncode == 0:
+            return None
+        return f'{unit.name}: ' + next((l for l in (proc.stdout + proc.stderr).splitlines() if 'error' in l), 'unknown error').strip()
+
+    failures = [detail for detail in parallel_map(units, check) if detail]
     if failures:
         record('syntax', 'FAIL', '; '.join(failures[:3]))
         return False
@@ -180,32 +235,111 @@ def compile_database():
     return path
 
 
-def tidy():
+def header_digest():
+    """One digest over everything a tidy result depends on besides its own TU.
+
+    Hashing the whole header set rather than the transitive includes
+    over-invalidates after any header edit, but it can never reuse a result
+    computed against headers the unit no longer sees.
+    """
+    digest = hashlib.sha256()
+    files = sorted({*SRC.glob('*.h'), ROOT / 'zig-shim.h', ROOT / '.clang-tidy',
+                    *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h')})
+    for path in files:
+        digest.update(str(path).encode())
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b'\0unreadable\0')
+    return digest.hexdigest()
+
+
+def tidy_key(unit, compile_args, common, tool_version=''):
+    digest = hashlib.sha256()
+    digest.update(f'schema {CACHE_SCHEMA}\0{tool_version}\0{common}\0'.encode())
+    digest.update(json.dumps(compile_args).encode())
+    digest.update(Path(unit).name.encode())
+    try:
+        digest.update(Path(unit).read_bytes())
+    except OSError:
+        digest.update(b'\0unreadable\0')
+    return digest.hexdigest()
+
+
+def load_tidy_cache():
+    try:
+        data = json.loads(CACHE_PATH.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    entries = data.get('tidy') if isinstance(data, dict) else None
+    return entries if isinstance(entries, dict) else {}
+
+
+def store_tidy_cache(entries):
+    try:
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_text(json.dumps({'schema': CACHE_SCHEMA, 'tidy': entries}, indent=1), encoding='utf-8')
+    except OSError:
+        # A cache that cannot be written costs time, never correctness.
+        pass
+
+
+def tidy(use_cache=True):
     tool = which('clang-tidy')
     if not tool:
         record('clang-tidy', 'UNAVAILABLE', 'clang-tidy not on PATH')
         return False
+    version = (run([tool, '--version']).stdout or '').strip()
     db = compile_database()
     units = [u for u in translation_units() if u.parent == SRC] or translation_units()
-    failures = 0
-    notes = 0
+    try:
+        arguments = {Path(e['file']).as_posix(): e['arguments'] for e in json.loads(db.read_text(encoding='utf-8'))}
+    except (OSError, ValueError, KeyError):
+        arguments = {}
+    cached = load_tidy_cache() if use_cache else {}
+    common = header_digest()
     started = time.time()
-    for unit in units:
+
+    def check(unit):
+        compile_args = arguments.get(Path(unit).as_posix()) or [str(unit)]
+        key = tidy_key(unit, compile_args, common, version)
+        hit = cached.get(key)
+        if isinstance(hit, dict) and 'warnings' in hit and 'errors' in hit:
+            return unit, key, hit, True
         proc = run([tool, '-p', str(db.parent), '--quiet', str(unit)], env=clean_environment())
         text = proc.stdout + proc.stderr
-        errors = len(re.findall(r'error:', text))
-        warns = len(re.findall(r'warning:', text))
-        notes += warns
-        if proc.returncode != 0 or errors:
+        entry = {'exit': proc.returncode,
+                 'errors': len(re.findall(r'error:', text)),
+                 'warnings': len(re.findall(r'warning:', text)),
+                 'first': next((l for l in text.splitlines() if 'error' in l), text.strip() or f'exit {proc.returncode}')}
+        return unit, key, entry, False
+
+    outcomes = parallel_map(units, check)
+    failures = 0
+    notes = 0
+    hits = 0
+    fresh = {}
+    for unit, key, entry, was_cached in outcomes:
+        notes += entry['warnings']
+        hits += 1 if was_cached else 0
+        if entry['errors'] or entry.get('exit', 0) != 0:
             failures += 1
-            first = next((l for l in text.splitlines() if 'error' in l), text.strip() or f'exit {proc.returncode}')
-            print(f'    {unit.name}: {first.strip()[:160]}')
-        elif warns:
-            print(f'    {unit.name}: {warns} warning(s) baselined')
+            print(f'    {unit.name}: {str(entry["first"]).strip()[:160]}')
+        elif entry['warnings']:
+            suffix = ' (cached)' if was_cached else ''
+            print(f'    {unit.name}: {entry["warnings"]} warning(s) baselined{suffix}')
+        # Only a clean unit is recorded: a cached pass must never hide a live failure.
+        if not entry['errors'] and entry.get('exit', 0) == 0:
+            fresh[key] = {'warnings': entry['warnings'], 'errors': 0}
+    if use_cache:
+        store_tidy_cache(fresh)
     if failures:
         record('clang-tidy', 'FAIL', f'{failures} units with errors')
         return False
-    record('clang-tidy', 'PASS', f'{len(units)} units, {notes} warnings recorded, {time.time()-started:.0f}s')
+    detail = f'{len(units)} units, {notes} warnings recorded, {time.time()-started:.0f}s'
+    if hits:
+        detail += f', {hits} cached'
+    record('clang-tidy', 'PASS', detail)
     return True
 
 
@@ -234,15 +368,21 @@ def msvc_analyze():
         record('msvc-analyze', 'UNAVAILABLE', 'cl.exe not on PATH; run verify.cmd')
         return True
     units = [ROOT / 'src' / 'main.cpp', ROOT / 'src' / 'saver.cpp']
-    failures = []
-    warnings = []
-    for unit in units:
+
+    def check(unit):
         args = [cl, '/nologo', '/analyze', '/W4', '/Zs'] + CXX.split() + INCLUDES + [str(unit)]
         proc = run(args, timeout=2400)
-        warnings.extend(line for line in (proc.stdout + proc.stderr).splitlines() if re.search(r'\bwarning C\d+', line))
+        text = proc.stdout + proc.stderr
+        warnings = [line for line in text.splitlines() if re.search(r'\bwarning C\d+', line)]
+        failure = None
         if proc.returncode != 0:
-            first = next((l for l in (proc.stdout + proc.stderr).splitlines() if 'warning' in l or 'error' in l), 'unknown')
-            failures.append(f'{unit.name}: {first.strip()[:140]}')
+            first = next((l for l in text.splitlines() if 'warning' in l or 'error' in l), 'unknown')
+            failure = f'{unit.name}: {first.strip()[:140]}'
+        return warnings, failure
+
+    outcomes = parallel_map(units, check)
+    warnings = [line for lines, _ in outcomes for line in lines]
+    failures = [failure for _, failure in outcomes if failure]
     if failures:
         record('msvc-analyze', 'FAIL', '; '.join(failures))
         return False
@@ -281,7 +421,10 @@ def build_and_tests():
     out = staging / 'gate'
     ok = False
     try:
-        gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'), '--out', str(out)], timeout=3600)
+        # --workspace precedes --out so the report directory stays the final argument.
+        gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'),
+                    '--workspace', os.environ.get('SHADERWALL_GATE_WORKSPACE', str(Path(tempfile.gettempdir()) / 'shaderwall-gate-workspace')),
+                    '--out', str(out)], timeout=3600)
         ok = gate.returncode == 0
         detail = f'output {out}'
         if not ok:
@@ -304,13 +447,14 @@ def main():
     group.add_argument('--audit', action='store_true')
     group.add_argument('--fix-format', action='store_true')
     parser.add_argument('--json', type=Path, help='write a machine readable report')
+    parser.add_argument('--all', action='store_true', help='ignore the tidy result cache')
     args = parser.parse_args()
 
     results.clear()
     if args.fix_format:
         ok = formatting(fix=True)
     elif args.quick or args.full:
-        checks = [git_hygiene(), formatting(), syntax(), tidy()]
+        checks = [git_hygiene(), formatting(), syntax(), tidy(use_cache=not args.all)]
         ok = all(checks)
         if args.full:
             if ok:

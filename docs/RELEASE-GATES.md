@@ -12,7 +12,11 @@ verify.cmd --full
 verify.cmd --audit
 ```
 
-`--full` builds the binaries and then runs `validate_release.cmd NEW_OUTPUT_DIRECTORY`, which calls `tools/release_gate.py`. The output directory must not exist and must be outside the source tree. The runner copies allowlisted sources, uses an isolated build tree and records every command, `gate.json`, source hashes and console logs.
+`--full` builds the binaries and then runs `validate_release.cmd NEW_OUTPUT_DIRECTORY`, which calls `tools/release_gate.py`. The output directory must not exist and must be outside the source tree. The runner copies allowlisted sources, builds in an isolated tree and records every command, `gate.json`, source hashes and console logs.
+
+The build tree and the Zig caches live in a persistent workspace, `%TEMP%\shaderwall-gate-workspace` by default, overridable with `--workspace`. The workspace's `source` tree is deleted and re-copied from the working tree on every run, so no stale source, `.exe`, `.obj`, report or config artefact survives; only the content-keyed compiler caches outside it persist. That takes an unchanged gate run from a full cold build to a near no-op. `set SHADERWALL_GATE_WORKSPACE` to relocate it.
+
+Pass `--cold` to `tools/release_gate.py` (or run it through `validate_release.cmd` with the flags appended) for a pre-publish run that must prove a from-scratch build. `gate.json` records `cache.reused` and `cache.cold` so a cached run is never mistaken for a cold one.
 
 The gate runs nine validators, then the Python suites and packaging checks:
 

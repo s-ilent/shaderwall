@@ -100,7 +100,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 case swparam::Kind::Color: edited = ImGui::ColorEdit3("##value", std::get<swparam::Color>(value).data(), ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB); break;
                                 }
                                 if (ImGui::BeginPopupContextItem("##parameter-reset")) {
-                                    if (ImGui::MenuItem("Reset to default", nullptr, false, value != p.initial)) {
+                                    if (ImGui::MenuItem("Restore default", nullptr, false, value != p.initial)) {
                                         value = p.initial;
                                         edited = true;
                                     }

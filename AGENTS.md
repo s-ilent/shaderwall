@@ -3,12 +3,18 @@
 ## Verification
 
 Run `verify --quick` before every commit. It covers git hygiene, formatting,
-syntax from the real MSVC environment, and clang-tidy over `src`. It takes about
-two minutes.
+syntax from the real MSVC environment, and clang-tidy over `src`. On this machine
+(24 logical CPUs) it takes about 100 seconds cold; a repeat run with no source
+change is faster because clean tidy units are cached in `build/verify-cache.json`.
+`--all` ignores that cache. The per-unit stages run in parallel up to 16 workers;
+set `SHADERWALL_JOBS` to bound them further on a loaded desktop.
 
-Run `verify --full` before declaring substantive work complete. That adds the
-build, the nine validators and the release gate. It takes about fifteen minutes
-on the build machine and needs `third_party/imgui` fetched.
+`verify --full` before declaring substantive work complete. That adds the build,
+the nine validators and the release gate. The gate copies its sources into a
+persistent workspace at `%TEMP%\shaderwall-gate-workspace` and keeps the Zig
+caches there, so an unchanged rebuild is far cheaper than a cold one. It needs
+`third_party/imgui` fetched. Use `--cold` (passed through to `release_gate.py`)
+for a pre-publish run that must prove a from-scratch build.
 
 `verify --audit` runs the complementary analysers. Cppcheck is not installed on
 this machine, so that stage reports UNAVAILABLE rather than passing.

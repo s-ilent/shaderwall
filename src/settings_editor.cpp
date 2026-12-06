@@ -2231,7 +2231,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     }
                     std::vector<int> exportPages;
                     for (int i = 0; i < static_cast<int>(fixture.build_pages().size()); ++i)
-                        if (fixture.page_id(i) != "appearance" || i != fixture.page_index("appearance")) exportPages.push_back(i);
+                        if (fixture.page_id(i) != "appearance") exportPages.push_back(i); // the appearance preview is not a published page
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);

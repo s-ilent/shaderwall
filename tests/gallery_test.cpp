@@ -32,7 +32,7 @@ int main() {
     auto load = [&](const auto& p) {++calls;return std::stoi(p.u8string()); };
     auto key = [](size_t i) { return swlibrary::fs::path(std::to_string(i)); };
     cache.begin_frame();
-    for (size_t i = 0; i < g::uploadsPerFrame; ++i) {
+    for (size_t i = 0; i < cache.uploadsPerFrame; ++i) {
         auto value = cache.get(key(i), load);
         expect(value && *value == static_cast<int>(i));
     }
@@ -44,20 +44,20 @@ int main() {
     cache.begin_frame();
     expect(cache.get(key(0), load) && calls == 5);
     expect(cache.attempted() == 1);
-    for (size_t i = 4; i < g::cacheCapacity; ++i) {
+    for (size_t i = 4; i < cache.capacity; ++i) {
         if (i % 4 == 0) cache.begin_frame();
         expect(cache.get(key(i), load) != nullptr);
     }
-    expect(cache.size() == g::cacheCapacity);
+    expect(cache.size() == cache.capacity);
     cache.begin_frame();
-    for (size_t i = 0; i < g::cacheCapacity; ++i) expect(cache.get(key(i), load) != nullptr);
+    for (size_t i = 0; i < cache.capacity; ++i) expect(cache.get(key(i), load) != nullptr);
     expect(cache.get(key(100), load) == nullptr);
     expect(cache.attempted() == 0); // all pinned
     cache.begin_frame();
     auto* pinned = cache.get(key(0), load);
     expect(pinned && *pinned == 0);
     for (size_t i = 100; i < 104; ++i) expect(cache.get(key(i), load) != nullptr);
-    expect(cache.size() == g::cacheCapacity);
+    expect(cache.size() == cache.capacity);
     expect(*pinned == 0);
     expect(cache.get(key(0), load) == pinned);
     expect(cache.get(key(1), load) == nullptr); // evicted, budget spent

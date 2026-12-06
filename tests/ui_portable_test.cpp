@@ -211,8 +211,7 @@ int main() {
             world.visits.push_back(tab);
             swui::section("Section");
             swui::form("fields", {swui::toggle("A toggle", world.showFooter), swui::text("A field", world.pages.at(static_cast<size_t>(tab)).title)});
-            swui::row({swui::button("Inline", [] {}), swui::fixed([](float) { ImGui::TextUnformatted("fixed"); }, 80)});
-        }, footer);
+            swui::row({swui::button("Inline", [] {}), swui::fixed([](float) { ImGui::TextUnformatted("fixed"); }, 80)}); }, footer);
         ImGui::End();
         ImGui::Render();
     };

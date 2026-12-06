@@ -38,6 +38,8 @@ The root README and the following guides are the supported user-facing documenta
 
 The implementation notes in `docs/` remain source-only. For specific subsystems, see [UI components](UI-COMPONENTS.md), [diagnostics](DIAGNOSTICS.md), [appearance](APPEARANCE.md), [live output and resources](LIVE-OUTPUT.md), [performance](PERFORMANCE.md), [visibility](VISIBILITY-RECOGNITION.md), and [static scheduling](STATIC-SHADERS.md).
 
+The settings editor's reusable components live in `src/ui/`. That directory may include only its own headers, Dear ImGui and the standard library; `verify --quick` enforces it with the `ui-boundary` stage.
+
 ## Historical records
 
 `CHANGELOG.md` is the maintained version history. The earlier per-version READMEs and baseline, maintenance and UI-refinement notes were removed during the 0.17 documentation cleanup.

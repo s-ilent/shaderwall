@@ -1,0 +1,252 @@
+// @shaderwall encoding linear
+// @shaderwall param float speed .018 0 .08 "Drift speed"
+// @shaderwall param float relief 1 .45 1.5 "Mountain height"
+// @shaderwall param float brightness 1 .3 1.4 "Brightness"
+// @shaderwall param enum palette 0 "Atmosphere" "Evening" "Mist" "Indigo"
+// @shaderwall param float sunOffset 0 -5 10 "Sun elevation offset"
+// @shaderwall preset "Evening"
+// @shaderwall preset "Mist" palette 1 relief .8
+// @shaderwall preset "Indigo" palette 2 brightness .7 relief 1.2
+// Sky model: FAST (Fitted Analytic Sky and Twilight) by TheNuclearWolf,
+// adapted from https://www.shadertoy.com/view/7XGGDG (MIT licensed).
+// Fitted coefficients retained; the wallpaper port adds a perspective view
+// direction and an artistic linear-SDR rolloff.
+// Horizon: six parallax mountain silhouettes, atmospheric perspective, soft sky.
+float hash1(float x){return frac(sin(x*127.1+19.7)*43758.5453);}
+float noise1(float x){float i=floor(x),f=frac(x);return lerp(hash1(i),hash1(i+1.0),f*f*(3.0-2.0*f));}
+float ridge(float x){return .58*noise1(x)+.26*noise1(x*2.03+11.5)+.11*noise1(x*4.1+7.2)+.05*noise1(x*8.2+23.9);}
+// FAST — Fitted Analytic Sky and Twilight, by TheNuclearWolf.
+// Source: https://www.shadertoy.com/view/7XGGDG
+// MIT license, as stated in the supplied FAST_Skybox.shader.
+// Adapted from the supplied Unity port; original fitted constants retained.
+static const float PI = 3.14159265359;
+
+// Scattering per meter
+static const float3 RAYLEIGH       = float3(5.802e-6, 13.558e-6, 33.1e-6);
+static const float3 OZONE          = float3(0.650e-6, 1.881e-6, 0.085e-6);
+static const float  MIE_SCATTER    = 3.996e-6;
+static const float  MIE_EXTINCTION = 4.44e-6;
+static const float  MIE_G          = 0.8;
+
+// Layer heights and air mass curve shapes
+static const float RAYLEIGH_HEIGHT = 8000.0;
+static const float RAYLEIGH_K      = 8.0e-4;
+static const float MIE_HEIGHT      = 1200.0;
+static const float MIE_K           = 1.2e-4;
+static const float OZONE_COLUMN    = 15000.0;
+static const float OZONE_K         = 0.0078;
+
+// Fitted constants
+// Try not to think about them too hard, they hurt
+// 
+// Twilight fade and tint
+static const float A = 0.5178;
+static const float B = 0.11575;
+static const float C = -0.25244;
+static const float D = 0.61539;
+static const float E = -0.069529;
+static const float F = -0.022207;
+static const float G = 0.3201;
+static const float H = 1225.0;
+static const float I = 1503.2;
+static const float J = 124360.0;
+static const float K = 4.8709;
+
+// Sun air mass near the horizon
+static const float L = 0.66032;
+static const float M = 0.0039793;
+static const float N = 20.192;
+
+// Earth shadow and the pink band above it
+static const float O = 0.069179;
+static const float P = 0.015505;
+static const float Q = 0.0018812;
+static const float R = 0.023835;
+static const float S = 0.43425;
+static const float T = 0.072108;
+static const float U = 162650.0;
+
+// Multiple scattering
+static const float3 V = float3(0.053082, 0.058143, 0.085042);
+static const float3 W = float3(0.0024572, 0.0014576, 0.0039399);
+static const float  X = 1.196;
+static const float  Y = 0.065588;
+static const float  Z = 9009.4;
+static const float  AA = 1.2543;
+
+struct SkySun
+{
+    float3 direction;
+    float2 flatDirection;
+    float3 depth;
+    float3 transmittance;
+    float3 depthSlope;
+    float  mieScale;
+    float3 bounce;
+    bool   twilight;
+    float3 fadeBase;
+    float  awayFade;
+    float  highFade;
+    float  heightFade;
+    float  highTint;
+    float  shadowRise;
+    float  inverseShadowWidth;
+    float  inverseBeltWidth;
+    float  shadowRamp;
+};
+
+
+// Soft 0 to 1 step with long tails
+float sigmoid(float x) 
+{ 
+    return 0.5 + 0.5 * x * rsqrt(1.0 + x * x); 
+}
+
+// How much air you look through compared to straight up, with the earths curve
+float airMass(float mu, float k) 
+{ 
+    return 1.0 / (0.641433 * mu + sqrt(0.128567 * mu * mu + k)); 
+}
+
+float airMassSlope(float mu, float k)
+{
+    float root = sqrt(0.128567 * mu * mu + k);
+    float mass = 1.0 / (0.641433 * mu + root);
+    return (0.641433 + 0.128567 * mu / root) * mass * mass;
+}
+
+SkySun prepareSun(float3 sun)
+{
+    float sunUp = max(sun.y, 0.0);
+    float depression = max(-sun.y, 0.0) * 28.2;
+
+    SkySun s;
+    s.direction = sun;
+    s.flatDirection = sun.xz * rsqrt(max(dot(sun.xz, sun.xz), 1e-12));
+
+    float rayleighK = RAYLEIGH_K * L;
+    float mieK = MIE_K * L;
+    s.depth = RAYLEIGH * RAYLEIGH_HEIGHT * airMass(sunUp, rayleighK) 
+            + MIE_EXTINCTION * MIE_HEIGHT * airMass(sunUp, mieK) 
+            + OZONE * OZONE_COLUMN * rsqrt(sunUp * sunUp + OZONE_K);
+    s.transmittance = exp(-s.depth);
+    s.depthSlope = (RAYLEIGH * RAYLEIGH_HEIGHT * airMassSlope(sunUp, rayleighK) 
+                  + MIE_EXTINCTION * MIE_HEIGHT * airMassSlope(sunUp, mieK)) * M;
+    s.mieScale = MIE_SCATTER * (1.0 - MIE_G * MIE_G) / (4.0 * PI) * exp(-K * depression);
+
+    s.bounce = RAYLEIGH * (V * sunUp + W) * exp(-(float3(X + Y * depression, X + Y * depression, X + Y * depression) + RAYLEIGH * Z) * depression);
+
+    s.twilight = sun.y < 0.0;
+    s.awayFade = 0.5 * (C + D * depression) * depression;
+    s.fadeBase = depression * (float3(A + B * depression, A + B * depression, A + B * depression) + RAYLEIGH * H + OZONE * J) + s.awayFade;
+    s.highFade = E * depression;
+    s.heightFade = (F + G * depression) * depression;
+    s.highTint = I * depression;
+
+    s.shadowRise = (O + P * depression) * depression;
+    s.inverseShadowWidth = 1.0 / (Q + R * depression + 1e-4);
+    s.inverseBeltWidth = 1.0 / T;
+    s.shadowRamp = smoothstep(0.0, S, depression);
+    return s;
+}
+
+float fastRatio(float d,float a,float b) {
+    return abs(d)<.001 ? .5*(a+b) : (a-b)/d;
+}
+float3 atmosphere(float3 view, SkySun s)
+{
+    float viewMu = max(view.y, 0.0);
+    float cosToSun = dot(view, s.direction);
+
+    // Air mass along the view
+    float viewRayleigh = RAYLEIGH_HEIGHT * airMass(viewMu, RAYLEIGH_K);
+    float viewMie = MIE_HEIGHT * airMass(viewMu, MIE_K);
+    float3 viewDepth = RAYLEIGH * viewRayleigh + MIE_EXTINCTION * viewMie;
+    float3 viewTransmittance = exp(-viewDepth);
+
+    // average sunlight along the view, blending from the sun's air amount to the view's
+    float3 d = viewDepth - s.depth;
+    // Componentwise stable divided difference, shared by HLSL and GLSL.
+    float3 lit = float3(fastRatio(d.x,s.transmittance.x,viewTransmittance.x),
+                        fastRatio(d.y,s.transmittance.y,viewTransmittance.y),
+                        fastRatio(d.z,s.transmittance.z,viewTransmittance.z));
+
+    // 1 toward the sun, -1 away, fading out straight up
+    float horizontal = sqrt(max(1.0 - view.y * view.y, 1e-6));
+    float cosAzimuth = clamp(dot(view.xz, s.flatDirection) / horizontal, -1.0, 1.0) * smoothstep(0.0, 0.3, horizontal);
+
+    // Side reddens first
+    lit *= exp(s.depthSlope * cosAzimuth / (1.0 + N * viewMu));
+
+    float mieSpread = rsqrt(max(1.0 + MIE_G * MIE_G - 2.0 * MIE_G * cosToSun, 1e-6));
+    float3 single = (RAYLEIGH * (3.0 / (16.0 * PI) * viewRayleigh * (1.0 + cosToSun * cosToSun)) 
+                   + s.mieScale * (viewMie * mieSpread * mieSpread * mieSpread)) * lit;
+
+    if (s.twilight)
+    {
+        // Earth shadow rising opposite the sun, with the pink band just above its edge
+        float above = viewMu + s.shadowRise * cosAzimuth;
+        float sunlit = sigmoid(above * s.inverseShadowWidth);
+        float belt = sunlit * (1.0 - sigmoid(above * s.inverseBeltWidth));
+
+        // Twilight fade and colour shifting
+        float fade = viewMu * (s.highFade + cosAzimuth * s.heightFade) - cosAzimuth * s.awayFade;
+        float3 depth = s.fadeBase + fade + RAYLEIGH * (s.highTint * viewMu + U * s.shadowRamp * belt);
+        single *= exp(-depth) * (1.0 - s.shadowRamp * (1.0 - sunlit));
+    }
+
+    // Light that bounced more than once, a glow that levels off along long views
+    float3 seen = viewDepth * AA;
+    float3 multiple = s.bounce * viewRayleigh * (1.0 - exp(-seen)) / seen;
+
+    return single + multiple;
+}
+
+
+// Fixed perspective camera; the horizon is shared by the sky and terrain.
+float3 skyView(float2 q) {
+    return normalize(float3(q.x, max(q.y+.18,0.0),1.05));
+}
+SkySun wallpaperSun(float elevation,float azimuth) {
+    float e=elevation*PI/180.0;
+    return prepareSun(float3(sin(azimuth)*cos(e),sin(e),cos(azimuth)*cos(e)));
+}
+// Artistic SDR exposure rolloff, not a replacement for the host transfer.
+float3 skyExposure(float3 radiance,float gain) {
+    float3 v=max(radiance*gain, float3(0,0,0));
+    return v/(1.0+max(v.x,max(v.y,v.z)));
+}
+float sunDisk(float3 view, SkySun sun, float radius) {
+    float angle=length(view-sun.direction);
+    float aa=max(fwidth(angle),.0001);
+    return (1.0-smoothstep(radius-aa,radius+aa,angle))*smoothstep(-.004,.004,sun.direction.y);
+}
+
+void mainImage(out float4 c,float2 p){
+    float2 q=(p-.5*iResolution.xy)/iResolution.y;
+    float elevation=4.2,azimuth=.29,gain=8.5;
+    float3 nearColor=float3(.007,.013,.023);
+    if(swParam_palette==1){elevation=11.0;azimuth=-.24;gain=4.5;nearColor=float3(.016,.041,.05);}
+    if(swParam_palette==2){elevation=-2.8;azimuth=2.65;gain=180.0;nearColor=float3(.004,.008,.022);}
+    SkySun sun=wallpaperSun(elevation+swParam_sunOffset,azimuth);
+    float3 view=skyView(q);
+    float3 rgb=skyExposure(atmosphere(view,sun),gain);
+    if(swParam_palette==2)rgb*=float3(.8,.86,1.14);
+    float3 air=rgb;
+    float3 disk=skyExposure(sun.transmittance,8.0);
+    rgb=lerp(rgb,disk,sunDisk(view,sun,.014));
+    float aa=1.15/iResolution.y;
+    // Far layers inherit horizon radiance; nearby slopes retain their own albedo.
+    [unroll] for(int i=0;i<6;i++){
+        float k=float(i)/5.0;
+        float x=q.x*(1.7+k*2.0)+float(i)*13.42+iTime*swParam_speed*(.2+k*.8);
+        float profile=-.12-.28*k+swParam_relief*(ridge(x)-.32)*(.20+k*.18);
+        float shade=.87+.16*noise1(x*.58+6.7);
+        float3 haze=air*.70+nearColor*.30;
+        float3 ink=lerp(nearColor*shade,haze,exp(-3.7*k)*.88);
+        // Fine grain and a restrained aerial edge, avoiding solid poster cutouts.
+        float cover=1.0-smoothstep(profile-aa,profile+aa,q.y);
+        rgb=lerp(rgb,ink,cover);
+    }
+    rgb*=.94+.06*exp(-dot(q,q));c=float4(rgb*swParam_brightness,1);
+}

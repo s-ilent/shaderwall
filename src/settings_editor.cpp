@@ -489,7 +489,10 @@ struct Editor {
             {L"spectra-fire.hlsl", "Fire"},
             {L"spectra-plasma.hlsl", "Plasma"},
             {L"spectra-biolume.hlsl", "Biolume"},
-            {L"spectra-ferro.hlsl", "Ferro"}};
+            {L"spectra-ferro.hlsl", "Ferro"},
+            {L"cirrus.hlsl", "Cirrus"},
+            {L"horizon.hlsl", "Horizon"},
+            {L"orbit.hlsl", "Orbit"}};
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";
         std::vector<std::string> offered;

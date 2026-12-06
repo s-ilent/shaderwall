@@ -1,0 +1,53 @@
+{
+  "renderpass": [
+    {
+      "type": "common",
+      "name": "Common",
+      "code": "// Persistent, advected pigment and velocity; no pressure solve.\nvec2 field(vec2 uv,float t) {\n    // Periodic stream function derivatives in normalized texture space.\n    const float tau=6.28318530718;\n    float a=tau*(uv.x+uv.y)+t*.18, b=tau*(-uv.x+2.0*uv.y)-t*.13;\n    float c=tau*(3.0*uv.x-2.0*uv.y)+t*.11;\n    return .085*vec2(cos(a)+.85*cos(b)-.26*cos(c),-cos(a)+.425*cos(b)-.39*cos(c));\n}\nvec2 pigment(vec2 uv,float t) {\n    const float tau=6.28318530718;\n    float f=tau*(3.0*uv.x+2.0*uv.y)+1.7*sin(tau*(uv.y+uv.x)+t*.1)+.75*sin(tau*(uv.x-2.0*uv.y));\n    return vec2(.5+.5*sin(f),.5+.5*sin(f*2.0+.6));\n}\n",
+      "inputs": []
+    },
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "code": "// @shaderwall scale .25\n// @shaderwall format rgba16f\n// @shaderwall channel0 data\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 n=iResolution.xy,uv=p/n;\n    vec2 flow=field(uv,iTime*.6);\n    if(iFrame==0){c=vec4(pigment(uv,0.0),flow);return;}\n    vec4 prev=texture(iChannel0,uv);\n    // Relax the persistent velocity toward a slowly changing curl field.\n    vec2 vel=mix(prev.ba,flow,.035);\n    float dt=min(max(iTimeDelta,0.0),.10)*swParam_speed;\n    vec4 s=texture(iChannel0,fract(uv-vel*dt));\n    vec2 ink=mix(s.rg,pigment(uv,iTime*.4),1.0-exp(-dt*.32));\n    if(iCursorValid!=0u&&(iCursorButtons&1u)!=0u){\n        vec2 d=(fract(uv-iCursor/n+.5)-.5)*n/n.y;\n        float w=exp(-dot(d,d)/.006);\n        vel+=vec2(-d.y,d.x)*w*1.6*n.y/n;\n        ink=mix(ink,vec2(.94,.16),w*.08);\n    }\n    c=vec4(clamp(ink,0.0,1.0),clamp(vel,-1.25,1.25));\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 101,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "repeat",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "id": 101,
+          "channel": 0
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "name": "Image",
+      "code": "// @shaderwall encoding linear\n// @shaderwall channel0 data\n// @shaderwall param float speed .22 .04 .65 \"Flow speed\"\n// @shaderwall param float veins .75 0 1 \"Fine veins\"\n// @shaderwall param float brightness 1 .25 1.5 \"Brightness\"\n// @shaderwall param enum palette 0 \"Pigment\" \"Jade\" \"Onyx\" \"Lapis\"\n// @shaderwall cursor\n// @shaderwall preset \"Jade\"\n// @shaderwall preset \"Onyx\" palette 1 veins .9 brightness .8\n// @shaderwall preset \"Lapis\" palette 2 speed .14 veins .45\nvec2 smoothState(vec2 uv) {\n    vec2 n=iChannelResolution[0].xy,q=uv*n-.5,i=floor(q),t=fract(q),t2=t*t,t3=t2*t;\n    vec2 w0=(1.0-t)*(1.0-t)*(1.0-t)/6.0,w1=(3.0*t3-6.0*t2+4.0)/6.0,w2=(-3.0*t3+3.0*t2+3.0*t+1.0)/6.0,w3=t3/6.0;\n    vec2 g0=w0+w1,g1=w2+w3,a=(i-.5+w1/g0)/n,b=(i+1.5+w3/g1)/n;\n    return mix(mix(texture(iChannel0,a).rg,texture(iChannel0,vec2(b.x,a.y)).rg,g1.x),mix(texture(iChannel0,vec2(a.x,b.y)).rg,texture(iChannel0,b).rg,g1.x),g1.y);\n}\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 q=(p-.5*iResolution.xy)/iResolution.y;\n    vec2 s=smoothState(p/iResolution.xy);\n    float f=clamp(s.x*.83+s.y*.17,0.0,1.0);\n    float mineral=smoothstep(.35,.76,s.y);\n    vec3 deep=vec3(.007,.024,.025),body=vec3(.025,.14,.105),pale=vec3(.22,.37,.28),line=vec3(.50,.35,.15);\n    if(swParam_palette==1){deep=vec3(.008,.006,.010);body=vec3(.058,.040,.038);pale=vec3(.25,.17,.10);line=vec3(.55,.35,.16);}\n    if(swParam_palette==2){deep=vec3(.008,.017,.065);body=vec3(.026,.075,.23);pale=vec3(.18,.26,.42);line=vec3(.43,.35,.17);}\n    vec3 rgb=mix(deep,body,smoothstep(.08,.60,f));rgb=mix(rgb,pale,smoothstep(.59,.96,f)*(.32+.48*mineral));\n    float aa=max(fwidth(f),.0001);\n    // Narrow, screen-space antialiased mineral seams; avoid broad filled\n    // plateaus when pigment gradients nearly vanish.\n    float gate=smoothstep(.00015,.0015,aa);\n    float widthMod=.65+.65*mineral;\n    float v=(1.0-smoothstep(.65*aa,1.65*aa,abs(f-.53)/widthMod))*gate;\n    float v2=(1.0-smoothstep(.45*aa,1.45*aa,abs(f-.73)/widthMod))*gate;\n    float v3=(1.0-smoothstep(.35*aa,1.35*aa,abs(f-.32)/widthMod))*gate;\n    rgb=mix(rgb,line,min(1.0,v*.63+v2*.30*mineral+v3*.18*(1.0-mineral))*swParam_veins);\n    rgb*=.64+.36*exp(-dot(q,q)*1.1);\n    c=vec4(rgb*swParam_brightness,1);\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 101,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "repeat",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": []
+    }
+  ]
+}

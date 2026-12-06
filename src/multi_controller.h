@@ -765,6 +765,8 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (!p->available) continue;
             if (p->renderer && inspect) {
                 p->retry.healthy(now - p->attached);
+                // Once attached, a screen is no longer in a failing streak.
+                p->terminal = false;
                 HRESULT removed = p->renderer->dev->GetDeviceRemovedReason();
                 bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
                 if (FAILED(removed) || invalid) {
@@ -789,13 +791,15 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (!p->renderer) {
                 // The first attach happens even during a global pause: a widget with no
                 // frame must exist so it can draw the one frame it is owed.
-                if (!p->terminal && !p->retry.exhausted() && displayOn && !locked &&
+                if (!p->terminal && displayOn && !locked &&
                     ((!allPaused && !p->manualPause && !global) || !p->everAttached)) {
                     if (now >= p->attempt) {
                         p->retry.attempted();
                         try {
                             p->attach_requested(rt.instance, pool);
                             p->everAttached = true;
+                            p->retry.recovered();
+                            p->terminal = false;
                         } catch (const std::exception& e) {
                             std::wcerr << p->label << L": ";
                             std::cerr << e.what() << '\n';
@@ -879,6 +883,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 DWORD ready = WaitForSingleObject(p->renderer->ready, 0);
                 if (ready == WAIT_FAILED) {
                     p->defer(now);
+                    // A dead wait handle is a torn-down output, not a decision to stop.
                     if (!p->settings.recovery) p->terminal = true;
                     continue;
                 }
@@ -920,7 +925,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
-                if (!recoverable || !p->settings.recovery) p->terminal = true;
+                // A lost device or a transient present failure is retried; only an
+                // unrecoverable error with recovery switched off stops the output.
+                if (!p->settings.recovery) p->terminal = true;
             }
         }
         now = Clock::now();

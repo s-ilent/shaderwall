@@ -49,6 +49,8 @@ static void check(HRESULT hr, const char* message) {
 #include "library_win.h"
 #include "theme_model.h"
 #include "ui/theme_imgui.h"
+#include "ui/ui_icons.h"
+#include "ui/ui_workspace.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
 #include "gallery_imgui.h"
@@ -332,7 +334,7 @@ struct Editor {
         notices.active = {};
         return true;
     }
-    bool saver_page_selected() const { return section == static_cast<int>(displays.size()) + 2; }
+    bool saver_page_selected() const { return page_id(section) == "screensaver"; }
     bool reload_saver() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         const bool ok = action([&] {
@@ -1171,7 +1173,7 @@ struct Editor {
     }
     void general() {
         swui::section("Application");
-        swui::row({swui::button("Launch ShaderWall", [&] { launch(); }, original.has_value() && !dirty() && !start.running()), swui::button("Screensaver...", [&] { section = static_cast<int>(displays.size()) + 2; }), swui::button("Session log", [&] { action([&] {auto p=swsettings::default_path().parent_path()/L"session.log";if(!fs::is_regular_file(p))throw std::runtime_error("No quiet-session log yet");if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log"); }); })});
+        swui::row({swui::button("Launch ShaderWall", [&] { launch(); }, original.has_value() && !dirty() && !start.running()), swui::button("Screensaver...", [&] { section = page_index("screensaver"); }), swui::button("Session log", [&] { action([&] {auto p=swsettings::default_path().parent_path()/L"session.log";if(!fs::is_regular_file(p))throw std::runtime_error("No quiet-session log yet");if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log"); }); })});
         poll_startup();
         bool enabled = startupRegistered.value_or(false);
         const char* reason = custom                 ? "Start at sign-in uses the default profile."
@@ -1325,8 +1327,55 @@ struct Editor {
         swui::form("appearance", {{"Theme", [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, "Choose the appearance of the settings interface."}, swui::toggle("Custom accent", p.customAccent, "Override the theme's accent colour."), {"Accent colour", [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? "Colour used for selections, focus and primary controls." : "Enable Custom accent to change this colour."}, swui::toggle("Compact layout", p.compact, "Reduce spacing and control heights."), swui::range("UI scale (%)", p.scale, .85, 1.5, 100, "%.0f", "Adjust the size of text and controls independently of Windows display scaling.")});
         swui::row({swui::button("Restore defaults", [&] { p = swtheme::Preferences{}; }, true, nullptr, "Restore ShaderWall's default appearance."), swui::button("Import theme...", [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, "Could not import theme."); }, true, nullptr, "Load appearance settings from a file."), swui::button("Export theme...", [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, "Could not export theme."); }, true, nullptr, "Save the current appearance settings to a file.")});
     }
+    // Page order is defined once, in build_pages(). Navigation, the scope map and
+    // the export self-test resolve indices through these two helpers rather than
+    // recomputing "display count + N".
+    std::vector<swui::Page> build_pages() const {
+        std::vector<swui::Page> pages;
+        pages.reserve(displays.size() + 5);
+        pages.push_back({"general", "General"});
+        pages.push_back({"library", "Library"});
+        pages.push_back({"screensaver", "Screensaver"});
+        for (size_t i = 0; i < displays.size(); ++i) {
+            auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
+            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + u8" · " + runtime_state(static_cast<int>(i)), "Displays"});
+        }
+        pages.push_back({"appearance", "Appearance", {}, "Settings"});
+        pages.push_back({"diagnostics", "Diagnostics", {}, "Settings"});
+        return pages;
+    }
+    // The display pages occupy [first_display, first_display + display_count).
+    static size_t first_display(int displays) { return 3; }
+    int page_index(const char* id) const {
+        const auto pages = build_pages();
+        for (size_t i = 0; i < pages.size(); ++i)
+            if (pages[i].id == id) return static_cast<int>(i);
+        return 0;
+    }
+    std::string page_id(int index) const {
+        const auto pages = build_pages();
+        if (index < 0 || static_cast<size_t>(index) >= pages.size()) return {};
+        return pages[static_cast<size_t>(index)].id;
+    }
+    // Scope follows the page id, not an index offset from the display count, so
+    // reordering the list cannot hand one page another page's save controls.
+    swscope::Scope page_scope(int index) const {
+        if (index < 0) return swscope::Scope::Desktop;
+        if (display_for_page(index, static_cast<int>(displays.size())) >= 0) return swscope::Scope::Desktop;
+        const auto id = page_id(index);
+        if (id == "library") return swscope::Scope::Library;
+        if (id == "screensaver") return swscope::Scope::Screensaver;
+        if (id == "appearance") return swscope::Scope::Appearance;
+        if (id == "diagnostics") return swscope::Scope::Diagnostics;
+        return swscope::Scope::Desktop;
+    }
+    // The display page for a page index, or -1 when the index is not a display.
+    int display_for_page(int index, int displays) const {
+        const auto first = static_cast<int>(first_display(displays));
+        return index >= first && index < first + displays ? index - first : -1;
+    }
     void draw() {
-        notices.select(swscope::page(section, static_cast<int>(displays.size())));
+        notices.select(page_scope(section));
         if (seedLibrary) {
             swscope::Notices::Guard scope(notices, swscope::Scope::Library);
             seedLibrary = false;
@@ -1363,19 +1412,12 @@ struct Editor {
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGui::Begin("ShaderWall settings", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto palette = appearance.colors();
-        std::vector<swui::Tab> tabs;
-        tabs.reserve(displays.size() + 5);
-        tabs.push_back({"general", "General"});
-        for (size_t i = 0; i < displays.size(); ++i) {
-            auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), swui::NavigationGroup::Displays, std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + u8" · " + runtime_state(static_cast<int>(i))});
-        }
-        tabs.push_back({"library", "Library"});
-        tabs.push_back({"screensaver", "Screensaver"});
-        tabs.push_back({"appearance", "Appearance", swui::NavigationGroup::Settings});
-        tabs.push_back({"diagnostics", "Diagnostics", swui::NavigationGroup::Settings});
+        // One list is the single source of page order. The dispatch below, the
+        // scope mapping and the export self-test read it instead of recomputing
+        // "display count + N" at four separate call sites.
+        const auto tabs = build_pages();
         if (section < 0 || static_cast<size_t>(section) >= tabs.size()) section = 0;
-        const auto scope = swscope::page(section, static_cast<int>(displays.size()));
+        const auto scope = page_scope(section);
         notices.select(scope);
         const bool desktop = scope == swscope::Scope::Desktop, saver = scope == swscope::Scope::Screensaver, theme = scope == swscope::Scope::Appearance;
         const bool modified = desktop ? dirty() : saver ? saver_dirty()
@@ -1399,26 +1441,38 @@ struct Editor {
                                                                                                                                        : "Save the current appearance settings.";
             actions.push_back(swui::button("Apply", [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? help : nullptr));
         }
-        swui::workspace(tabs, section, lastTab, reinterpret_cast<ImTextureID>(headerMark), SW_VERSION_LABEL, [&](int tab) {
-            auto id = tabs.at(static_cast<size_t>(tab)).id;
-            if (activeDisplay != id) {
+        swui::Chrome chrome;
+        chrome.appName = "ShaderWall";
+        chrome.version = SW_VERSION_LABEL;
+        chrome.mark = reinterpret_cast<ImTextureID>(headerMark);
+        chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) {
+            if (page.group == "Displays") return swui::icon::monitor(pos, size, color);
+            if (page.id == "library") return swui::icon::gallery(pos, size, color);
+            if (page.id == "screensaver") return swui::icon::clock(pos, size, color);
+            if (page.id == "appearance") return swui::icon::sliders(pos, size, color);
+            if (page.id == "diagnostics") return swui::icon::pulse(pos, size, color);
+            swui::icon::list(pos, size, color);
+        };
+        swui::workspace(tabs, section, lastTab, chrome, [&](int tab) {
+            const auto& page = tabs.at(static_cast<size_t>(tab));
+            if (activeDisplay != page.id) {
                 release_preview();
                 galleryCache.clear();
-                if (id == "diagnostics") logRead = false;
-                activeDisplay = id;
+                if (page.id == "diagnostics") logRead = false;
+                activeDisplay = page.id;
             }
-            if (tab == 0) {
+            if (page.id == "general")
                 general_page();
-            } else if (tab == static_cast<int>(displays.size()) + 1)
+            else if (page.id == "library")
                 library_tab();
-            else if (tab == static_cast<int>(displays.size()) + 2)
+            else if (page.id == "screensaver")
                 screensaver_page();
-            else if (tab == static_cast<int>(displays.size()) + 3)
+            else if (page.id == "appearance")
                 appearance_panel();
-            else if (tab == static_cast<int>(displays.size()) + 4)
+            else if (page.id == "diagnostics")
                 diagnostics_panel();
             else
-                display_page(tab - 1); }, actions);
+                display_page(display_for_page(tab, static_cast<int>(displays.size()))); }, actions);
         if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(swscope::discard_message(discardScope));
             swui::row({swui::button("Discard", [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
@@ -2132,7 +2186,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 f.rows[0].state = swdiag::State::Rendering;
                 f.tick = GetTickCount64();
                 if (!fixture.diagnosticHistory.ingest(f)) throw std::runtime_error("Layout fixture invalid");
-                for (int page = 0; page < static_cast<int>(fixture.displays.size()) + 5; ++page) {
+                const int fixturePages = static_cast<int>(fixture.build_pages().size());
+                for (int page = 0; page < fixturePages; ++page) {
                     fixture.section = page;
                     for (int i = 0; i < 3; ++i) state.frame(true, true);
                     if (ImGui::GetDrawData()->TotalVtxCount <= 0 || fixture.lastTab != page) throw std::runtime_error("Editor layout did not render requested page");
@@ -2174,12 +2229,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         h.rows[0].state = suspended ? swdiag::State::GlobalPause : swdiag::State::Rendering;
                         if (!fixture.diagnosticHistory.ingest(h)) throw std::runtime_error("Export history fixture invalid");
                     }
-                    std::vector<int> exportPages{0};
-                    for (size_t i = 0; i < fixture.displays.size(); ++i) exportPages.push_back(static_cast<int>(i + 1));
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 1);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 2);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 3);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 4);
+                    std::vector<int> exportPages;
+                    for (int i = 0; i < static_cast<int>(fixture.build_pages().size()); ++i)
+                        if (fixture.page_id(i) != "appearance" || i != fixture.page_index("appearance")) exportPages.push_back(i);
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);
@@ -2197,13 +2249,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         state.ctx->CopyResource(stage.Get(), shot.Get());
                         D3D11_MAPPED_SUBRESOURCE map{};
                         require(state.ctx->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &map), "Export map");
-                        const auto count = static_cast<int>(fixture.displays.size());
-                        const std::string name = page == 0 ? (tallExport ? "page-general-tall.png" : "page-general.png")
-                            : page == count + 1            ? "page-library.png"
-                            : page == count + 2            ? "page-screensaver.png"
-                            : page == count + 3            ? "page-appearance.png"
-                            : page == count + 4            ? "page-diagnostics.png"
-                                                           : "page-display-" + std::to_string(page) + ".png";
+                        // Names follow the page id, so reordering the list cannot silently
+                        // write a display screenshot over a named page.
+                        const int display = fixture.display_for_page(page, static_cast<int>(fixture.displays.size()));
+                        const std::string name = display >= 0 ? "page-display-" + std::to_string(display + 1) + ".png"
+                            : page == 0                       ? (tallExport ? "page-general-tall.png" : "page-general.png")
+                                                              : "page-" + fixture.page_id(page) + ".png";
                         write_png(exportDir / name, sd.Width, sd.Height, static_cast<const unsigned char*>(map.pData), map.RowPitch);
                         state.ctx->Unmap(stage.Get(), 0);
                     }
@@ -2212,7 +2263,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
         } else {
             Editor model(hwnd, config, custom, state.dev.Get(), state.ctx.Get(), state.appearance);
-            if (openSaver) model.section = static_cast<int>(model.displays.size()) + 2;
+            if (openSaver) model.section = model.page_index("screensaver");
             model.seedLibrary = true;
             try {
                 state.appearance.setup(hwnd, config, custom);

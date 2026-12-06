@@ -11,10 +11,18 @@ from PIL import Image, ImageChops
 left = Path(sys.argv[1])
 right = Path(sys.argv[2])
 names = sys.argv[3:] or sorted(p.name for p in left.glob('*.png'))
+
+
+def load(path):
+    # Exports carry an alpha channel whose value is constant within a run but may
+    # differ between builds, which is invisible once composited. Compare RGB only.
+    return Image.open(path).convert('RGB')
+
+
 for name in names:
     try:
-        a = Image.open(left / name).convert('RGB')
-        b = Image.open(right / name).convert('RGB')
+        a = load(left / name)
+        b = load(right / name)
     except OSError as exc:
         print(f'{name}: unreadable ({exc})')
         continue

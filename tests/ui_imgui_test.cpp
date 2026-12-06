@@ -1,6 +1,8 @@
 // Real Dear ImGui, no desktop/window/backend dependencies. Exercise the same
 // workspace, gallery, command bar, fields and display controls as the editor.
 #include "theme_model.h"
+#include "ui/ui_icons.h"
+#include "ui/ui_workspace.h"
 #include "display_controls.h"
 #include "gallery_view.h"
 #include <cassert>
@@ -150,7 +152,12 @@ struct Fixture {
         auto action = swui::button("Apply", [&] { ++apply; }, true, &palette);
         auto original = action.draw;
         action.draw = [&](float width) {original(width);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();applyPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f); };
-        swui::workspace({{"general", "General"}, {"dell", "Dell S3225QC", swui::NavigationGroup::Displays}, {"spectrum", "Spectrum ES07D03 ## long literal monitor title", swui::NavigationGroup::Displays}, {"library", "Library"}, {"screensaver", "Screensaver"}, {"appearance", "Appearance", swui::NavigationGroup::Settings}, {"diagnostics", "Diagnostics", swui::NavigationGroup::Settings}}, selected, last, ImTextureID_Invalid, "UI component test", [&](int tab) {
+        std::vector<swui::Page> pages{{"general", "General"}, {"dell", "Dell S3225QC", {}, "Displays"}, {"spectrum", "Spectrum ES07D03 ## long literal monitor title", {}, "Displays"}, {"library", "Library"}, {"screensaver", "Screensaver"}, {"appearance", "Appearance", {}, "Settings"}, {"diagnostics", "Diagnostics", {}, "Settings"}};
+        swui::Chrome chrome;
+        chrome.appName = "UI component test";
+        chrome.version = "1.2.3";
+        chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) { if (page.group == "Displays") return swui::icon::monitor(pos, size, color); swui::icon::list(pos, size, color); };
+        swui::workspace(pages, selected, last, chrome, [&](int tab) {
             if (tab == 0) {
                 auto numeric = swui::range("Numeric probe", numericProbe, .1, 1, 100, "%.1f");
                 auto drawNumeric = numeric.draw;
@@ -160,7 +167,7 @@ struct Fixture {
                     numericMax = ImGui::GetItemRectMax();
                 };
                 swui::form("numeric-probe", {numeric});
-                if (swui::navigation_item({"literal-test", "Long literal ## display name", swui::NavigationGroup::Displays}, false)) ++literalClicks;
+                if (swui::navigation_item({"literal-test", "Long literal ## display name", {}, "Displays"}, false, chrome)) ++literalClicks;
                 auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
                 literalPos = ImVec2((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
                 swui::section("Application");

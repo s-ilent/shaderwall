@@ -64,6 +64,19 @@ inline SplitLayout split_layout(float width, float height, float gapX, float gap
     const float bounded = std::clamp(detail, 1.f, available - 1.f);
     return {horizontal, available - bounded, bounded};
 }
+struct WorkspaceLayout {
+    float sidebar, body, footer;
+};
+// Reserve the measured footer row and the sidebar column, then hand the rest of
+// the height to the page. footerHeight is row_height() over the same slots the
+// workspace later draws, so a wrapped command row cannot overlap the page.
+inline WorkspaceLayout workspace_layout(float availableWidth, float availableHeight, float footerHeight, float gapY, float scale) {
+    availableHeight = std::max(1.f, availableHeight);
+    footerHeight = std::max(0.f, footerHeight);
+    gapY = std::max(0.f, gapY);
+    const float footer = footerHeight + gapY * 2 + 1;
+    return {sidebar_width(availableWidth, scale), std::max(1.f, availableHeight - footer), footer};
+}
 struct Item {
     float min, preferred, grow = 0;
 };

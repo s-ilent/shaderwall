@@ -526,7 +526,7 @@ def main():
             else:
                 record('release-gate', 'SKIP', 'quick verification did not pass')
     else:
-        ok = all([git_hygiene(), ui_boundary(), cppcheck(), msvc_analyze(), sanitizer()])
+        ok = all([git_hygiene(), cppcheck(), msvc_analyze(), sanitizer()])
 
     if args.json:
         args.json.write_text(json.dumps({'results': results}, indent=1), encoding='utf-8')

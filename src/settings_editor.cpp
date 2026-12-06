@@ -263,9 +263,15 @@ struct Editor {
     // RenderDrawData, which runs after draw() returns. Releasing it while a frame is
     // open leaves a dangling ID3D11ShaderResourceView for PSSetShaderResources to
     // dereference, which faults inside the display driver. Requests made while a
-    // frame is open are therefore recorded and applied at the end of that frame.
+    // frame is open are recorded and applied once the backend has finished.
     bool stopPreview = false;
     void release_preview() { stopPreview = true; }
+    // Called by Gui::frame once ImGui_ImplDX11_RenderDrawData has bound the view.
+    void apply_preview_release() {
+        if (!stopPreview) return;
+        stopPreview = false;
+        preview.reset();
+    }
     std::string wallpaperFilter;
     fs::path inspectorPath;
     swlibrary::InspectorRows inspectorRows;
@@ -1433,10 +1439,6 @@ struct Editor {
             ImGui::EndPopup();
         }
         ImGui::End();
-        if (stopPreview) {
-            stopPreview = false;
-            preview.reset();
-        }
     }
 };
 // Private directory and app-owned WARP surface; no user library access.
@@ -1803,6 +1805,10 @@ struct Gui {
         ctx->OMSetRenderTargets(1, &r, nullptr);
         ctx->ClearRenderTargetView(r, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        // The draw list holds the preview view by raw pointer and the backend only
+        // binds it here. Releasing any earlier leaves PSSetShaderResources with a
+        // dangling ID3D11ShaderResourceView and faults inside the display driver.
+        if (editor) editor->apply_preview_release();
         if (!test) {
             auto result = swap->Present(1, 0);
             require(result, "Settings present");
@@ -2037,6 +2043,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.appearance.prefs.compact = !savedAppearance.compact;
                     if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
                     fixture.appearance = priorAppearance;
+                }
+                // Drive the real frame path for Stop. The preview's view is recorded in
+                // the draw list and bound by the backend during RenderDrawData, so a
+                // release ordered before that binding faults inside the driver. This
+                // sequence fails with an access violation rather than an exception, so it
+                // is a crash gate rather than an assertion.
+                if (exportDir.empty()) {
+                    auto source = shader_source::Loaded{shader_source::Kind::Hlsl,
+                        "void mainImage(out float4 c,float2 p){c=float4(p.x/320.0,p.y/180.0,0.5,1);}", {}};
+                    fixture.preview = std::make_unique<swpreview::Preview>(state.dev.Get(), state.ctx.Get(), source);
+                    fixture.preview->tick(Clock::now());
+                    fixture.section = 1;
+                    for (int i = 0; i < 2; ++i) state.frame(true, true);
+                    fixture.release_preview();
+                    for (int i = 0; i < 3; ++i) state.frame(true, true);
+                    if (fixture.preview) throw std::runtime_error("Preview release was not applied");
+                    fixture.section = 0;
                 }
                 // The window procedure queues state changes only. It must
                 // not run a frame or show a save dialog from a nested message.

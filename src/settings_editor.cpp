@@ -259,6 +259,13 @@ struct Editor {
     bool libraryLoaded = false, refreshLibraryPending = false, refreshRequested = false;
     std::string libraryFilter, importTitle, importSource, importAssets;
     bool importCompleted = false, importCancelling = false, importFailed = false;
+    // The draw list records the preview's view and the DX11 backend binds it during
+    // RenderDrawData, which runs after draw() returns. Releasing it while a frame is
+    // open leaves a dangling ID3D11ShaderResourceView for PSSetShaderResources to
+    // dereference, which faults inside the display driver. Requests made while a
+    // frame is open are therefore recorded and applied at the end of that frame.
+    bool stopPreview = false;
+    void release_preview() { stopPreview = true; }
     std::string wallpaperFilter;
     fs::path inspectorPath;
     swlibrary::InspectorRows inspectorRows;
@@ -338,7 +345,7 @@ struct Editor {
             saverLoaded = true;
             saverRepair = !warning.empty();
             saverWarning = std::move(warning);
-            preview.reset();
+            release_preview();
             status.clear();
         },
             "Could not load screensaver settings.");
@@ -515,7 +522,7 @@ struct Editor {
             status = "Could not preview wallpaper.";
             notices.active.detail = e.what();
             error = true;
-            preview.reset();
+            release_preview();
             return;
         }
         if (preview->frame && width > 1) ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), ImVec2(width, height));
@@ -669,7 +676,7 @@ struct Editor {
         libraryLoaded = true;
         queue_thumbnails();
         galleryCache.clear();
-        preview.reset();
+        release_preview();
         inspectorPath.clear();
         inspectorRows.clear();
         inspectorError.clear();
@@ -822,7 +829,7 @@ struct Editor {
         else {
             int choice = swgallery::grid(library, indices, librarySelected, galleryCache, device, appearance.colors());
             if (choice != librarySelected && choice >= 0) {
-                preview.reset();
+                release_preview();
                 libraryBrowseFolder = library.at(static_cast<size_t>(choice)).folder;
             }
         }
@@ -951,7 +958,7 @@ struct Editor {
             const auto stamp = p.empty() ? fs::file_time_type{} : fs::last_write_time(p, ec);
             const auto nextStamp = ec ? std::optional<fs::file_time_type>{} : std::optional<fs::file_time_type>{stamp};
             if (p != parameterPath || nextStamp != parameterStamp) {
-                if (p == parameterPath && preview && previewPath == p) preview.reset();
+                if (p == parameterPath && preview && previewPath == p) release_preview();
                 parameterPath = p;
                 parameterStamp = nextStamp;
                 parameterSchema = {};
@@ -1017,7 +1024,7 @@ struct Editor {
             } else
                 swsettings::validate(next);
             s = std::move(next);
-            preview.reset();
+            release_preview();
             status = "Wallpaper selected. Apply to save the change.";
         });
     }
@@ -1028,7 +1035,7 @@ struct Editor {
         }
         swui::section("Wallpapers");
         wallpaper_row(s, saver);
-        swui::row({swui::button("Browse file...", [&] { browse(s, saver); }), swui::button("Use built-in", [&] {s.shader.clear();s.parameters.clear();preview.reset(); })});
+        swui::row({swui::button("Browse file...", [&] { browse(s, saver); }), swui::button("Use built-in", [&] {s.shader.clear();s.parameters.clear();release_preview(); })});
         const int chosen = find_wallpaper(s);
         const auto palette = appearance.colors();
         const int selected = swgallery::picker(library, wallpaperFilter, chosen, palette, [&](const auto& entry) {
@@ -1038,10 +1045,10 @@ struct Editor {
     }
     // Animated preview remains opt-in, on the same settings page or in Library.
     void wallpaper_preview(const fs::path& path, const swparam::Overrides& parameters, bool saver, const swlibrary::Entry* entry = nullptr) {
-        if (preview && previewPath != path) preview.reset();
+        if (preview && previewPath != path) release_preview();
         preview_panel(!saver);
         if (preview && !preview->ended) {
-            swui::row({swui::button("Stop", [&] { preview.reset(); }, true, nullptr, "Stop the animated preview.")});
+            swui::row({swui::button("Stop", [&] { release_preview(); }, true, nullptr, "Stop the animated preview.")});
             return;
         }
         swui::row({swui::button("Preview", [&] {
@@ -1060,7 +1067,7 @@ struct Editor {
         wallpaper_picker(s);
         const auto path = swsettings::resolve_shader(s, config, dir);
         const int chosen = find_wallpaper(s);
-        if (preview && previewPath != path) preview.reset();
+        if (preview && previewPath != path) release_preview();
         shader_parameters(path, s.parameters);
         wallpaper_preview(path, s.parameters, false, chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr);
         swui::section("Rendering");
@@ -1276,7 +1283,7 @@ struct Editor {
         selection.parameters = saverDraft.parameters;
         wallpaper_picker(selection, true);
         const auto path = fs::u8path(selection.shader);
-        if (preview && previewPath != path) preview.reset();
+        if (preview && previewPath != path) release_preview();
         shader_parameters(path, selection.parameters);
         wallpaper_preview(path, selection.parameters, true);
         swui::section("Rendering");
@@ -1284,7 +1291,7 @@ struct Editor {
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
-        swui::row({swui::button("Restore defaults", [&] { saverDraft = {}; preview.reset(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        swui::row({swui::button("Restore defaults", [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
     }
     void general_page() {
         general();
@@ -1388,7 +1395,7 @@ struct Editor {
         swui::workspace(tabs, section, lastTab, reinterpret_cast<ImTextureID>(headerMark), SW_VERSION_LABEL, [&](int tab) {
             auto id = tabs.at(static_cast<size_t>(tab)).id;
             if (activeDisplay != id) {
-                preview.reset();
+                release_preview();
                 galleryCache.clear();
                 if (id == "diagnostics") logRead = false;
                 activeDisplay = id;
@@ -1426,6 +1433,10 @@ struct Editor {
             ImGui::EndPopup();
         }
         ImGui::End();
+        if (stopPreview) {
+            stopPreview = false;
+            preview.reset();
+        }
     }
 };
 // Private directory and app-owned WARP surface; no user library access.

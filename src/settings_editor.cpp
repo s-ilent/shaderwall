@@ -47,7 +47,7 @@ static void check(HRESULT hr, const char* message) {
 #include "embedded_preview.h"
 #include "cursor_policy.h"
 #include "library_win.h"
-#include "theme_imgui.h"
+#include "ui/theme_imgui.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
 #include "gallery_imgui.h"

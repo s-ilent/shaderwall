@@ -1,4 +1,4 @@
-#include "ui_layout.h"
+#include "ui/ui_layout.h"
 #include "editor_scope.h"
 #include "session_log_model.h"
 #include <cassert>

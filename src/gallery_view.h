@@ -2,7 +2,7 @@
 // Portable gallery presentation; thumbnail lookup is injected by the host.
 // Both the Windows editor and the real-ImGui fixture use these exact widgets.
 #include "gallery_model.h"
-#include "ui_imgui.h"
+#include "ui/ui_imgui.h"
 namespace swgallery {
 struct Image {
     ImTextureID texture = ImTextureID_Invalid;

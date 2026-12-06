@@ -1,6 +1,6 @@
 #pragma once
 #include "parameter_profile.h"
-#include "ui_imgui.h"
+#include "ui/ui_imgui.h"
 namespace swui {
 inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides& values) {
     if (schema.parameters.empty() && values.empty()) return false;

@@ -1,6 +1,6 @@
 #pragma once
 // Only included by settings_editor.cpp, with ImGui context current.
-#include "theme_model.h"
+#include "../theme_model.h"
 #include "ui_layout.h"
 #include "imgui.h"
 namespace swtheme {

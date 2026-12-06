@@ -243,7 +243,9 @@ def header_digest():
     computed against headers the unit no longer sees.
     """
     digest = hashlib.sha256()
-    files = sorted({*SRC.glob('*.h'), ROOT / 'zig-shim.h', ROOT / '.clang-tidy',
+    # Recursive: the portable component layer lives in src/ui/, and a
+    # non-recursive glob would silently drop it from the cache key.
+    files = sorted({*SRC.rglob('*.h'), ROOT / 'zig-shim.h', ROOT / '.clang-tidy',
                     *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h')})
     for path in files:
         digest.update(str(path).encode())

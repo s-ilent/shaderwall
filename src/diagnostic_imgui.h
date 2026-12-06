@@ -1,8 +1,8 @@
 #pragma once
 #include "diagnostic_model.h"
-#include "theme_imgui.h"
+#include "ui/theme_imgui.h"
 #include "editor_layout.h"
-#include "ui_imgui.h"
+#include "ui/ui_imgui.h"
 #include <cstdio>
 namespace swdiag {
 inline ImU32 ink(swtheme::RGB c) { return ImGui::ColorConvertFloat4ToU32(swtheme::color(c)); }

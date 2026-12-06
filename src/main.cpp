@@ -245,7 +245,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 1; i < argc; ++i) {
             std::wstring a = argv[i];
             if (a == L"--help") {
-                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..60] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--packed-hdr|--fp16-hdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
+                std::cout << "ShaderWall [--multi | --all | --tray] [--install-autostart | --remove-autostart | --autostart-status] (see README)\nSingle-output: ShaderWall [--config FILE | --no-config] [--print-settings | --save-settings] [--shader FILE] [--fps 1..1000] [--scale .1..1] [--monitor N|primary] [--hdr|--sdr] [--high-precision-sdr|--standard-sdr] [--packed-hdr|--fp16-hdr] [--pause|--no-pause] [--recover|--no-recovery] [--preview] [--list] [--hdr-info] [--seconds N] [--stats] [--continuous] [--pause-gpu|--no-pause-gpu] [--pause-apps EXE;EXE] [--pause-fullscreen|--no-pause-fullscreen] [--gpu-budget MS_PER_SECOND] [--benchmark | --benchmark-sweep] [--repeat N] [--phase-seconds N] [--warmup N] [--output prefix] [--no-telemetry] [--resident]\n";
                 return 0;
             }
             if (a == L"--config") {
@@ -276,6 +276,7 @@ int wmain(int argc, wchar_t** argv) {
         double fps = settings.fps, scale = settings.scale;
         int index = -1;
         bool explicitMonitor = false, numericMonitor = false, preview = false, list = false, pause = settings.pause, hdr = settings.hdr, hdrInfo = false, explicitShader = false, recovery = settings.recovery;
+        bool recoveryOverride = false;
         int seconds = 0;
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
         int repeats = 0, phaseSeconds = 60, warmup = 15;
@@ -347,11 +348,10 @@ int wmain(int argc, wchar_t** argv) {
                 settings.highPrecisionSDR = a == L"--high-precision-sdr";
             else if (a == L"--packed-hdr" || a == L"--fp16-hdr")
                 settings.packedHDR = a == L"--packed-hdr";
-            else if (a == L"--recover")
-                recovery = true;
-            else if (a == L"--no-recovery")
-                recovery = false;
-            else if (a == L"--hdr-info")
+            else if (a == L"--recover" || a == L"--no-recovery") {
+                recovery = a == L"--recover";
+                recoveryOverride = true;
+            } else if (a == L"--hdr-info")
                 hdrInfo = true;
             else if (a == L"--shader") {
                 path = fs::absolute(value());
@@ -378,7 +378,7 @@ int wmain(int argc, wchar_t** argv) {
             settings.parameters.clear();
         path = fs::absolute(path).lexically_normal();
         if ((saveSettings || printSettings) && (preview || list || hdrInfo || stats || benchmark || seconds || resident || !prefix.empty())) throw std::runtime_error("Settings commands cannot be combined with transient run modes");
-        if (!std::isfinite(fps) || !std::isfinite(scale) || fps < 1 || fps > 60 || scale < .1 || scale > 1 || seconds < 0) throw std::runtime_error("Invalid FPS, scale or duration");
+        if (!swrefresh::valid_fps(fps) || !std::isfinite(scale) || scale < .1 || scale > 1 || seconds < 0) throw std::runtime_error("Invalid FPS, scale or duration");
         if (repeats < 0 || repeats > 20 || phaseSeconds < 5 || phaseSeconds > 600 || warmup < 0 || warmup >= phaseSeconds - 2) throw std::runtime_error("Invalid benchmark duration/repeat");
         if (benchmark && (preview || seconds || stats)) throw std::runtime_error("Benchmark requires wallpaper mode; use --phase-seconds rather than --seconds");
         if (resident && (!benchmark || warmup < 2)) throw std::runtime_error("--resident requires a benchmark with at least 2 seconds warmup");
@@ -423,6 +423,8 @@ int wmain(int argc, wchar_t** argv) {
                 std::cout << swsettings::serialize(settings);
             return 0;
         }
+        if (!recoveryOverride) recovery = true;
+        if (!benchmark) fps = swrefresh::effective(settings.fps, monitor.refreshHz);
         swmulti_win::SessionLease lease(!preview && !hdrInfo);
         const bool canRecover = recovery && !preview && !benchmark && !targetName.empty() && select_monitor(displays, targetName) == index;
         if (recovery && !preview && !benchmark && !canRecover) std::cerr << "Monitor lacks a unique identity; desktop recovery disabled for this run\n";
@@ -580,6 +582,7 @@ int wmain(int argc, wchar_t** argv) {
                         int selected = select_monitor(available, targetName);
                         if (selected < 0) throw std::runtime_error("Selected monitor unavailable or ambiguous");
                         monitor = available[static_cast<size_t>(selected)];
+                        fps = swrefresh::effective(settings.fps, monitor.refreshHz);
                         hdrProbe = std::make_unique<swhdr::MonitorProbe>(monitor.name);
                         host = desktop();
                         if (!host.parent) throw std::runtime_error("No safe desktop host available");
@@ -694,6 +697,14 @@ int wmain(int argc, wchar_t** argv) {
                             const auto inventory = monitors();
                             const int selected = select_monitor(inventory, targetName);
                             changed = changed || selected < 0 || !swmulti_win::same(inventory[static_cast<size_t>(selected)], monitor);
+                            if (!changed && !benchmark) {
+                                monitor.refreshHz = inventory[static_cast<size_t>(selected)].refreshHz;
+                                fps = swrefresh::effective(settings.fps, monitor.refreshHz);
+                                if (budget.recap(fps)) {
+                                    period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / budget.rate));
+                                    due = std::max(now, last + period);
+                                }
+                            }
                         } catch (const MonitorEnumerationError&) {
                             changed = true;
                         }

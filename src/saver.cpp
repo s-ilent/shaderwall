@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <algorithm>
 #include "pacing.h"
+#include "refresh_win.h"
 #include "gpu_timing.h"
 #include "shader_source.h"
 #include "render_graph.h"
@@ -298,7 +299,11 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
     } else {
         RECT r{};
         if (!GetClientRect(parent, &r) || r.right <= 0 || r.bottom <= 0) return 1;
-        ds.push_back({r, L"", true});
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof info;
+        const auto monitor = MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
+        const bool known = monitor && GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO*>(&info));
+        ds.push_back({r, known ? info.szDevice : L"", true});
     }
     AdapterPool adapters;
     std::vector<std::unique_ptr<Output>> outputs;
@@ -343,7 +348,11 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         mouse_check();
     } else
         ShowWindow(outputs.front()->window, SW_SHOWNOACTIVATE);
-    auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / cfg.fps));
+    const auto rates = swrefresh::active_rates();
+    double ceiling = swrefresh::maxFps;
+    for (const auto& d : ds) ceiling = std::min(ceiling, swrefresh::sanitize(swrefresh::rate_for(rates, d.name.c_str())));
+    const auto fps = swrefresh::effective(cfg.fps, ceiling);
+    auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
     shader_source::Handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
     auto inspect = Clock::now(), colorPoll = inspect + std::chrono::seconds(2);
     for (auto& o : outputs) o->start = o->last = o->due = inspect;

@@ -17,6 +17,7 @@
 #include <limits>
 #include <tuple>
 #include "performance_policy.h"
+#include "refresh_policy.h"
 #include "file_io.h"
 #include "config_toml.h"
 #include "parameter_toml.h"
@@ -83,7 +84,7 @@ inline bool bundled_id_valid(std::string_view id) {
 inline void validate(const Settings& s) {
     swparam::validate_overrides(s.parameters);
     if (!swexposure::valid(s.exposureEV)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");
-    if (!std::isfinite(s.fps) || s.fps < 1 || s.fps > 60 || !std::isfinite(s.scale) || s.scale < .1 || s.scale > 1) throw std::runtime_error("Settings FPS must be 1..60 and scale 0.1..1");
+    if (!swrefresh::valid_fps(s.fps) || !std::isfinite(s.scale) || s.scale < .1 || s.scale > 1) throw std::runtime_error("Settings FPS must be 1..1000 and scale 0.1..1");
     if (!std::isfinite(s.pauseGpuThreshold) || s.pauseGpuThreshold <= 0 || s.pauseGpuThreshold > 100) throw std::runtime_error("GPU workload threshold must be 0..100 percent");
     if (!std::isfinite(s.gpuBudget) || s.gpuBudget < 0 || s.gpuBudget > 1000) throw std::runtime_error("GPU budget must be 0..1000 ms/s");
     if (!utf8(s.pauseApps)) throw std::runtime_error("Invalid UTF-8 in pause applications");

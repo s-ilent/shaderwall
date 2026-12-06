@@ -38,7 +38,12 @@ int main() {
     test(parse(serialize(bundled)).shader == "bundled:spectra-fire");
     test(parse("version=1\nshader='bundled:silk'\n").shader == "bundled:silk");
     for (const auto* bad_id : {"version=1\nshader='bundled:'\n", "version=1\nshader='bundled:SILK'\n", "version=1\nshader='bundled:a b'\n"}) test(bad(bad_id));
-    for (const auto* suffix : {"fps=nan", "fps=inf", "fps=60.01", "fps=0", "fps=20x", "scale=0.01", "scale=1.1", "pause=1", "recovery=yes", "hdr=TRUE", "version=1", "monitor='DISPLAY1'", "monitor=''", "unknown=x", "shader='a\tb'", "shader='\xc0\x80'", "shader='\xed\xa0\x80'", "shader='\xf4\x90\x80\x80'", "shader='\xf0\x9f'", "fps=20\nfps=21", "bad"}) test(bad(std::string("version=1\n") + suffix + "\n"));
+    for (const auto* suffix : {"fps=nan", "fps=inf", "fps=1000.01", "fps=0", "fps=20x", "scale=0.01", "scale=1.1", "pause=1", "recovery=yes", "hdr=TRUE", "version=1", "monitor='DISPLAY1'", "monitor=''", "unknown=x", "shader='a\tb'", "shader='\xc0\x80'", "shader='\xed\xa0\x80'", "shader='\xf4\x90\x80\x80'", "shader='\xf0\x9f'", "fps=20\nfps=21", "bad"}) test(bad(std::string("version=1\n") + suffix + "\n"));
+    for (double fps : {60., 120., 144., 240., 360., 1000.}) {
+        auto high = d;
+        high.fps = fps;
+        test(parse(serialize(high)).fps == fps);
+    }
     test(parse("version = 1\nfps = 20 # comment\n").fps == 20);
     test(bad("version=2\n"));
     test(bad("fps=20\n"));

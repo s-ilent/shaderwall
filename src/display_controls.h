@@ -11,7 +11,7 @@ inline Field enabled_field(Field f, bool enabled, const char* reason) {
     }
     return f;
 }
-inline Field frame_rate(double& fps) { return range("Frame rate (FPS)", fps, 1, 60, 1, "%.1f", "Maximum number of frames the wallpaper renders per second. Lower values reduce resource consumption."); }
+inline Field frame_rate(double& fps, double refreshHz = swrefresh::fallbackHz) { return range("Frame rate (FPS)", fps, 1, swrefresh::sanitize(refreshHz), 1, "%.2f", "Maximum wallpaper frame rate, limited by the display's refresh rate. Lower values reduce resource consumption."); }
 inline Field render_scale(double& value) { return range("Render scale (%)", value, .1, 1, 100, "%.0f", "Render at a percentage of the display's resolution and upscale the result. At 50%, the shader renders one quarter as many pixels."); }
 inline Field wallpaper_brightness(double& value) {
     return {"Wallpaper brightness (EV)", [&value](float w) {
@@ -27,8 +27,8 @@ inline Field allow_hdr(bool& hdr) { return toggle("Allow HDR", hdr, "Allow HDR w
 inline Field hdr_output(bool& packed, bool enabled = true) {
     return enabled_field({"HDR output format", [&packed](float w) {ImGui::SetNextItemWidth(w);int choice=packed?0:1;if(ImGui::Combo("##value",&choice,"Packed PQ (10-bit)\0FP16 scRGB\0"))packed=choice==0; }, "Packed PQ uses less backbuffer memory. FP16 scRGB uses a higher-precision linear format."}, enabled, "Enable Allow HDR to change this setting.");
 }
-inline void display_controls(swsettings::Settings& s, double sharedBudget = 0, bool graph = false, bool cursorKnown = false, bool usesCursor = false, bool supportsExposure = true) {
-    form("display", {frame_rate(s.fps), render_scale(s.scale), enabled_field(wallpaper_brightness(s.exposureEV), supportsExposure, "This compiled shader does not support wallpaper exposure. Recompile or reimport its source."), allow_hdr(s.hdr)});
+inline void display_controls(swsettings::Settings& s, double sharedBudget = 0, bool graph = false, bool cursorKnown = false, bool usesCursor = false, bool supportsExposure = true, double refreshHz = swrefresh::fallbackHz) {
+    form("display", {frame_rate(s.fps, refreshHz), render_scale(s.scale), enabled_field(wallpaper_brightness(s.exposureEV), supportsExposure, "This compiled shader does not support wallpaper exposure. Recompile or reimport its source."), allow_hdr(s.hdr)});
     form("output", {hdr_output(s.packedHDR, s.hdr), toggle("Cursor interaction", s.cursorInput, cursorKnown && !usesCursor ? "The selected shader does not support cursor input." : "Allow compatible shaders to receive the pointer position and mouse button state on this display."), toggle("High-precision SDR", s.highPrecisionSDR, "Use a higher-precision output format on compatible Advanced Color SDR displays. Has no effect while HDR is active.")});
     section("Performance");
     bool budget = s.gpuBudget > 0;

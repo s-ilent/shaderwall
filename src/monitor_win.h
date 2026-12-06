@@ -6,10 +6,12 @@
 #include <stdexcept>
 #include <utility>
 #include "recovery_policy.h"
+#include "refresh_win.h"
 struct Monitor {
     RECT area{}, work{};
     std::wstring name, id;
     bool primary = false;
+    double refreshHz = 0;
 };
 static std::wstring monitor_id(const wchar_t* name) {
     // A cloned GDI view may represent multiple active physical targets. Do not pin an ambiguous target.
@@ -50,6 +52,8 @@ static std::vector<Monitor> monitors() {
     const BOOL ok = EnumDisplayMonitors(nullptr, nullptr, monitorCb, reinterpret_cast<LPARAM>(&result));
     if (result.failure) std::rethrow_exception(result.failure);
     if (!ok) throw MonitorEnumerationError("Cannot enumerate displays");
+    const auto rates = swrefresh::active_rates();
+    for (auto& display : result.displays) display.refreshHz = swrefresh::rate_for(rates, display.name.c_str());
     return std::move(result.displays);
 }
 static int select_monitor(const std::vector<Monitor>& displays, const std::wstring& target) {

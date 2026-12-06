@@ -1,0 +1,39 @@
+{
+  "info": {
+    "name": "Neon",
+    "description": "Original ShaderWall luminous collection. Linear HDR scene and mip-based optical scatter."
+  },
+  "renderpass": [
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "code": "// @shaderwall format rgba16f\n// Approximate pixel integration by adding footprint variance to the Gaussian.\nfloat lightLine(float d,float width){float f=max(fwidth(d),1e-6);float s=sqrt(width*width+f*f/12.0);return width/s*exp(-.5*d*d/(s*s));}\nvec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\n// Nested luminous tubes, with travelling light along fixed geometry.\nfloat roundedBox(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}\nvoid mainImage(out vec4 c,vec2 p){\n vec2 q=(p-.5*iResolution.xy)/iResolution.y;\n float ar=iResolution.x/iResolution.y,fit=min(1.,ar/.95);q=rot(q/fit,-.22);q.x-=.035;\n float t=iTime*swParam_speed;\n vec3 a=vec3(.035,.63,1),b=vec3(1,.045,.32),base=vec3(.0025,.003,.009);\n if(swParam_palette==1){a=vec3(.12,1,.38);b=vec3(1,.66,.08);base=vec3(.002,.006,.003);}\n if(swParam_palette==2){a=vec3(.64,.30,1);b=vec3(.14,.75,1);base=vec3(.004,.002,.009);}\n vec3 rgb=base*(.4+.6*exp(-2.*dot(q,q)));\n for(int i=0;i<4;++i){float j=float(i),s=swParam_scale;\n vec2 x=q/s-vec2((j-1.5)*.012,(j-1.5)*.008),h=vec2(.34-j*.060,.245-j*.044);\n float d=roundedBox(x,h,.071-j*.012)*s,angle=atan(x.y,x.x+1e-8);\n float moving=.32+.68*pow(.5+.5*cos(angle*2.-t+j*1.4),3.);\n vec3 col=mix(a,b,.5+.5*cos(j*1.6+angle));\n float wall=roundedBox(x-vec2(.003,-.007),h,.071-j*.012)*s;\n rgb+=col*exp(-wall*wall/.00029)*.065*(.3+.7*moving);\n rgb+=col*lightLine(d,.0018)*(2.2+9.*moving)*swParam_power;\n rgb+=mix(col,vec3(1),.45)*lightLine(d+.00045,.00055)*(1.2+5.*moving)*swParam_power;}\n c=vec4(rgb,1);\n}",
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 101,
+          "channel": 0
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "name": "Image",
+      "code": "// @shaderwall hdr\n// @shaderwall channel0 data\n// @shaderwall param float speed 0.08 0 .2 \"Animation speed\"\n// @shaderwall param float scale 1 .65 1.25 \"Composition scale\"\n// @shaderwall param float power 1 .25 2 \"Light intensity\"\n// @shaderwall param enum palette 0 \"Palette\" \"Vapor\" \"Arcade\" \"Ultraviolet\"\n// @shaderwall param float bloom 0.34 0 .7 \"Bloom scatter\"\n// @shaderwall param float shape 1.0 .5 1.5 \"Bloom falloff\"\n// @shaderwall param float radius 12 2 24 \"Bloom extent (% of height)\"\n// @shaderwall preset \"Vapor\"\n// @shaderwall preset \"Arcade\" palette 1\n// @shaderwall preset \"Ultraviolet\" palette 2\nvec3 cubicLevel(vec2 uv, int lod) {\n    vec2 size = vec2(textureSize(iChannel0,lod));\n    vec2 p = uv*size-0.5;\n    vec2 cell = floor(p), f = p-cell, a = 1.0-f;\n    vec2 w0 = a*a*a/6.0, w3 = f*f*f/6.0;\n    vec2 w1 = (4.0-6.0*f*f+3.0*f*f*f)/6.0;\n    vec2 w2 = 1.0-w0-w1-w3;\n    vec2 lo = w0+w1, hi = w2+w3;\n    vec2 x = (cell-0.5+w1/lo)/size;\n    vec2 y = (cell+1.5+w3/hi)/size;\n    float k = float(lod);\n    vec3 left = mix(textureLod(iChannel0,x,k).rgb,\n                    textureLod(iChannel0,vec2(x.x,y.y),k).rgb,hi.y);\n    vec3 right = mix(textureLod(iChannel0,vec2(y.x,x.y),k).rgb,\n                     textureLod(iChannel0,y,k).rgb,hi.y);\n    return mix(left,right,hi.x);\n}\nvec3 multiscale(vec2 uv) {\n    vec2 size = vec2(textureSize(iChannel0,0));\n    // Largest contributing texel is approximately radius percent of image height.\n    // Fractional cutoff crossfades the last octave without fractional-LOD cubic sampling.\n    float maxLevel = floor(log2(min(size.x,size.y)));\n    float last = min(maxLevel,max(1.0,log2(size.y*swParam_radius*0.01)));\n    vec3 sum = vec3(0); float total = 0.0, w = 1.0;\n    for(int k=1;k<=14;++k) {\n        if(float(k)>ceil(last)) break;\n        float weight = w*clamp(last-float(k)+1.0,0.0,1.0);\n        sum += weight*cubicLevel(uv,k);\n        total += weight;\n        w *= swParam_shape;\n    }\n    return total>0.0 ? sum/total : textureLod(iChannel0,uv,0.0).rgb;\n}\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec3 scene=textureLod(iChannel0,uv,0.0).rgb;\n    if(swParam_bloom<=0.0 || min(iChannelResolution[0].x,iChannelResolution[0].y)<2.0) {\n        c=vec4(scene,1.0); return;\n    }\n    // Energy-redistributing scatter. A constant field stays unchanged at every setting.\n    c=vec4(mix(scene,multiscale(uv),swParam_bloom),1.0);\n}\n",
+      "inputs": [
+        {
+          "id": 101,
+          "channel": 0,
+          "ctype": "buffer",
+          "sampler": {
+            "filter": "mipmap",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": []
+    }
+  ]
+}

@@ -34,8 +34,10 @@ inline std::vector<SourceRate> active_rates() {
             const auto hz = rational(r.Numerator, r.Denominator);
             if (!known(hz)) continue;
             const auto found = std::find_if(rates.begin(), rates.end(), [&](const SourceRate& item) { return same_source(item.name.c_str(), source.viewGdiDeviceName); });
-            if (found == rates.end()) rates.push_back({source.viewGdiDeviceName, hz});
-            else found->hz = merge(found->hz, hz);
+            if (found == rates.end())
+                rates.push_back({source.viewGdiDeviceName, hz});
+            else
+                found->hz = merge(found->hz, hz);
         }
         return rates;
     }

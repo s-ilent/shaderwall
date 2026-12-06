@@ -14,4 +14,7 @@ build\validation\graph_inputs_policy_test.exe || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_graph_inputs.py || exit /b 1
 "%SHADERWALL_PYTHON%" tools\pack_wallpaper.py fixtures\graph-inputs.json -o build\validation\graph-inputs.swp --no-cache || exit /b 1
 build\validation\graph_inputs_abi_test.exe build\validation\graph-inputs.swp || exit /b 1
+"%SHADERWALL_PYTHON%" tools\test_culture.py || exit /b 1
+"%SHADERWALL_PYTHON%" tools\pack_wallpaper.py shaders\culture.json -o build\validation\culture.swp --no-cache || exit /b 1
+build\validation\culture_abi_test.exe build\validation\culture.swp || exit /b 1
 echo Graph validation complete. No desktop capture or foreground interaction.

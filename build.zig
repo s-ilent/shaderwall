@@ -149,6 +149,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "graph_abi_test", .wide = true },
         .{ .name = "graph_inputs_policy_test", .wide = false },
         .{ .name = "graph_inputs_abi_test", .wide = true },
+        .{ .name = "culture_abi_test", .wide = true },
         .{ .name = "hdr_abi_test", .wide = true },
         .{ .name = "hdr_portable_test", .wide = false },
         .{ .name = "hdr_swapchain_test", .wide = false },

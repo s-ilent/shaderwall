@@ -1,0 +1,48 @@
+{
+  "renderpass": [
+    {
+      "type": "common",
+      "code": "// Culture: Gray-Scott reaction diffusion. No external assets.\n// Coordinates and feedback are periodic, in simulation texels.\nivec2 wrapCell(ivec2 q, ivec2 n) { return (q+n)%n; }\nfloat hashCell(ivec2 q) {\n    uint h=uint(q.x)*1597334677u ^ uint(q.y)*3812015801u;\n    h=(h^(h>>16u))*2246822519u;\n    h=(h^(h>>13u))*3266489917u;\n    return float(h^(h>>16u))*(1.0/4294967296.0);\n}\n"
+    },
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "outputs": [
+        {
+          "id": 1
+        }
+      ],
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 1,
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "repeat",
+            "srgb": false,
+            "vflip": false
+          }
+        }
+      ],
+      "code": "// @shaderwall scale .25\n// @shaderwall format rg16f\n// @shaderwall channel0 data\nvec2 stateAt(ivec2 q, ivec2 n) { return texelFetch(iChannel0,wrapCell(q,n),0).rg; }\nvec2 seed(vec2 p, vec2 n) {\n    // A distributed initial condition avoids a long blank warm-up.\n    float spacing=clamp(min(n.x,n.y)/4.0,16.0,24.0);\n    vec2 grid=max(vec2(1),floor(n/spacing));\n    vec2 g=p/n*grid;\n    ivec2 cell=ivec2(floor(g));\n    vec2 jitter=vec2(hashCell(cell),hashCell(cell+ivec2(172,937)))-.5;\n    float radius=(.13+.10*hashCell(cell+ivec2(73,9)))*(24.0/spacing)*mix(.8,1.0,(spacing-16.0)/8.0);\n    float mask=1.0-smoothstep(radius*.65,radius,length(fract(g)-.5-jitter*.42));\n    return mix(vec2(1,0),vec2(.45,.30),mask);\n}\nvoid mainImage(out vec4 c, vec2 p) {\n    ivec2 n=ivec2(iResolution.xy), q=ivec2(p);\n    if (iFrame==0) { c=vec4(seed(p,vec2(n)),0,1); return; }\n    vec2 s=stateAt(q,n);\n    vec2 lap=-s;\n    lap+=.20*(stateAt(q+ivec2(1,0),n)+stateAt(q+ivec2(-1,0),n)+stateAt(q+ivec2(0,1),n)+stateAt(q+ivec2(0,-1),n));\n    lap+=.05*(stateAt(q+ivec2(1,1),n)+stateAt(q+ivec2(-1,1),n)+stateAt(q+ivec2(1,-1),n)+stateAt(q+ivec2(-1,-1),n));\n    float reaction=s.x*s.y*s.y;\n    vec2 rate=vec2(1.0,.5)*lap+vec2(-reaction+swParam_feed*(1.0-s.x),reaction-(swParam_feed+swParam_kill)*s.y);\n    s=clamp(s+swParam_step*rate,0.0,1.0);\n    // A small deterministic inoculation every few seconds keeps empty regions alive.\n    // It is frame-based, so pausing does not advance the simulation.\n    if (swParam_reseed!=0u && iFrame%180==0) {\n        ivec2 epoch=ivec2(iFrame/180,27);\n        vec2 center=vec2(hashCell(epoch),hashCell(epoch+ivec2(41,113)))*vec2(n);\n        vec2 d=abs(p-center); d=min(d,vec2(n)-d);\n        float m=1.0-smoothstep(2.0,5.0,length(d));\n        s=mix(s,vec2(.45,.30),m*.65);\n    }\n    if (iCursorValid!=0u && (iCursorButtons&1u)!=0u) {\n        vec2 d=abs(p-iCursor); d=min(d,vec2(n)-d);\n        float r=max(1.0,swParam_brush*min(iResolution.x,iResolution.y));\n        float m=1.0-smoothstep(r*.4,r,length(d));\n        s=mix(s,vec2(.35,.45),m*.75);\n    }\n    c=vec4(s,0,1);\n}\n"
+    },
+    {
+      "type": "image",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 1,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "repeat",
+            "srgb": false,
+            "vflip": false
+          }
+        }
+      ],
+      "code": "// @shaderwall encoding linear\n// @shaderwall channel0 data\n// @shaderwall param float feed .028 .018 .06 \"Feed\"\n// @shaderwall param float kill .055 .045 .07 \"Decay\"\n// @shaderwall param float step 1 .25 1 \"Simulation speed\"\n// @shaderwall param enum palette 0 \"Palette\" \"Verdigris\" \"Amber\" \"Porcelain\" \"Amethyst\"\n// @shaderwall param float relief .75 0 1.5 \"Line detail\"\n// @shaderwall param float brightness 1 .25 1.5 \"Brightness\"\n// @shaderwall param bool reseed true \"Occasional new colonies\"\n// @shaderwall param float brush .055 .02 .15 \"Brush radius\"\n// @shaderwall cursor\n// @shaderwall preset \"Verdigris\" feed .028 kill .055 palette 0 relief .75\n// @shaderwall preset \"Amber\" feed .030 kill .056 palette 1 relief .6\n// @shaderwall preset \"Porcelain\" feed .035 kill .060 palette 2 relief .85\n// @shaderwall preset \"Amethyst\" feed .028 kill .055 palette 3 relief .45\n// Four bilinear taps reconstruct a cubic B-spline. This suppresses grid\n// corners in isolines without increasing simulation resolution or storage.\nvec2 smoothState(vec2 uv) {\n    vec2 n=iChannelResolution[0].xy;\n    vec2 q=uv*n-.5, cell=floor(q), t=fract(q), t2=t*t, t3=t2*t;\n    vec2 w0=(1.0-t)*(1.0-t)*(1.0-t)/6.0;\n    vec2 w1=(3.0*t3-6.0*t2+4.0)/6.0;\n    vec2 w2=(-3.0*t3+3.0*t2+3.0*t+1.0)/6.0;\n    vec2 w3=t3/6.0;\n    vec2 g0=w0+w1, g1=w2+w3;\n    vec2 a=(cell-.5+w1/g0)/n, b=(cell+1.5+w3/g1)/n;\n    vec2 row0=mix(texture(iChannel0,a).rg,texture(iChannel0,vec2(b.x,a.y)).rg,g1.x);\n    vec2 row1=mix(texture(iChannel0,vec2(a.x,b.y)).rg,texture(iChannel0,b).rg,g1.x);\n    return mix(row0,row1,g1.y);\n}\n// Antialiased concentration isoline, expressed in chemical units.\nfloat contour(float f,float level,float width,float aa) {\n    return 1.0-smoothstep(width,width+aa,abs(f-level));\n}\nvoid mainImage(out vec4 c, vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec2 q=(p-.5*iResolution.xy)/iResolution.y;\n    vec2 s=smoothState(uv);\n    float f=clamp((1.0-s.x)*.72+s.y*.36,0.0,1.0);\n    float aa=max(fwidth(f),.0001);\n    float broad=smoothstep(.12,.50,f);\n    float fill=smoothstep(.26-aa,.26+aa,f);\n    float edge=contour(f,.26,.003,aa);\n    float fine=contour(f,.40,.002,aa);\n    // Broad off-centre field breaks the uniformity, without modifying feedback\n    // or remapping the cursor. Preserve a quieter left edge for desktop icons.\n    float focus=exp(-dot((uv-vec2(.66,.48))*vec2(1.65,1.1),(uv-vec2(.66,.48))*vec2(1.65,1.1)));\n    float sweep=.5+.5*sin(q.x*1.7+q.y*2.0+.7*sin(q.y*3.0));\n    float weight=.28+.72*focus;\n    vec3 rgb;\n    if(swParam_palette==0) {\n        // Dark enamel: jade fields and a muted metallic ink line.\n        vec3 bg=mix(vec3(.0025,.006,.009),vec3(.006,.018,.022),sweep);\n        vec3 ink=mix(vec3(.008,.035,.038),vec3(.026,.11,.087),sweep);\n        rgb=mix(bg,ink,broad*.8)*(.65+.35*focus);\n        rgb+=edge*mix(vec3(.018,.085,.075),vec3(.24,.17,.055),sweep)*weight*swParam_relief;\n        rgb+=fine*vec3(.015,.05,.055)*weight*swParam_relief;\n    } else if(swParam_palette==1) {\n        // Matte gold and charcoal, with a single fine engraved edge.\n        vec3 bg=mix(vec3(.009,.006,.004),vec3(.016,.011,.007),sweep);\n        vec3 ink=mix(vec3(.034,.018,.008),vec3(.17,.081,.018),sweep);\n        rgb=mix(bg,ink,fill*.7)*weight;\n        rgb+=edge*vec3(.32,.20,.065)*weight*swParam_relief;\n    } else if(swParam_palette==2) {\n        // Blue-black print: pale blue ink and restrained secondary contours.\n        vec3 bg=mix(vec3(.004,.009,.02),vec3(.012,.027,.049),sweep);\n        rgb=bg+broad*vec3(.008,.019,.030)*weight;\n        rgb+=edge*mix(vec3(.040,.09,.16),vec3(.25,.36,.42),sweep)*weight*swParam_relief;\n        rgb+=fine*vec3(.05,.09,.14)*weight*swParam_relief;\n    } else {\n        // Diffuse spectral colour washes with a soft, narrow membrane.\n        vec3 bg=mix(vec3(.004,.003,.014),vec3(.012,.006,.028),sweep);\n        vec3 wash=mix(vec3(.017,.033,.11),vec3(.13,.019,.072),sweep);\n        rgb=bg+broad*wash*weight;\n        rgb+=edge*mix(vec3(.07,.19,.32),vec3(.27,.055,.18),sweep)*weight*swParam_relief;\n        rgb+=exp(-abs(f-.26)*18.0)*wash*.35*weight;\n    }\n    c=vec4(clamp(rgb*swParam_brightness,0.0,1.0),1.0);\n}\n"
+    }
+  ]
+}

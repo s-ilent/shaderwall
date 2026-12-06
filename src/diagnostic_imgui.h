@@ -2,6 +2,7 @@
 #include "diagnostic_model.h"
 #include "theme_imgui.h"
 #include "editor_layout.h"
+#include "ui_imgui.h"
 #include <cstdio>
 namespace swdiag {
 inline ImU32 ink(swtheme::RGB c) { return ImGui::ColorConvertFloat4ToU32(swtheme::color(c)); }
@@ -18,12 +19,13 @@ inline void right_caption(const char* text) {
 // Cards use actual ImGui text, no bitmap mockup. Peak/target remains available as
 // a secondary series, while the latest measured value gets visual priority.
 template <class F, class G>
-inline int plot(const char* title, const char* unit, const char* secondaryLabel, const std::deque<Sample>& data, uint64_t end, F first, G second, double floor, const swtheme::Palette& c) {
+inline int plot(const char* title, const char* unit, const char* secondaryLabel, const std::deque<Sample>& data, uint64_t end, F first, G second, double floor, const swtheme::Palette& c, const char* help = nullptr) {
     int vertices = 0;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, swtheme::color(c.surface));
     ImGui::PushID(title);
     if (ImGui::BeginChild("##metric", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar)) {
         ImGui::TextDisabled("%s", title);
+        swui::help_tip(help);
         const double latest = first(data.back().row), other = second(data.back().row);
         ImGui::PushFont(swtheme::semiboldFont, 30);
         if (latest >= 0)
@@ -118,7 +120,8 @@ inline swtheme::RGB state_color(State s, const swtheme::Palette& c) {
     }
 }
 inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c) {
-    ImGui::TextUnformatted("Suspension history");
+    ImGui::TextUnformatted("Pause history");
+    swui::help_tip("Rendering and pause states recorded over the last 120 seconds.");
     auto pos = ImGui::GetCursorScreenPos();
     float w = std::max(1.f, ImGui::GetContentRegionAvail().x), h = ImGui::GetFontSize() * .85f;
     ImGui::Dummy(ImVec2(w, h));
@@ -156,9 +159,9 @@ inline int graphs(const History& history, unsigned slot, uint64_t end, const swt
         return 0;
     }
     const auto& data = history.series[slot];
-    int vertices = plot("Presentation rate", "FPS", "Target", data, end, [](const Row& v) { return v.fps; }, [](const Row& v) { return v.target; }, 1., c);
-    vertices += plot("GPU execution time", "ms/frame", "Peak", data, end, [](const Row& v) { return v.gpuMean; }, [](const Row& v) { return v.gpuMax; }, .01, c);
-    vertices += plot("CPU draw-start interval", "ms", "Peak", data, end, [](const Row& v) { return v.intervalMean; }, [](const Row& v) { return v.intervalMax; }, 1., c);
+    int vertices = plot("Presentation rate", "FPS", "Target", data, end, [](const Row& v) { return v.fps; }, [](const Row& v) { return v.target; }, 1., c, "Number of wallpaper frames presented per second.");
+    vertices += plot("GPU execution time", "ms/frame", "Peak", data, end, [](const Row& v) { return v.gpuMean; }, [](const Row& v) { return v.gpuMax; }, .01, c, "Time spent executing wallpaper GPU commands, excluding desktop composition.");
+    vertices += plot("CPU draw-start interval", "ms", "Peak", data, end, [](const Row& v) { return v.intervalMean; }, [](const Row& v) { return v.intervalMax; }, 1., c, "Time between consecutive wallpaper draw starts. This is not display scanout timing.");
     timeline(data, end, c);
     return vertices;
 }

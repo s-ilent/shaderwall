@@ -2,6 +2,7 @@
 #include "cli.h"
 #include "win_handle.h"
 #include "resolution_policy.h"
+#include "session_log_win.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
 namespace swmulti_win {
 static_assert(swmulti::maxOutputs == swdiag::maxOutputs, "Profile and diagnostic output limits must agree");
@@ -1101,8 +1102,7 @@ inline int entry(int argc, wchar_t** argv) {
         quietLease = std::make_unique<SessionLease>(true);
         auto log = default_profile().parent_path() / L"session.log";
         fs::create_directories(log.parent_path());
-        FILE* f = nullptr;
-        if (_wfreopen_s(&f, log.c_str(), L"w", stdout) != 0 || _dup2(_fileno(stdout), _fileno(stderr)) != 0) throw std::runtime_error("Cannot open ShaderWall session log");
+        swlog::redirect(log);
         std::cout << std::unitbuf;
         std::wcout << std::unitbuf;
         FreeConsole();

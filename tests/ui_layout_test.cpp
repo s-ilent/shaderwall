@@ -1,11 +1,36 @@
 #include "ui_layout.h"
 #include "editor_scope.h"
+#include "session_log_model.h"
 #include <cassert>
 #include <iostream>
 #include <random>
 int main() {
     unsigned checks = 0;
     auto check = [&](bool b) {assert(b);++checks; };
+    {
+        const auto checkTail = [&](const std::string& bytes, bool truncated, const std::string& expected) {
+            const auto tail = swlog::tail(bytes, truncated);
+            check(tail.truncated == truncated);
+            check(tail.text == expected);
+        };
+        checkTail("", false, "");
+        checkTail("first\r\nsecond\r\n", false, "first\nsecond\n");
+        checkTail("\nfirst\nsecond\n", true, "first\nsecond\n");
+        checkTail("partial\nnext\n", true, "next\n");
+        checkTail("xlong line", true, "long line");
+        checkTail("xlong line\n", true, "long line\n");
+        checkTail(std::string("a\0\x01\tb\n", 6), false, "a??\tb\n");
+        checkTail("\n", true, "");
+        checkTail("", true, "");
+        for (std::size_t n = 1; n <= 128; ++n) {
+            const auto text = std::string(n, 'x') + "\nlast entry\r\n";
+            checkTail(text, true, "last entry\n");
+            checkTail("\n" + text, true, std::string(n, 'x') + "\nlast entry\n");
+        }
+        const auto longLine = std::string(swlog::maxBytes, 'x');
+        checkTail("x" + longLine, true, longLine);
+        checkTail("\n" + longLine, true, longLine);
+    }
     {
         using namespace swscope;
         Notices n;

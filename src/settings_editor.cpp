@@ -49,6 +49,7 @@ static void check(HRESULT hr, const char* message) {
 #include "library_win.h"
 #include "theme_imgui.h"
 #include "diagnostic_imgui.h"
+#include "session_log_win.h"
 #include "gallery_imgui.h"
 #include "editor_layout.h"
 #include "authored_color.h"
@@ -245,6 +246,8 @@ struct Editor {
     swdiag::History diagnosticHistory;
     unsigned diagnosticSlot = 0;
     bool diagnosticCollect = true, diagnosticLeaseActive = false;
+    bool logRead = false, logReadFailed = false;
+    std::optional<swlog::Tail> sessionLog;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
     ID3D11ShaderResourceView* headerMark = nullptr;
@@ -825,6 +828,44 @@ struct Editor {
         }
         import_dialog();
     }
+    fs::path session_log_path() const { return swsettings::default_path().parent_path() / L"session.log"; }
+    void refresh_session_log() {
+        logRead = true;
+        logReadFailed = false;
+        sessionLog.reset();
+        if (fixtureMode) return;
+        try {
+            sessionLog = swlog::read_tail(session_log_path());
+            if (error && status == "Could not read the session log.") {
+                status.clear();
+                notices.active.detail.clear();
+                error = false;
+            }
+        } catch (const std::exception& e) {
+            logReadFailed = true;
+            status = "Could not read the session log.";
+            notices.active.detail = e.what();
+            error = true;
+        }
+    }
+    void session_log_panel() {
+        swui::section("Session log");
+        if (!logRead) refresh_session_log();
+        if (logReadFailed)
+            swui::caption("Could not read the session log.");
+        else if (!sessionLog || sessionLog->text.empty())
+            swui::caption("No session log available.");
+        else {
+            if (sessionLog->truncated) swui::caption("Showing the most recent log entries.");
+            if (ImGui::BeginChild("##session-log", ImVec2(0, swui::dp(180)), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar)) {
+                if (appearance.mono) ImGui::PushFont(appearance.mono, 15);
+                ImGui::TextUnformatted(sessionLog->text.c_str());
+                if (appearance.mono) ImGui::PopFont();
+            }
+            ImGui::EndChild();
+        }
+        swui::row({swui::button("Refresh", [&] { refresh_session_log(); }, true, nullptr, "Read the latest session log entries."), swui::button("Copy log", [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status="Log copied.";notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, "Copy the displayed log entries to the clipboard."), swui::button("Open log folder", [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, "Could not open the log folder."); }, !fixtureMode, nullptr, "Open the folder containing the session log in File Explorer.")});
+    }
     void diagnostics_panel(int display = -1) {
         auto now = Clock::now();
         if (now >= diagnosticPoll) {
@@ -844,7 +885,7 @@ struct Editor {
             diagnosticLeaseActive = false;
         }
         auto current = [&](unsigned i) {const auto& h=diagnosticHistory.series[i];return !h.empty()&&h.back().tick==diagnosticHistory.last; };
-        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", "Not connected");
+        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", "No runtime connection");
         if (connected && display >= 0) {
             auto slot = diagnostic_for_display(display);
             if (slot)
@@ -860,40 +901,40 @@ struct Editor {
                         break;
                     }
             if (current(diagnosticSlot)) {
-                ImGui::SetNextItemWidth(-1);
-                if (ImGui::BeginCombo("##diagnostic-monitor", diagnosticHistory.series[diagnosticSlot].back().row.label)) {
-                    for (unsigned i = 0; i < swdiag::maxOutputs; ++i)
-                        if (current(i)) {
-                            ImGui::PushID(static_cast<int>(i));
-                            if (ImGui::Selectable(diagnosticHistory.series[i].back().row.label, i == diagnosticSlot)) diagnosticSlot = i;
-                            ImGui::PopID();
-                        }
-                    ImGui::EndCombo();
-                }
+                swui::form("diagnostic-display", {{"Display", [&](float width) {
+                                                       ImGui::SetNextItemWidth(width);
+                                                       if (ImGui::BeginCombo("##diagnostic-monitor", diagnosticHistory.series[diagnosticSlot].back().row.label)) {
+                                                           for (unsigned i = 0; i < swdiag::maxOutputs; ++i)
+                                                               if (current(i)) {
+                                                                   ImGui::PushID(static_cast<int>(i));
+                                                                   if (ImGui::Selectable(diagnosticHistory.series[i].back().row.label, i == diagnosticSlot)) diagnosticSlot = i;
+                                                                   ImGui::PopID();
+                                                               }
+                                                           ImGui::EndCombo();
+                                                       }
+                                                   },
+                                                     "Choose the display to inspect."}});
             }
         }
-        if (swtheme::toggle("Collect GPU timing", &diagnosticCollect, palette)) diagnosticPoll = {};
+        const bool collect = diagnosticCollect;
+        swui::form("diagnostic-timing", {swui::toggle("Collect GPU timing", diagnosticCollect, "Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead.")});
+        if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
-            ImGui::TextDisabled("%s", diagnosticLeaseActive ? "Timing collection active" : "Timing collection inactive / waiting");
+            ImGui::TextDisabled("%s", !diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
+                                                                                                         : "Waiting for samples...");
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
         } else
-            ImGui::TextWrapped("No fresh diagnostics for this display/profile.");
+            ImGui::TextWrapped("No recent measurements available.");
         if (swui::disclosure("Measurement details")) {
-            ImGui::TextWrapped("One-second snapshots. Accent = measured/mean; muted = target/peak. Missing samples appear as gaps. GPU execution excludes desktop composition. CPU draw-start interval is not scanout timing. Extra timing collection expires automatically when this page is closed, minimised, or collection is disabled.");
+            ImGui::TextWrapped("Measurements are collected in one-second intervals. Missing samples appear as gaps. GPU execution time excludes desktop composition. CPU draw-start intervals do not measure display scanout. Additional GPU timing collection stops when Diagnostics is no longer visible.");
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics(false).font);
                 ImGui::TextWrapped("%s", diagnosticText->c_str());
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        if (ImGui::Button("Retry saved live update")) action([&] {if(dirty())throw std::runtime_error("Save or discard edits first");status=sweditor::notify(config)?"Live update requested.":"No eligible engine for this profile."; });
-        ImGui::SameLine();
-        if (ImGui::Button("Clear history")) {
-            diagnosticHistory.clear();
-            diagnosticText.reset();
-            diagnosticLeaseActive = false;
-            diagnosticPoll = {};
-        }
+        swui::row({swui::button("Retry update", [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status=u8"Saved · Update requested"; }, "Could not request an update."); }, original.has_value() && !dirty() && !fixtureMode, nullptr, "Ask the running ShaderWall instance to reload the saved profile."), swui::button("Clear history", [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, "Clear the recorded measurements in this window.")});
+        if (display < 0) session_log_panel();
     }
 
     void launch() {
@@ -1349,6 +1390,7 @@ struct Editor {
             if (activeDisplay != id) {
                 preview.reset();
                 galleryCache.clear();
+                if (id == "diagnostics") logRead = false;
                 activeDisplay = id;
             }
             if (tab == 0) {
@@ -1387,6 +1429,33 @@ struct Editor {
     }
 };
 // Private directory and app-owned WARP surface; no user library access.
+void session_log_self_test() {
+    auto root = fs::temp_directory_path() / fs::u8path("ShaderWall-log-" + swlibrary::new_id());
+    if (!fs::create_directory(root)) throw std::runtime_error("Cannot create private log test directory");
+    struct Clean {
+        fs::path path;
+        ~Clean() {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    } clean{root};
+    const auto path = root / L"session.log";
+    if (swlog::read_tail(path)) throw std::runtime_error("Missing log returned data");
+    struct Writer {
+        int fd;
+        ~Writer() { _close(fd); }
+    } writer{swlog::open_writer(path)};
+    auto write = [&](const std::string& text) { if (_write(writer.fd, text.data(), static_cast<unsigned>(text.size())) != static_cast<int>(text.size())) throw std::runtime_error("Cannot write test log"); };
+    write("First line\nSecond line\n");
+    auto first = swlog::read_tail(path);
+    if (!first || first->truncated || first->text != "First line\nSecond line\n") throw std::runtime_error("Concurrent log read failed");
+    write(std::string(swlog::maxBytes + 1, 'x') + "\nLatest line\n");
+    auto recent = swlog::read_tail(path);
+    if (!recent || !recent->truncated || recent->text != "Latest line\n") throw std::runtime_error("Bounded concurrent log read failed");
+    write("Next line\n");
+    auto next = swlog::read_tail(path);
+    if (!next || next->text != "Latest line\nNext line\n") throw std::runtime_error("Log refresh failed");
+}
 void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     auto root = fs::temp_directory_path() / fs::u8path("ShaderWall-library-" + swlibrary::new_id());
     if (!fs::create_directory(root)) throw std::runtime_error("Cannot create private library test directory");
@@ -1863,7 +1932,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             if (swdiag::request(probe)) throw std::runtime_error("Diagnostics request survived engine");
             preview_self_test(state.dev.Get(), state.ctx.Get());
-            if (exportDir.empty()) library_self_test(state.dev.Get(), state.ctx.Get(), offlineTest);
+            if (exportDir.empty()) {
+                library_self_test(state.dev.Get(), state.ctx.Get(), offlineTest);
+                session_log_self_test();
+            }
             swtheme::Preferences themeCheck;
             themeCheck.scale = 1.25;
             swtheme::apply(themeCheck, false, 1.5f);

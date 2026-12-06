@@ -1,69 +1,41 @@
 #pragma once
-#include <array>
-#include <cstddef>
-#include <string>
-#include <utility>
+// Product adapter over the portable notices and footer. ShaderWall names five
+// scopes; the generic layer only knows how many there are.
+#include "ui/ui_notices.h"
 namespace swscope {
 enum class Scope { Desktop,
     Screensaver,
     Appearance,
     Library,
     Diagnostics };
-inline Scope page(int selection, int displays) noexcept {
-    if (selection == displays + 1) return Scope::Library;
-    if (selection == displays + 2) return Scope::Screensaver;
-    if (selection == displays + 3) return Scope::Appearance;
-    if (selection == displays + 4) return Scope::Diagnostics;
-    return Scope::Desktop;
-}
 inline bool editable(Scope s) noexcept {
     return s == Scope::Desktop || s == Scope::Screensaver || s == Scope::Appearance;
 }
-struct Notice {
-    std::string text, detail;
-    bool error = false;
-};
+constexpr std::size_t slot(Scope s) noexcept { return static_cast<std::size_t>(s); }
+using Notice = swui::Notice;
 // The active object stays at a stable address for the editor's frame-local
 // references. Temporarily routed operations cannot overwrite another scope.
-class Notices {
-    std::array<Notice, 5> saved{};
-    Scope scope = Scope::Desktop;
-
+class Notices : public swui::Notices<5> {
   public:
-    Notice active;
-    Scope current() const noexcept { return scope; }
-    void select(Scope s) noexcept {
-        if (s == scope) return;
-        std::swap(active, saved[static_cast<std::size_t>(scope)]);
-        scope = s;
-        std::swap(active, saved[static_cast<std::size_t>(scope)]);
-    }
+    void select(Scope s) noexcept { swui::Notices<5>::select(slot(s)); }
+    // A scope-typed guard over the inherited portable one.
     class Guard {
         Notices& owner;
         Scope previous;
 
       public:
-        Guard(Notices& n, Scope s) noexcept : owner(n), previous(n.current()) { n.select(s); }
+        Guard(Notices& n, Scope s) noexcept : owner(n), previous(static_cast<Scope>(n.current())) { n.select(s); }
         ~Guard() { owner.select(previous); }
         Guard(const Guard&) = delete;
         Guard& operator=(const Guard&) = delete;
     };
 };
-struct Footer {
-    bool controls = false, apply = false, revert = false;
-    std::string text;
-};
-inline Footer footer(Scope scope, const Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
-    const bool controls = editable(scope);
-    Footer f{controls, controls && available && (modified || newProfile || repair), controls && modified, notice.text};
-    if (notice.error) return f;
-    if (controls && repair)
-        f.text = "The saved screensaver settings are invalid. Apply to replace them.";
-    else if (controls && modified)
-        f.text = restart ? u8"Unsaved changes · Restart required" : "Unsaved changes";
-    else if (controls && newProfile)
-        f.text = "Apply to create the profile.";
-    return f;
+using Footer = swui::Footer;
+inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
+    static const swui::FooterWords words{
+        "Unsaved changes", u8"Unsaved changes · Restart required", "Apply to create the profile.",
+        "The saved screensaver settings are invalid. Apply to replace them."};
+    return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words);
 }
 inline const char* discard_message(Scope scope) noexcept {
     switch (scope) {

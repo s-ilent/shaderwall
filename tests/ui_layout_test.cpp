@@ -39,13 +39,11 @@ int main() {
         status = "desktop";
         error = true;
         n.active.detail = "desktop detail";
-        for (int displays = 0; displays <= 16; ++displays) {
-            for (int i = 0; i <= displays; ++i) check(page(i, displays) == Scope::Desktop);
-            check(page(displays + 1, displays) == Scope::Library);
-            check(page(displays + 2, displays) == Scope::Screensaver);
-            check(page(displays + 3, displays) == Scope::Appearance);
-            check(page(displays + 4, displays) == Scope::Diagnostics);
-        }
+        // Routing is by scope, which is the enumeration value; the host decides
+        // which page maps to which scope.
+        check(slot(Scope::Desktop) == 0 && slot(Scope::Diagnostics) == 4);
+        check(editable(Scope::Desktop) && editable(Scope::Screensaver) && editable(Scope::Appearance));
+        check(!editable(Scope::Library) && !editable(Scope::Diagnostics));
         {
             Notices::Guard library(n, Scope::Library);
             check(status.empty() && !error && n.active.detail.empty());
@@ -69,7 +67,7 @@ int main() {
             for (unsigned mask = 0; mask < 64; ++mask) {
                 const bool modified = mask & 1, available = mask & 2, fresh = mask & 4, repair = mask & 8, restart = mask & 16, failed = mask & 32;
                 const bool settings = scope == Scope::Desktop || scope == Scope::Screensaver || scope == Scope::Appearance;
-                const auto result = footer(scope, Notice{"message", "detail", failed}, modified, available, fresh, repair, restart);
+                const auto result = footer(scope, swscope::Notice{"message", "detail", failed}, modified, available, fresh, repair, restart);
                 check(result.controls == settings);
                 check(result.apply == (settings && available && (modified || fresh || repair)));
                 check(result.revert == (settings && modified));

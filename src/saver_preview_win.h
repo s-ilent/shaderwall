@@ -8,7 +8,9 @@
 namespace swspreview {
 struct View {
     void* p = nullptr;
-    ~View() { if (p) UnmapViewOfFile(p); }
+    ~View() {
+        if (p) UnmapViewOfFile(p);
+    }
 };
 inline swsaver::Config read(HANDLE inherited, size_t size) {
     swwin::Handle mapping(inherited);
@@ -36,7 +38,10 @@ inline void launch(const std::filesystem::path& exe, const swsaver::Config& cfg,
     std::vector<unsigned char> storage(size);
     auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
     if (!InitializeProcThreadAttributeList(attrs, 1, 0, &size)) throw std::runtime_error("Cannot initialise screensaver launch attributes");
-    struct Cleanup { LPPROC_THREAD_ATTRIBUTE_LIST p; ~Cleanup() { DeleteProcThreadAttributeList(p); } } cleanup{attrs};
+    struct Cleanup {
+        LPPROC_THREAD_ATTRIBUTE_LIST p;
+        ~Cleanup() { DeleteProcThreadAttributeList(p); }
+    } cleanup{attrs};
     if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &readable, sizeof readable, nullptr, nullptr)) throw std::runtime_error("Cannot restrict screensaver inherited handles");
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof si;

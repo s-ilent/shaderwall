@@ -21,8 +21,14 @@ class HoverDelay {
         }
         return now - entered >= std::chrono::milliseconds(500);
     }
-    void end_frame() noexcept { if (!seen) clear(); }
-    void clear() noexcept { id = 0; seen = false; entered = {}; }
+    void end_frame() noexcept {
+        if (!seen) clear();
+    }
+    void clear() noexcept {
+        id = 0;
+        seen = false;
+        entered = {};
+    }
     std::uint32_t target() const noexcept { return id; }
 };
 }

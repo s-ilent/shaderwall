@@ -88,6 +88,15 @@ struct Budget {
             rate = ceiling;
         return rate != old;
     }
+    // Preserve sampled GPU cost across a display mode change.
+    bool recap(double maxFps) noexcept {
+        if (ceiling == maxFps) return false;
+        ceiling = maxFps;
+        const double old = rate;
+        rate = sampled && enabled() ? std::min(rate, ceiling) : ceiling;
+        cheap = 0;
+        return rate != old;
+    }
     bool floor_limited() const noexcept { return sampled && estimate * .25 > limit; }
 };
 // Equal-share water filling, respecting optional local limits (zero = no local cap).

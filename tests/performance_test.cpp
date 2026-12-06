@@ -16,6 +16,18 @@ int main() {
     for (auto x : {"x", ".exe", "a.exe;", ";a.exe", "a.exe;;b.exe", "C:\\game.exe", "a/b.exe", "*.exe", "a.exe ", " a.exe", "a\t.exe", "a.dll"}) test(reject(x));
     test(reject(std::string(4097, 'x')));
     Budget b;
+    b.reset(120, 0);
+    test(b.recap(60) && b.rate == 60);
+    test(b.recap(120) && b.rate == 120);
+    b.reset(120, 50);
+    test(b.observe(1, 1) && b.rate == 50);
+    test(!b.recap(60) && b.rate == 50 && b.estimate == 1);
+    test(!b.recap(120) && b.rate == 50);
+    test(b.recap(30) && b.rate == 30 && b.lastSample == 1);
+    test(!b.recap(120) && b.rate == 30);
+    test(swrefresh::effective(120, 60) == 60);
+    test(swrefresh::effective(120, 144) == 120);
+    test(swrefresh::effective(120, 0) == 60);
     b.reset(20, 50);
     test(b.enabled() && b.rate == 20);
     test(b.observe(0, 10) && b.rate == 5);

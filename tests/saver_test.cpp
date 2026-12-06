@@ -18,6 +18,12 @@ int main() {
     for (auto a : std::vector<std::vector<std::wstring>>{{L"/p"}, {L"/p:0"}, {L"/p:-1"}, {L"/p:0x"}, {L"/p:xyz"}, {L"/s", L"1"}, {L"/a"}, {L"/c:"}, {L"/p:1", L"2"}, {L"/p:99999999999999999999999999999999"}}) rejects([&] { parse_args(a); });
     auto c = parse("version=2\n");
     ok(c.fps == 20 && c.scale == .5 && c.allowHDR && c.packedHDR && c.shader.empty());
+    for (double fps : {60., 120., 144., 240., 360., 1000.}) {
+        auto high = c;
+        high.fps = fps;
+        ok(parse(serialize(high)).fps == fps);
+    }
+    rejects([] { parse("version=2\nfps=1000.01\n"); });
     auto fp16 = parse("version=2\npacked_hdr=false\n");
     ok(!fp16.packedHDR && !same(c, fp16) && same(fp16, parse(serialize(fp16))));
     rejects([] { parse("version=2\npacked_hdr=1\n"); });

@@ -1169,7 +1169,7 @@ struct Editor {
         const auto extension = swlibrary::extension(path);
         const bool cursorKnown = parameterPath == path && parameterError.empty() && parameterStamp.has_value() && (extension == ".hlsl" || extension == ".swp");
         const bool exposureAvailable = parameterPath == path && parameterError.empty() && parameterExposure;
-        swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor, exposureAvailable);
+        swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
         if (!exposureAvailable && s.exposureEV != 0) swui::caption("Saved wallpaper brightness is inactive for this shader.");
         if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
             swui::caption("Windows HDR is disabled. Using SDR output.");
@@ -1218,6 +1218,17 @@ struct Editor {
         }
         if (!match || *match >= descriptions.size() || descriptions[*match].empty() || descriptions[*match] == label) return label;
         return descriptions[*match] + " (" + label + ")";
+    }
+    double display_refresh(int di) const {
+        if (di >= 0 && static_cast<size_t>(di) < displays.size()) return swrefresh::sanitize(displays[static_cast<size_t>(di)].refreshHz);
+        double highest = displays.empty() ? swrefresh::fallbackHz : 1.;
+        for (const auto& d : displays) highest = std::max(highest, swrefresh::sanitize(d.refreshHz));
+        return highest;
+    }
+    double saver_refresh() const {
+        double lowest = displays.empty() ? swrefresh::fallbackHz : swrefresh::maxFps;
+        for (const auto& d : displays) lowest = std::min(lowest, swrefresh::sanitize(d.refreshHz));
+        return lowest;
     }
     const char* runtime_state(int di) const {
         auto slot = diagnostic_for_display(di);
@@ -1388,7 +1399,7 @@ struct Editor {
         const auto path = fs::u8path(selection.shader);
         shader_parameters(path, selection.parameters);
         swui::section("Rendering");
-        swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps), swui::render_scale(saverDraft.scale), swui::allow_hdr(saverDraft.allowHDR)});
+        swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps, saver_refresh()), swui::render_scale(saverDraft.scale), swui::allow_hdr(saverDraft.allowHDR)});
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
@@ -1465,7 +1476,7 @@ struct Editor {
         tabs.push_back({"general", "General"});
         for (size_t i = 0; i < displays.size(); ++i) {
             auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), swui::NavigationGroup::Displays, std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + u8" · " + runtime_state(static_cast<int>(i))});
+            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), swui::NavigationGroup::Displays, std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz)});
         }
         tabs.push_back({"library", "Library"});
         tabs.push_back({"screensaver", "Screensaver"});

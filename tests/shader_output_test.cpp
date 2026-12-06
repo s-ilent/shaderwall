@@ -63,7 +63,7 @@ inline float halfToFloat(uint16_t h) {
 }
 
 struct Rendered {
-    std::vector<float> rgb;  // W*H*3, linear scene values before the display transform
+    std::vector<float> rgb; // W*H*3, linear scene values before the display transform
 };
 
 struct Device {
@@ -78,8 +78,8 @@ struct Device {
 
 void make(Device& d) {
     check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                            D3D11_SDK_VERSION, &d.dev, nullptr, &d.ctx),
-          "device");
+              D3D11_SDK_VERSION, &d.dev, nullptr, &d.ctx),
+        "device");
     const char vsrc[] =
         "float4 main(uint id:SV_VertexID):SV_Position{float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}";
     ComPtr<ID3DBlob> blob, errors;
@@ -123,10 +123,10 @@ Rendered render(Device& d, const std::string& source) {
     const auto wrapped = swnative::wrap(source, metadata);
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = D3DCompile(wrapped.data(), wrapped.size(), nullptr, nullptr, nullptr, "main", "ps_5_0",
-                                  D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+        D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
     if (FAILED(hr)) {
         std::string text = errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()),
-                                                static_cast<size_t>(errors->GetBufferSize()))
+                                        static_cast<size_t>(errors->GetBufferSize()))
                                   : std::string();
         throw std::runtime_error("shader compile failed: " + text);
     }
@@ -189,7 +189,7 @@ double mean(const Rendered& r) {
     for (float v : r.rgb) sum += v;
     return sum / double(r.rgb.size());
 }
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv) {
     try {
@@ -271,7 +271,7 @@ void mainImage(out float4 c,float2 p) {
             const auto source = shader_source::read(dir / "hdr-aurora.hlsl");
             const auto metadata = swcolor::authored_metadata(source);
             expect(metadata.description.color == swcolor::AuthoredColor::HDR_linear,
-                   "hdr-aurora is no longer authored as linear HDR");
+                "hdr-aurora is no longer authored as linear HDR");
             const auto packed = swparam::defaults(metadata.schema);
             size_t ribbon = 0, filament = 0, radiance = metadata.schema.parameters.size();
             for (size_t i = 0; i < metadata.schema.parameters.size(); ++i) {
@@ -293,11 +293,11 @@ void mainImage(out float4 c,float2 p) {
             // Intended linear ribbon (0.015, 0.12, 0.19) must arrive as linear.
             expect(std::fabs(as_float(ribbon, 0) - 0.01500f) < 0.002f, "hdr ribbon red is not the authored linear value");
             expect(std::fabs(as_float(ribbon, 1) - 0.12000f) < 0.004f,
-                   "hdr ribbon green is not the authored linear value");
+                "hdr ribbon green is not the authored linear value");
             expect(std::fabs(as_float(ribbon, 2) - 0.19000f) < 0.006f,
-                   "hdr ribbon blue is not the authored linear value");
+                "hdr ribbon blue is not the authored linear value");
             expect(std::fabs(as_float(filament, 0) - 0.10000f) < 0.004f,
-                   "hdr filament red is not the authored linear value");
+                "hdr filament red is not the authored linear value");
             expect(std::fabs(as_float(radiance, 0) - 2.f) < 1e-6f, "hdr radiance default changed");
         }
         std::cout << checks << " shader output assertions passed\n";

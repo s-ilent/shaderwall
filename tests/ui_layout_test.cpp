@@ -1,10 +1,62 @@
 #include "ui_layout.h"
+#include "editor_scope.h"
 #include <cassert>
 #include <iostream>
 #include <random>
 int main() {
     unsigned checks = 0;
     auto check = [&](bool b) {assert(b);++checks; };
+    {
+        using namespace swscope;
+        Notices n;
+        auto& status = n.active.text;
+        auto& error = n.active.error;
+        status = "desktop";
+        error = true;
+        n.active.detail = "desktop detail";
+        for (int displays = 0; displays <= 16; ++displays) {
+            for (int i = 0; i <= displays; ++i) check(page(i, displays) == Scope::Desktop);
+            check(page(displays + 1, displays) == Scope::Library);
+            check(page(displays + 2, displays) == Scope::Screensaver);
+            check(page(displays + 3, displays) == Scope::Appearance);
+            check(page(displays + 4, displays) == Scope::Diagnostics);
+        }
+        {
+            Notices::Guard library(n, Scope::Library);
+            check(status.empty() && !error && n.active.detail.empty());
+            status = "library";
+            {
+                Notices::Guard theme(n, Scope::Appearance);
+                status = "appearance";
+                error = true;
+                n.active.detail = "appearance detail";
+            }
+            check(status == "library" && !error);
+        }
+        check(status == "desktop" && error && n.active.detail == "desktop detail");
+        n.select(Scope::Appearance);
+        check(status == "appearance" && error && n.active.detail == "appearance detail");
+        n.select(Scope::Library);
+        check(status == "library" && !error);
+        n.select(Scope::Desktop);
+        check(status == "desktop" && error);
+        for (auto scope : {Scope::Desktop, Scope::Screensaver, Scope::Appearance, Scope::Library, Scope::Diagnostics})
+            for (unsigned mask = 0; mask < 64; ++mask) {
+                const bool modified = mask & 1, available = mask & 2, fresh = mask & 4, repair = mask & 8, restart = mask & 16, failed = mask & 32;
+                const bool settings = scope == Scope::Desktop || scope == Scope::Screensaver || scope == Scope::Appearance;
+                const auto result = footer(scope, Notice{"message", "detail", failed}, modified, available, fresh, repair, restart);
+                check(result.controls == settings);
+                check(result.apply == (settings && available && (modified || fresh || repair)));
+                check(result.revert == (settings && modified));
+                check(result.text == (failed || !settings ? "message" : repair ? "The saved screensaver settings are invalid. Apply to replace them."
+                                             : modified                        ? (restart ? u8"Unsaved changes · Restart required" : "Unsaved changes")
+                                             : fresh                           ? "Apply to create the profile."
+                                                                               : "message"));
+            }
+        check(std::string(discard_message(Scope::Desktop)) == "Discard unsaved desktop wallpaper settings?");
+        check(std::string(discard_message(Scope::Screensaver)) == "Discard unsaved screensaver settings?");
+        check(std::string(discard_message(Scope::Appearance)) == "Discard unsaved appearance settings?");
+    }
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> size(1, 300), weight(0, 2);
     for (unsigned k = 0; k < 2000; ++k) {

@@ -17,7 +17,7 @@ struct Slot {
     Item size;
     std::function<void(float)> draw;
 };
-inline void row(std::initializer_list<Slot> items) {
+inline void row(const std::vector<Slot>& items) {
     std::vector<Item> sizes;
     for (const auto& i : items) sizes.push_back(i.size);
     const auto gap = ImGui::GetStyle().ItemSpacing.x;
@@ -288,14 +288,14 @@ inline Slot status_slot(const std::string& text, swtheme::RGB color) {
     },
         80, 140);
 }
-inline float row_height(std::initializer_list<Slot> items) {
+inline float row_height(const std::vector<Slot>& items) {
     std::vector<Item> sizes;
     for (const auto& i : items) sizes.push_back(i.size);
     auto p = flow(ImGui::GetContentRegionAvail().x, ImGui::GetStyle().ItemSpacing.x, sizes);
     return p.empty() ? 0.f : float(p.back().line + 1) * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y;
 }
 template <class Draw>
-inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastDrawn, ImTextureID mark, const char* version, Draw&& draw, std::initializer_list<Slot> footer) {
+inline void workspace(const std::vector<Tab>& labels, int& selection, int& lastDrawn, ImTextureID mark, const char* version, Draw&& draw, const std::vector<Slot>& footer) {
     if (mark != ImTextureID_Invalid) {
         ImGui::Image(mark, ImVec2(dp(20), dp(20)));
         ImGui::SameLine();

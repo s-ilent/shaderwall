@@ -55,6 +55,7 @@ static void check(HRESULT hr, const char* message) {
 #include "display_controls.h"
 #include "parameter_controls.h"
 #include "saver_policy.h"
+#include "editor_scope.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 namespace {
 void require(HRESULT hr, const char* message) {
@@ -118,8 +119,9 @@ inline bool tallExport = false;
 inline float exportScale = 1.f;
 
 struct Appearance {
-    swtheme::Preferences prefs;
+    swtheme::Preferences prefs, saved;
     fs::path path;
+    std::optional<std::string> original;
     std::optional<swtheme::Preferences> applied;
     bool light = false, appliedLight = false;
     float dpi = 0;
@@ -132,10 +134,9 @@ struct Appearance {
     }
     void setup(HWND hwnd, const fs::path& config, bool custom) {
         path = custom ? fs::path(config.wstring() + L".appearance.toml") : swsettings::default_path().parent_path() / L"appearance.toml";
-        std::error_code ec;
-        bool exists = fs::exists(path, ec);
-        if (ec) throw std::runtime_error("Cannot inspect appearance preferences");
-        if (exists) prefs = swtheme::load(path);
+        original = sweditor::snapshot(path);
+        if (original) prefs = swtheme::parse(*original);
+        saved = prefs;
         update(hwnd);
     }
     void update(HWND hwnd) {
@@ -210,7 +211,9 @@ struct Editor {
     HWND hwnd;
     Appearance& appearance;
     int section = 0, lastTab = -1;
-    bool discardSaver = false;
+    swscope::Scope discardScope = swscope::Scope::Desktop;
+    swscope::Notice detailsNotice;
+    bool closePrompt = false, closeApproved = false, closeError = false;
     fs::path config, dir;
     bool custom = false, loaded = false;
     std::optional<std::string> original;
@@ -223,8 +226,9 @@ struct Editor {
     std::vector<Monitor> displays;
     std::vector<std::string> descriptions;
     std::vector<int> hdrStates;
-    std::string status;
-    bool error = false;
+    swscope::Notices notices;
+    std::string& status = notices.active.text;
+    bool& error = notices.active.error;
     Process start;
     std::unique_ptr<swpreview::Preview> preview;
     ID3D11Device* device = nullptr;
@@ -272,22 +276,47 @@ struct Editor {
         reload();
     }
     template <class F>
-    bool action(F&& fn) {
+    bool action(F&& fn, const char* summary = nullptr) {
         try {
+            const bool wasError = error;
+            const auto previous = wasError ? status : std::string{};
             fn();
+            if (wasError && status == previous) status.clear();
+            notices.active.detail.clear();
             error = false;
             return true;
         } catch (const std::exception& e) {
-            status = e.what();
+            status = summary ? summary : e.what();
+            notices.active.detail = summary ? e.what() : "";
             error = true;
             return false;
         }
     }
     bool dirty() const { return loaded && !swmulti::same(base, draft); }
     bool saver_dirty() const { return saverLoaded && !swsaver::same(saverBase, saverDraft); }
-    bool any_dirty() const { return dirty() || saver_dirty(); }
+    bool appearance_dirty() const { return !swtheme::same(appearance.saved, appearance.prefs); }
+    bool any_dirty() const { return dirty() || saver_dirty() || appearance_dirty(); }
+    bool save_appearance() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
+        return action([&] {
+            sweditor::assert_unchanged(appearance.path, appearance.original);
+            auto bytes = swtheme::serialize(appearance.prefs);
+            swsettings::atomic_save_bytes(appearance.path, bytes);
+            appearance.original = std::move(bytes);
+            appearance.saved = appearance.prefs;
+            status = "Appearance saved";
+        },
+            "Could not save appearance settings.");
+    }
+    bool revert_appearance() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
+        appearance.prefs = appearance.saved;
+        notices.active = {};
+        return true;
+    }
     bool saver_page_selected() const { return section == static_cast<int>(displays.size()) + 2; }
     bool reload_saver() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         const bool ok = action([&] {
             auto bytes = sweditor::snapshot(saverPath);
             swsaver::Config next;
@@ -306,12 +335,14 @@ struct Editor {
             saverRepair = !warning.empty();
             saverWarning = std::move(warning);
             preview.reset();
-            status = saverOriginal ? "Screensaver settings loaded." : "No screensaver profile yet. Apply to create it.";
-        });
+            status.clear();
+        },
+            "Could not load screensaver settings.");
         if (!ok) saverWarning = status;
         return ok;
     }
     bool save_saver() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         return action([&] {
             if (!saverLoaded) throw std::runtime_error("Load screensaver settings first");
             swsaver::validate(saverDraft);
@@ -324,14 +355,19 @@ struct Editor {
             saverBase = saverDraft;
             saverRepair = false;
             saverWarning.clear();
-            status = "Screensaver settings saved. Used next time the screensaver starts.";
-        });
+            status = "Screensaver settings saved";
+        },
+            "Could not save screensaver settings.");
     }
     bool save_all_dirty() {
-        if (dirty() && !save()) return false;
-        return !saver_dirty() || save_saver();
+        bool ok = true;
+        if (dirty()) ok = save() && ok;
+        if (saver_dirty()) ok = save_saver() && ok;
+        if (appearance_dirty()) ok = save_appearance() && ok;
+        return ok;
     }
     bool reload() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
             auto bytes = sweditor::snapshot(config);
             swmulti::Config next;
@@ -343,8 +379,9 @@ struct Editor {
             base = next;
             draft = std::move(next);
             loaded = true;
-            status = original ? "Profile loaded." : "No profile yet. Save to create it.";
-        });
+            status.clear();
+        },
+            "Could not load wallpaper settings.");
     }
     inline std::string edid_monitor_name(const std::wstring& device) {
         DISPLAY_DEVICEW mon{};
@@ -419,6 +456,7 @@ struct Editor {
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
     bool save() {
+        swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
             if (!loaded) throw std::runtime_error("Load a valid profile first");
             sweditor::validate_paths(draft, config, dir);
@@ -429,10 +467,12 @@ struct Editor {
             original = std::move(bytes);
             base = draft;
             const bool signaled = live && sweditor::notify(config);
-            status = signaled ? "Saved; live update requested. See Diagnostics for acknowledgement."
-                : live        ? "Saved. Launch or restart ShaderWall to use these settings."
-                              : "Saved. Structural changes require restarting ShaderWall.";
-        });
+            swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
+            const bool absent = !owner.valid() && GetLastError() == ERROR_FILE_NOT_FOUND;
+            status = signaled ? u8"Saved · Update requested" : absent ? u8"Saved · ShaderWall is not running"
+                                                                      : u8"Saved · Restart required";
+        },
+            "Could not save wallpaper settings.");
     }
     void browse(swsettings::Settings& s, bool saverOnly = false) {
         action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",saverOnly?L"*.hlsl;*.dxbc;*.swp":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
@@ -1137,12 +1177,13 @@ struct Editor {
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
-        auto c = appearance.colors();
-        swui::form("appearance", {{"Palette", [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }}, swui::toggle("Custom accent", p.customAccent), {"Accent", [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }}, swui::toggle("Compact controls", p.compact), swui::range("UI scale (%)", p.scale, .85, 1.5, 100)});
-        swui::row({swui::button("Save appearance", [&] { action([&] {swsettings::atomic_save_bytes(appearance.path,swtheme::serialize(p));status="Appearance saved."; }); }, true, &c), swui::button("Reset", [&] { p = swtheme::Preferences{}; }), swui::button("Import...", [&] { action([&] {auto f=pick_theme(false);if(f){p=swtheme::load(*f);status="Appearance imported. Save appearance to persist.";} }); }), swui::button("Export...", [&] { action([&] {auto f=pick_theme(true);if(f){std::error_code ec;if(fs::equivalent(*f,config,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(config).lexically_normal())throw std::runtime_error("Choose a different file from your wallpaper profile");swsettings::atomic_save_bytes(*f,swtheme::serialize(p));status="Appearance exported.";} }); })});
+        swui::form("appearance", {{"Theme", [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, "Choose the appearance of the settings interface."}, swui::toggle("Custom accent", p.customAccent, "Override the theme's accent colour."), {"Accent colour", [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? "Colour used for selections, focus and primary controls." : "Enable Custom accent to change this colour."}, swui::toggle("Compact layout", p.compact, "Reduce spacing and control heights."), swui::range("UI scale (%)", p.scale, .85, 1.5, 100, "%.0f", "Adjust the size of text and controls independently of Windows display scaling.")});
+        swui::row({swui::button("Restore defaults", [&] { p = swtheme::Preferences{}; }, true, nullptr, "Restore ShaderWall's default appearance."), swui::button("Import theme...", [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, "Could not import theme."); }, true, nullptr, "Load appearance settings from a file."), swui::button("Export theme...", [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, "Could not export theme."); }, true, nullptr, "Save the current appearance settings to a file.")});
     }
     void draw() {
+        notices.select(swscope::page(section, static_cast<int>(displays.size())));
         if (seedLibrary) {
+            swscope::Notices::Guard scope(notices, swscope::Scope::Library);
             seedLibrary = false;
             libraryLoaded = true;
             action([&] {library=swlibrary::scan(library_root());seed_library(library);library=swlibrary::scan(library_root());queue_thumbnails(); });
@@ -1150,6 +1191,7 @@ struct Editor {
         pump_thumbnails();
         galleryCache.begin_frame();
         if (refreshRequested) {
+            swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
             refreshRequested = false;
             auto old = activeDisplay;
             if (refresh()) {
@@ -1163,11 +1205,14 @@ struct Editor {
                 lastTab = -1;
             }
         }
-        if (refreshLibraryPending) {
-            refreshLibraryPending = false;
-            action([&] { refresh_library(); });
+        {
+            swscope::Notices::Guard scope(notices, swscope::Scope::Library);
+            if (refreshLibraryPending) {
+                refreshLibraryPending = false;
+                action([&] { refresh_library(); }, "Could not refresh the Library.");
+            }
+            poll_import();
         }
-        poll_import();
         auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
@@ -1186,16 +1231,30 @@ struct Editor {
         tabs.push_back({"appearance", "Appearance", swui::NavigationGroup::Settings});
         tabs.push_back({"diagnostics", "Diagnostics", swui::NavigationGroup::Settings});
         if (section < 0 || static_cast<size_t>(section) >= tabs.size()) section = 0;
-        const bool saverPage = saver_page_selected();
-        const bool modified = saverPage ? saver_dirty() : dirty();
-        const bool canApply = saverPage ? saverLoaded && (modified || !saverOriginal.has_value() || saverRepair) : loaded && (modified || !original.has_value());
-        const std::string summary = error ? "Action failed" : saverPage && saverRepair ? "Invalid screensaver profile - Apply to replace"
-            : modified                                                                 ? (saverPage ? "Unsaved screensaver changes" : sweditor::live_compatible(base, draft) ? "Unsaved changes - live update available"
-                                                                                                                                                                             : "Unsaved changes - restart required")
-            : any_dirty()                                                              ? (saverPage ? "Unsaved desktop changes on another page" : "Unsaved screensaver changes on another page")
-                                                                                       : status;
-        const auto statusColor = error ? palette.error : any_dirty() || (saverPage && saverRepair) ? palette.warning
-                                                                                                   : palette.muted;
+        const auto scope = swscope::page(section, static_cast<int>(displays.size()));
+        notices.select(scope);
+        const bool desktop = scope == swscope::Scope::Desktop, saver = scope == swscope::Scope::Screensaver, theme = scope == swscope::Scope::Appearance;
+        const bool modified = desktop ? dirty() : saver ? saver_dirty()
+                                                        : theme && appearance_dirty();
+        const auto footer = swscope::footer(scope, notices.active, modified, desktop ? loaded : saver ? saverLoaded
+                                                                                                      : theme,
+            desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, saver && saverRepair, desktop && modified && !sweditor::live_compatible(base, draft));
+        std::string summary = footer.text;
+        if (summary.empty() && scope == swscope::Scope::Library) summary = std::to_string(library.size()) + (library.size() == 1 ? " wallpaper" : " wallpapers");
+        if (summary.empty() && scope == swscope::Scope::Diagnostics) {
+            swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
+            if (owner.valid()) summary = "ShaderWall running";
+        }
+        const auto statusColor = error ? palette.error : modified || (saver && saverRepair) ? palette.warning
+                                                                                            : palette.muted;
+        std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
+        if (!notices.active.detail.empty()) actions.push_back(swui::button("Details", [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, "Show additional information about this message."));
+        if (footer.controls) {
+            actions.push_back(swui::button("Revert", [&, scope] { discardScope = scope; ImGui::OpenPopup("Discard changes?"); }, footer.revert, nullptr, footer.revert ? "Discard unsaved changes and restore saved settings." : nullptr));
+            const char* help = desktop ? "Save all desktop wallpaper settings, including changes made on other display pages." : saver ? "Save settings for the next time the screensaver starts."
+                                                                                                                                       : "Save the current appearance settings.";
+            actions.push_back(swui::button("Apply", [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? help : nullptr));
+        }
         swui::workspace(tabs, section, lastTab, reinterpret_cast<ImTextureID>(headerMark), SW_VERSION_LABEL, [&](int tab) {
             auto id = tabs.at(static_cast<size_t>(tab)).id;
             if (activeDisplay != id) {
@@ -1214,22 +1273,34 @@ struct Editor {
             else if (tab == static_cast<int>(displays.size()) + 4)
                 diagnostics_panel();
             else
-                display_page(tab - 1);
-        },
-            {swui::status_slot(summary, statusColor), swui::button("Details", [&] { ImGui::OpenPopup("Status details"); }), swui::button("Reload", [&] {if(saverPage?saver_dirty():dirty()){discardSaver=saverPage;ImGui::OpenPopup("Discard changes?");}else if(saverPage)reload_saver();else reload(); }), swui::button("Apply", [&] { if (saverPage) save_saver(); else save(); }, canApply, &palette)});
+                display_page(tab - 1); }, actions);
         if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted(discardSaver ? "Discard unsaved screensaver edits and reload?" : "Discard unsaved edits and reload the desktop profile?");
-            swui::row({swui::button("Discard", [&] {if(discardSaver?reload_saver():reload())ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
+            ImGui::TextUnformatted(swscope::discard_message(discardScope));
+            swui::row({swui::button("Discard", [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
         ImGui::SetNextWindowSize(ImVec2(480 * scale, 260 * scale), ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal("Status details", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+        if (ImGui::BeginPopupModal("Error details", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
             if (ImGui::BeginChild("##message", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_None)) {
-                ImGui::TextWrapped("%s", summary.c_str());
-                if (summary != status) ImGui::TextWrapped("%s", status.c_str());
+                ImGui::TextWrapped("%s", detailsNotice.text.c_str());
+                ImGui::TextWrapped("%s", detailsNotice.detail.c_str());
             }
             ImGui::EndChild();
-            if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
+            swui::row({swui::button("Copy details", [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button("Close", [] { ImGui::CloseCurrentPopup(); })});
+            ImGui::EndPopup();
+        }
+        if (closePrompt) {
+            closePrompt = false;
+            closeError = false;
+            ImGui::OpenPopup("Unsaved changes");
+        }
+        if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Save your changes before closing ShaderWall Settings?");
+            if (dirty()) ImGui::BulletText("Desktop wallpaper settings");
+            if (saver_dirty()) ImGui::BulletText("Screensaver settings");
+            if (appearance_dirty()) ImGui::BulletText("Appearance settings");
+            if (closeError) ImGui::TextWrapped("Could not save all changes.");
+            swui::row({swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); }), swui::button("Discard", [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button("Save", [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
             ImGui::EndPopup();
         }
         ImGui::End();
@@ -1418,14 +1489,15 @@ struct Gui {
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mark;
     Editor* editor = nullptr;
     void process_close() {
+        if (editor && editor->closeApproved) {
+            close = true;
+            return;
+        }
         if (!std::exchange(closeRequested, false)) return;
         if (editor && editor->any_dirty()) {
-            const int answer = MessageBoxW(hwnd, L"Save desktop and screensaver changes before closing?", L"ShaderWall", MB_YESNOCANCEL | MB_ICONQUESTION);
-            if (answer != IDYES && answer != IDNO) return;
-            if (answer == IDYES && !editor->save_all_dirty()) {
-                MessageBoxW(hwnd, L"Could not save all changes. The window stays open. See Details for the error.", L"ShaderWall", MB_OK | MB_ICONERROR);
-                return;
-            }
+            editor->closePrompt = true;
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            return;
         }
         close = true;
     }
@@ -1788,6 +1860,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.saverDraft.fps = 25;
                     if (fixture.save_saver() || !fixture.saver_dirty() || sweditor::snapshot(fixture.saverPath) != std::optional<std::string>{"invalid"}) throw std::runtime_error("Screensaver external edit was overwritten");
                     if (!fixture.reload_saver() || !fixture.saverRepair || fixture.saver_dirty() || !fixture.save_saver() || fixture.saverRepair) throw std::runtime_error("Explicit screensaver recovery failed");
+                    const auto priorAppearance = fixture.appearance;
+                    fixture.appearance.path = fs::path(probe.wstring() + L".appearance.toml");
+                    decltype(cleanup) cleanAppearance{fixture.appearance.path};
+                    fixture.appearance.original.reset();
+                    fixture.appearance.saved = fixture.appearance.prefs;
+                    fixture.appearance.prefs.compact = !fixture.appearance.saved.compact;
+                    if (!fixture.appearance_dirty() || !fixture.any_dirty() || fixture.dirty() || fixture.saver_dirty() || !fixture.save_appearance() || fixture.appearance_dirty() || sweditor::snapshot(probe)) throw std::runtime_error("Independent appearance save failed");
+                    const auto savedAppearance = fixture.appearance.saved;
+                    fixture.appearance.prefs.scale = savedAppearance.scale == 1.25 ? 1. : 1.25;
+                    if (!fixture.revert_appearance() || !swtheme::same(savedAppearance, fixture.appearance.prefs)) throw std::runtime_error("Appearance revert failed");
+                    swsettings::atomic_save_bytes(fixture.appearance.path, "external");
+                    fixture.appearance.prefs.compact = !savedAppearance.compact;
+                    if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
+                    fixture.appearance = priorAppearance;
                 }
                 // The window procedure queues state changes only. It must
                 // not run a frame or show a save dialog from a nested message.
@@ -1944,6 +2030,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             try {
                 state.appearance.setup(hwnd, config, custom);
             } catch (const std::exception& e) {
+                swscope::Notices::Guard scope(model.notices, swscope::Scope::Appearance);
                 model.status = std::string("Appearance preferences ignored: ") + e.what();
                 model.error = true;
             }

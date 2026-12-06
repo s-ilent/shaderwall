@@ -1,0 +1,168 @@
+# ShaderWall bundled shader catalogue.
+#
+# This file describes the shader set that ships with the application. It is part
+# of the release, not of a user's profile: adding, renaming or updating a bundled
+# wallpaper means editing this file and the shader sources next to it, and no
+# profile in %LOCALAPPDATA%\ShaderWall needs to change. Profiles refer to an
+# entry by "bundled:<id>", which is resolved here at load time, so a bundled
+# update reaches every profile that names the id without touching their files.
+#
+# [default] is chosen when a profile stores an empty shader string. Both values
+# currently name the same entry, which is the shipped behaviour; naming an
+# HDR-authored source under hdr is a one-line change here.
+#
+# [[bundled]] entries are offered once in the wallpaper library. A title that
+# has already been offered is never offered again, so deleting one stays
+# deleted. Titles must be unique; ids must stay stable because profiles store
+# them, while a title may be reworded in a later release.
+
+version = 1
+
+[default]
+sdr = "aurora"
+hdr = "aurora"
+
+[[bundled]]
+id = "aurora"
+file = "aurora.hlsl"
+title = "Aurora"
+
+[[bundled]]
+id = "gradient"
+file = "gradient.hlsl"
+title = "Gradient"
+
+[[bundled]]
+id = "static-gradient"
+file = "static-gradient.hlsl"
+title = "Static Gradient"
+
+[[bundled]]
+id = "caustic-folds"
+file = "caustic-folds.hlsl"
+title = "Caustics: Folds"
+
+[[bundled]]
+id = "caustic-jacobian"
+file = "caustic-jacobian.hlsl"
+title = "Caustics: Jacobian"
+
+[[bundled]]
+id = "caustic-voronoi"
+file = "caustic-voronoi.hlsl"
+title = "Caustics: Voronoi"
+
+[[bundled]]
+id = "caustic-basin"
+file = "caustic-basin.hlsl"
+title = "Caustics: Basin"
+
+[[bundled]]
+id = "hdr-aurora"
+file = "hdr-aurora.hlsl"
+title = "Aurora HDR"
+
+[[bundled]]
+id = "silk"
+file = "silk.hlsl"
+title = "Silk"
+
+[[bundled]]
+id = "contour"
+file = "contour.hlsl"
+title = "Contour"
+
+[[bundled]]
+id = "mercury"
+file = "mercury.hlsl"
+title = "Mercury"
+
+[[bundled]]
+id = "phosphor"
+file = "phosphor.hlsl"
+title = "Phosphor"
+
+[[bundled]]
+id = "spectra-oil-slick"
+file = "spectra-oil-slick.hlsl"
+title = "Oil Slick"
+
+[[bundled]]
+id = "spectra-newton"
+file = "spectra-newton.hlsl"
+title = "Newton"
+
+[[bundled]]
+id = "spectra-fire"
+file = "spectra-fire.hlsl"
+title = "Fire"
+
+[[bundled]]
+id = "spectra-plasma"
+file = "spectra-plasma.hlsl"
+title = "Plasma"
+
+[[bundled]]
+id = "spectra-biolume"
+file = "spectra-biolume.hlsl"
+title = "Biolume"
+
+[[bundled]]
+id = "prism"
+file = "prism.hlsl"
+title = "Prism"
+
+[[bundled]]
+id = "vector"
+file = "vector.hlsl"
+title = "Vector"
+
+[[bundled]]
+id = "modular"
+file = "modular.hlsl"
+title = "Modular"
+
+[[bundled]]
+id = "interference"
+file = "interference.hlsl"
+title = "Interference"
+
+[[bundled]]
+id = "spectra-ferro"
+file = "spectra-ferro.hlsl"
+title = "Ferro"
+
+[[bundled]]
+id = "cirrus"
+file = "cirrus.hlsl"
+title = "Cirrus"
+
+[[bundled]]
+id = "horizon"
+file = "horizon.hlsl"
+title = "Horizon"
+
+[[bundled]]
+id = "paper"
+file = "paper.hlsl"
+title = "Paper"
+
+[[bundled]]
+id = "ambient"
+file = "ambient.hlsl"
+title = "Ambient"
+
+[[bundled]]
+id = "starfield"
+file = "starfield.hlsl"
+title = "Starfield"
+
+[[bundled]]
+id = "sky"
+file = "sky.hlsl"
+title = "Sky"
+
+[[bundled]]
+id = "orbit"
+file = "orbit.hlsl"
+title = "Orbit"

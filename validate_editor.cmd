@@ -12,8 +12,13 @@ build\validation\diagnostic_test.exe || exit /b 1
 build\validation\editor_layout_test.exe || exit /b 1
 build\validation\ui_layout_test.exe || exit /b 1
 build\validation\ui_imgui_test.exe || exit /b 1
+build\validation\defaults_config_test.exe build\bin\shaders || exit /b 1
 if not exist build\bin\ShaderWallSettings.exe (
  echo Build the settings editor with build.cmd or build_settings.cmd first.
+ exit /b 1
+)
+if not exist build\bin\defaults.toml (
+ echo build\bin is missing the bundled shader catalogue. Run build.cmd.
  exit /b 1
 )
 if not exist build\bin\shaders\static-gradient.glsl (

@@ -3,6 +3,7 @@
 // Win32 dependencies here; these operations are exercised by portable tests.
 #include "multi_settings.h"
 #include "parameter_file.h"
+#include "defaults_config.h"
 #include <optional>
 namespace sweditor {
 namespace fs = std::filesystem;
@@ -56,9 +57,16 @@ inline bool supported(const fs::path& p) {
     auto e = swmulti::fold(p.extension().u8string());
     return e == ".hlsl" || e == ".glsl" || e == ".json" || e == ".dxbc" || e == ".swp";
 }
-inline void validate_paths(const Config& c, const fs::path& profile, const fs::path& exe) {
+inline void validate_paths(const Config& c, const fs::path& profile, const fs::path& exe, const swdefaults::Config& catalog) {
     swmulti::validate(c);
-    auto check = [&](const Settings& s) {auto p=swsettings::resolve_shader(s,profile,exe);if(!supported(p)||!fs::is_regular_file(p))throw std::runtime_error("Missing or unsupported shader: "+p.u8string());swparam::validate_file_overrides(p,s.parameters); };
+    auto check = [&](const Settings& s) {
+        // An empty assignment falls back to the catalogue default for its mode;
+        // a bundled id must exist in the shipped catalogue.
+        const auto bundled = swsettings::is_bundled(s.shader) ? swdefaults::find(catalog, swsettings::bundled_id(s.shader), exe) : fs::path{};
+        auto p = swsettings::resolve_shader(s, profile, exe, swdefaults::default_payload(catalog, exe, s.hdr), bundled);
+        if (!supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Missing or unsupported shader: " + p.u8string());
+        swparam::validate_file_overrides(p, s.parameters);
+    };
     if (c.all) check(c.defaults);
     for (const auto& p : c.outputs) check(p.settings);
 }

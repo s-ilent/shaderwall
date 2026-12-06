@@ -117,10 +117,24 @@ class SettingsCLI(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(),original)
         self.assertFalse(list(self.root.glob('*.tmp')))
     def test_saved_default_remains_dynamic(self):
+        # The shipped catalogue, not the executable, decides the built-in default.
+        catalog = tomllib.loads((EXE.parent / 'defaults.toml').read_text(encoding='utf-8'))
+        default_file = next(e['file'] for e in catalog['bundled'] if e['id'] == catalog['default']['hdr'])
+        sdr_file = next(e['file'] for e in catalog['bundled'] if e['id'] == catalog['default']['sdr'])
         self.run_cli('--config',self.config,'--save-settings')
         self.assertEqual(tomllib.loads(self.config.read_text(encoding='utf-8'))['shader'],'')
-        self.assertEqual(Path(self.print_config('--hdr')['shader']).name,'aurora.hlsl')
-        self.assertEqual(Path(self.print_config('--sdr')['shader']).name,'aurora.hlsl')
+        self.assertEqual(Path(self.print_config('--hdr')['shader']).name,default_file)
+        self.assertEqual(Path(self.print_config('--sdr')['shader']).name,sdr_file)
+    def test_bundled_reference_survives_save(self):
+        # A bundled assignment stores the catalogue id, not an install path, so a
+        # bundled update reaches the profile without rewriting it.
+        catalog = tomllib.loads((EXE.parent / 'defaults.toml').read_text(encoding='utf-8'))
+        entry = catalog['bundled'][0]
+        self.config.write_text('version=1\nshader=' + json.dumps('bundled:' + entry['id']) + '\n', encoding='utf-8')
+        self.run_cli('--config',self.config,'--save-settings')
+        self.assertEqual(tomllib.loads(self.config.read_text(encoding='utf-8'))['shader'],'bundled:' + entry['id'])
+        # Printing stays a diagnostic: it reports where the id currently resolves.
+        self.assertEqual(Path(self.print_config()['shader']).name,entry['file'])
     def test_benchmark_does_not_save(self):
         self.run_cli('--config',self.config,'--shader',self.shader,'--save-settings')
         original=self.config.read_bytes()

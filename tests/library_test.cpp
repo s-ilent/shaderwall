@@ -166,6 +166,49 @@ int main(int argc, char** argv) {
     expect(lib::find_folder(entries, root / id) == 0);
     expect(lib::find_folder(entries, root / id2) == -1);
     expect(lib::find_folder(entries, {}) == -1);
+    // A linked entry records a catalogue id and resolves its payload from the
+    // install tree, so a bundled update needs no library rewrite. This fixture
+    // uses its own root: Stage() bounds a whole root, and the capacity test
+    // below must see an untouched directory count.
+    {
+        const auto linkedRoot = root / "linked-root";
+        lib::fs::create_directories(linkedRoot);
+        const auto install = linkedRoot / "install";
+        lib::fs::create_directories(install / "shaders");
+        lib::write(install / "shaders" / "aurora.hlsl", "void mainImage(out float4 c,float2 p){c=1;}");
+        // The HDR declaration must be on its own line, as in the real sources.
+        lib::write(install / "shaders" / "hdr-aurora.hlsl", "// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=float4(1,1,1,1);}");
+        const auto catalog = swdefaults::parse(std::string("version = 1\n[default]\nsdr = 'aurora'\nhdr = 'hdr-aurora'\n") + "[[bundled]]\nid = 'aurora'\nfile = 'aurora.hlsl'\ntitle = 'Aurora'\n" + "[[bundled]]\nid = 'hdr-aurora'\nfile = 'hdr-aurora.hlsl'\ntitle = 'Aurora HDR'\n");
+        const std::string linkedId = "{01234567-1234-ABCD-9876-0123456789ad}";
+        {
+            lib::Stage s(linkedRoot, linkedId);
+            s.commit_linked("Aurora", false, "aurora", lib::Entry{s.final, install / "shaders" / "aurora.hlsl", "Aurora", false, "aurora"});
+        }
+        const auto scanned = lib::scan(linkedRoot, catalog, install);
+        expect(scanned.size() == 1);
+        expect(scanned[0].bundledId == "aurora");
+        expect(scanned[0].payload == install / "shaders" / "aurora.hlsl");
+        expect(scanned[0].title == "Aurora" && !scanned[0].hdr);
+        expect(lib::linked(scanned[0].folder));
+        // Without a catalogue a linked folder is not an entry, so a missing
+        // shipped file cannot surface a broken card.
+        expect(lib::scan(linkedRoot).empty());
+        // An id that left the catalogue, and a catalogue file that vanished, are
+        // both skipped rather than fatal.
+        lib::write(linkedRoot / linkedId / "bundled.txt", "retired");
+        expect(lib::scan(linkedRoot, catalog, install).empty());
+        lib::write(linkedRoot / linkedId / "bundled.txt", "hdr-aurora");
+        lib::fs::remove(install / "shaders" / "hdr-aurora.hlsl");
+        expect(lib::scan(linkedRoot, catalog, install).empty());
+        lib::write(install / "shaders" / "hdr-aurora.hlsl", "// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=float4(1,1,1,1);}");
+        lib::write(linkedRoot / linkedId / "mode.txt", "hdr");
+        const auto restored = lib::scan(linkedRoot, catalog, install);
+        expect(restored.size() == 1 && restored[0].hdr && restored[0].bundledId == "hdr-aurora");
+        expect(lib::same_bytes(install / "shaders" / "aurora.hlsl", install / "shaders" / "aurora.hlsl"));
+        expect(!lib::same_bytes(install / "shaders" / "aurora.hlsl", install / "shaders" / "hdr-aurora.hlsl"));
+        reject([&] { lib::Stage s(linkedRoot, id2); s.commit_linked("Bad", false, "../escape", {}); });
+        expect(lib::scan(linkedRoot, catalog, install).size() == 1);
+    }
     // The last admissible import must remain visible, and the next one must
     // fail before creating a staging directory that exceeds the scan bound.
     const auto capacityRoot = root / "capacity";

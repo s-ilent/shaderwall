@@ -1,6 +1,7 @@
 #pragma once
 // Editor-only local library. No graphics, compiler, or Windows dependency.
 #include "settings.h"
+#include "defaults_config.h"
 #include "package.h"
 #include "authored_color.h"
 #include <algorithm>
@@ -62,7 +63,18 @@ struct Entry {
     fs::path folder, payload;
     std::string title;
     bool hdr = false;
+    // Non-empty for a linked entry: the catalogue id its payload resolves from.
+    std::string bundledId;
 };
+// Byte comparison used by the seed migration; a linked entry never needs one.
+inline bool same_bytes(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    const auto sa = fs::file_size(a, ec);
+    if (ec) return false;
+    const auto sb = fs::file_size(b, ec);
+    if (ec || sa != sb) return false;
+    return read(a, static_cast<size_t>(sa)) == read(b, static_cast<size_t>(sb));
+}
 // Inspector-only, read on selection or explicit library refresh. A package
 // header describes counts and schema without loading compiled code or textures.
 using InspectorRows = std::vector<std::pair<std::string, std::string>>;
@@ -126,11 +138,28 @@ inline int find_folder(const std::vector<Entry>& entries, const fs::path& folder
         if (entries[i].folder == folder) return static_cast<int>(i);
     return -1;
 }
+// A linked entry stores a catalogue id instead of a payload copy, so a bundled
+// shader update reaches it without touching the user's library. The payload is
+// resolved from the install tree on every scan; a folder whose id left the
+// catalogue, or whose file is missing, is treated as malformed and skipped.
+inline bool linked(const fs::path& folder) { return ordinary(folder / "bundled.txt"); }
+inline bool linked_id(const fs::path& folder, std::string& id) {
+    if (!linked(folder)) return false;
+    id = read(folder / "bundled.txt", 64);
+    while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ' || id.back() == '\t')) id.pop_back();
+    if (!swsettings::bundled_id_valid(id)) throw std::runtime_error("Invalid linked wallpaper id");
+    return true;
+}
 inline Entry entry(const fs::path& folder) {
     auto mode = read(folder / "mode.txt", 4);
     if (mode != "hdr" && mode != "sdr") throw std::runtime_error("Invalid library output mode");
     auto title = read(folder / "title.txt", 1024);
     validate_title(title);
+    std::string id;
+    if (linked_id(folder, id)) {
+        // The caller resolves the id; without a catalogue it is not an entry.
+        throw std::runtime_error("Linked wallpaper requires a catalogue");
+    }
     fs::path payload;
     for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
         auto p = folder / (std::string("wallpaper") + e);
@@ -140,7 +169,51 @@ inline Entry entry(const fs::path& folder) {
         }
     }
     if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
-    return {folder, payload, display_title(title, payload), mode == "hdr"};
+    return {folder, payload, display_title(title, payload), mode == "hdr", {}};
+}
+inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, const fs::path& exe) {
+    auto mode = read(folder / "mode.txt", 4);
+    if (mode != "hdr" && mode != "sdr") throw std::runtime_error("Invalid library output mode");
+    auto title = read(folder / "title.txt", 1024);
+    validate_title(title);
+    std::string id;
+    if (!linked_id(folder, id)) {
+        fs::path payload;
+        for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
+            auto p = folder / (std::string("wallpaper") + e);
+            if (ordinary(p)) {
+                if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
+                payload = p;
+            }
+        }
+        if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
+        return {folder, payload, display_title(title, payload), mode == "hdr", {}};
+    }
+    const auto* e = catalog.find(id);
+    if (!e) throw std::runtime_error("Bundled wallpaper is no longer shipped: " + id);
+    auto payload = catalog.payload(*e, exe);
+    if (!ordinary(payload)) throw std::runtime_error("Missing bundled wallpaper payload: " + e->file);
+    return {folder, payload, display_title(title, payload), mode == "hdr", id};
+}
+inline std::vector<Entry> scan(const fs::path& root, const swdefaults::Config& catalog, const fs::path& exe) {
+    std::vector<Entry> out;
+    std::error_code ec;
+    if (!fs::exists(root, ec)) {
+        if (ec) throw std::runtime_error("Cannot inspect wallpaper library");
+        return out;
+    }
+    if (!fs::is_directory(fs::symlink_status(root))) throw std::runtime_error("Library root is not a directory");
+    size_t seen = 0;
+    for (const auto& item : fs::directory_iterator(root)) {
+        if (++seen > maxEntries) throw std::runtime_error("Wallpaper library directory limit exceeded");
+        if (!valid_id(item.path().filename().u8string()) || !fs::is_directory(item.symlink_status())) continue;
+        try {
+            out.push_back(entry(item.path(), catalog, exe));
+        } catch (const std::exception&) { /* Ignore incomplete or malformed entries. */
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.title == b.title ? a.folder < b.folder : a.title < b.title; });
+    return out;
 }
 inline std::vector<Entry> scan(const fs::path& root) {
     std::vector<Entry> out;
@@ -224,7 +297,22 @@ struct Stage {
         auto e = entry(path);
         validate_payload(e.payload, hdr);
         if (fs::exists(final)) throw std::runtime_error("Library entry already exists");
-        Entry result{final, final / e.payload.filename(), e.title, hdr};
+        Entry result{final, final / e.payload.filename(), e.title, hdr, {}};
+        fs::rename(path, final);
+        path.clear();
+        return result;
+    }
+    // Bundled entries publish a catalogue id instead of a payload copy, so the
+    // install directory stays the single source for the shader bytes.
+    Entry commit_linked(const std::string& title, bool hdr, const std::string& bundledId, const Entry& payload) {
+        if (path.empty()) throw std::runtime_error("Library entry already committed");
+        if (!swsettings::bundled_id_valid(bundledId)) throw std::runtime_error("Invalid linked wallpaper id");
+        validate_title(title);
+        write(path / "title.txt", title);
+        write(path / "mode.txt", hdr ? "hdr" : "sdr");
+        write(path / "bundled.txt", bundledId);
+        if (fs::exists(final)) throw std::runtime_error("Library entry already exists");
+        Entry result{final, payload.payload, title, hdr, bundledId};
         fs::rename(path, final);
         path.clear();
         return result;

@@ -21,6 +21,23 @@ int main() {
     auto h = d;
     h.hdr = false;
     test(resolve_shader(h, "config/settings.toml", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
+    // A catalogue decides the built-in default and resolves bundled ids. The
+    // stored value stays the id, so a bundled update reaches the profile.
+    test(resolve_shader(d, "config/settings.toml", "app", "app/shaders/silk.hlsl", {}) == std::filesystem::path("app/shaders/silk.hlsl"));
+    auto bundled = d;
+    bundled.shader = "bundled:spectra-fire";
+    test(is_bundled(bundled.shader) && bundled_id(bundled.shader) == "spectra-fire");
+    test(resolve_shader(bundled, "config/settings.toml", "app", "app/shaders/aurora.hlsl", "app/shaders/spectra-fire.hlsl") == std::filesystem::path("app/shaders/spectra-fire.hlsl"));
+    bool unknown_bundled = false;
+    try {
+        (void)resolve_shader(bundled, "config/settings.toml", "app", "app/shaders/aurora.hlsl", {});
+    } catch (const std::runtime_error&) {
+        unknown_bundled = true;
+    }
+    test(unknown_bundled);
+    test(parse(serialize(bundled)).shader == "bundled:spectra-fire");
+    test(parse("version=1\nshader='bundled:silk'\n").shader == "bundled:silk");
+    for (const auto* bad_id : {"version=1\nshader='bundled:'\n", "version=1\nshader='bundled:SILK'\n", "version=1\nshader='bundled:a b'\n"}) test(bad(bad_id));
     for (const auto* suffix : {"fps=nan", "fps=inf", "fps=60.01", "fps=0", "fps=20x", "scale=0.01", "scale=1.1", "pause=1", "recovery=yes", "hdr=TRUE", "version=1", "monitor='DISPLAY1'", "monitor=''", "unknown=x", "shader='a\tb'", "shader='\xc0\x80'", "shader='\xed\xa0\x80'", "shader='\xf4\x90\x80\x80'", "shader='\xf0\x9f'", "fps=20\nfps=21", "bad"}) test(bad(std::string("version=1\n") + suffix + "\n"));
     test(parse("version = 1\nfps = 20 # comment\n").fps == 20);
     test(bad("version=2\n"));

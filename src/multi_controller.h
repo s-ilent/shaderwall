@@ -4,6 +4,7 @@
 #endif
 #include "cli.h"
 #include "console_output.h"
+#include "renderer_error.h"
 #include "utf8_path.h"
 #include <print>
 #include "win_handle.h"
@@ -260,11 +261,7 @@ struct Output {
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && swops::has_graph(*renderer));
         if (surfaceChanged) {
-#ifdef SW_D3D12_EXPERIMENT
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
-#else
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values);
-#endif
+            swops::reconfigure(*renderer, width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
         } else if (candidate)
             renderer->load_prepared(*candidate, values);
         else
@@ -283,19 +280,7 @@ struct Output {
         if (resetShader) {
             frame = 0;
             animation = 0;
-#ifdef SW_D3D12_EXPERIMENT
-            // A new graph starts at frame zero; do not let old samples with
-            // overlapping frame IDs influence its budget. In-flight frame
-            // leases retain the previous timing heap after this reset.
-            swops::timing_reset(*renderer);
-            if (renderer->adaptive) {
-                try {
-                    enable_timing(*renderer);
-                } catch (const std::exception& e) {
-                    std::cerr << "GPU timing allocation failed: " << e.what() << '\n';
-                }
-            }
-#endif
+            swops::shader_reset_hooks(*renderer);
         }
         if (!renderer->adaptive) swops::timing_reset(*renderer);
         resolution.reset(settings.scale, Clock::now());
@@ -902,7 +887,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->retry.healthy(now - p->attached);
                 // Once attached, a screen is no longer in a failing streak.
                 p->terminal = false;
-                HRESULT removed = swops::device_removed_reason(*p->renderer);
+                HRESULT removed = swops::removal_reason(*p->renderer);
 #ifdef SW_D3D12_EXPERIMENT
                 if (p->renderer->shared->poisoned && SUCCEEDED(removed)) removed = DXGI_ERROR_DEVICE_RESET;
 #endif
@@ -979,9 +964,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 wake = std::min(wake, p->poll);
             }
-#ifdef SW_D3D12_EXPERIMENT
-            p->renderer->collect_completed();
-#endif
+            swops::collect_completed(*p->renderer);
             p->sync_budget_timing();
             now = Clock::now();
             bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
@@ -1039,12 +1022,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->reserved = true;
                 continue;
             }
-#ifdef SW_D3D12_EXPERIMENT
-            // Already reserved DXGI: wait only for the GPU slot, never block
-            // another output's controller turn.
+            // Already reserved DXGI: wait only for the GPU slot, never block another output.
             try {
-                if (!p->renderer->slot_ready()) {
-                    handles.push_back(p->renderer->slot_wait_handle());
+                if (!swops::slot_ready(*p->renderer)) {
+                    handles.push_back(swops::slot_wait_handle(*p->renderer));
                     owners.push_back(p.get());
                     continue;
                 }
@@ -1054,7 +1035,6 @@ inline int run(swmulti::Config config, const Options& opts) {
                 if (!p->settings.recovery) p->terminal = true;
                 continue;
             }
-#endif
             p->reserved = false;
             double dt = p->frame ? std::chrono::duration<double>(now - p->last).count() : 0;
             p->animation += dt;
@@ -1076,25 +1056,16 @@ inline int run(swmulti::Config config, const Options& opts) {
 #endif
                 p->renderer->draw(data, phase);
                 finish_draw(*p, now);
-#ifdef SW_D3D12_EXPERIMENT
             } catch (const std::exception& e) {
                 auto reason = swops::device_removed_reason(*p->renderer);
-                bool recoverable = device_lost(reason) || p->renderer->shared->poisoned || SUCCEEDED(reason);
-#else
-            } catch (const HrError& e) {
-                auto reason = swops::device_removed_reason(*p->renderer);
-                bool recoverable = device_lost(e.code) || device_lost(reason);
-#endif
+                const auto* hr = dynamic_cast<const HrError*>(&e);
+                bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p->renderer, reason);
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
                 // A lost device or a transient present failure is retried; only an
                 // unrecoverable error with recovery switched off stops the output.
-#ifdef SW_D3D12_EXPERIMENT
-                if (!p->settings.recovery || !recoverable) p->terminal = true;
-#else
-                if (!p->settings.recovery) p->terminal = true;
-#endif
+                if (swops::terminal_on_failure(*p->renderer, p->settings.recovery, recoverable)) p->terminal = true;
             }
         }
 #ifdef SW_D3D12_EXPERIMENT

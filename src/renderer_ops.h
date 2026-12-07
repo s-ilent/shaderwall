@@ -5,6 +5,9 @@
 // narrow surface the host actually needs, so call sites stop reaching into backend-specific
 // members. Selection is still compile time; nothing here chooses a backend.
 #include "renderer.h"
+#include "renderer_error.h"
+#include <exception>
+#include <iostream>
 #include <memory>
 #ifdef SW_D3D12_EXPERIMENT
 #include "d3d12_single.h"
@@ -89,4 +92,62 @@ inline ID3D12Device5* device5(sw12::SingleRenderer& r) {
     return nullptr;
 }
 #endif
+
+// --- Presentation reconfiguration ---
+// The Direct3D 12 renderer also takes the target display description; the Direct3D 11 signature
+// has no such parameter.
+inline void reconfigure(Renderer& r, UINT w, UINT h, UINT ow, UINT oh, swcolor::SurfaceFormat format,
+    const shader_source::Loaded* replacement, const swparam::Overrides* values, const swcolor::DisplayDescription*) {
+    r.reconfigure(w, h, ow, oh, format, replacement, values);
+}
+#ifdef SW_D3D12_EXPERIMENT
+inline void reconfigure(sw12::SingleRenderer& r, UINT w, UINT h, UINT ow, UINT oh, swcolor::SurfaceFormat format,
+    const shader_source::Loaded* replacement, const swparam::Overrides* values, const swcolor::DisplayDescription* display) {
+    r.reconfigure(w, h, ow, oh, format, replacement, values, display);
+}
+#endif
+// --- Hooks that only the Direct3D 12 shrink path needs ---
+inline void shader_reset_hooks(Renderer&) {}
+#ifdef SW_D3D12_EXPERIMENT
+inline void shader_reset_hooks(sw12::SingleRenderer& r) {
+    // A new graph starts at frame zero; in-flight frame leases retain the previous timing heap.
+    r.timing.reset();
+    if (!r.adaptive) return;
+    try {
+        r.enable_timing();
+    } catch (const std::exception& e) {
+        std::cerr << "GPU timing allocation failed: " << e.what() << '\n';
+    }
+}
+#endif
+// --- Frame slot reservation ---
+inline void collect_completed(Renderer&) {}
+inline bool slot_ready(Renderer&) { return true; }
+inline HANDLE slot_wait_handle(Renderer&) { return nullptr; }
+inline HRESULT removal_reason(const Renderer& r) { return device_removed_reason(r); }
+#ifdef SW_D3D12_EXPERIMENT
+inline void collect_completed(sw12::SingleRenderer& r) { r.collect_completed(); }
+inline bool slot_ready(sw12::SingleRenderer& r) { return r.slot_ready(); }
+inline HANDLE slot_wait_handle(sw12::SingleRenderer& r) { return r.slot_wait_handle(); }
+inline HRESULT removal_reason(const sw12::SingleRenderer& r) {
+    const auto removed = device_removed_reason(r);
+    // A poisoned shared device reports removal even when the device object still answers.
+    if (r.shared && r.shared->poisoned && SUCCEEDED(removed)) return DXGI_ERROR_DEVICE_REMOVED;
+    return removed;
+}
+#endif
+
+
+// --- Failure classification ---
+inline bool recoverable_after_failure(const Renderer&, HRESULT reason) { return device_lost(reason); }
+inline bool terminal_on_failure(const Renderer&, bool recovery, bool) { return !recovery; }
+#ifdef SW_D3D12_EXPERIMENT
+inline bool recoverable_after_failure(const sw12::SingleRenderer& r, HRESULT reason) {
+    return device_lost(reason) || (r.shared && r.shared->poisoned) || SUCCEEDED(reason);
+}
+inline bool terminal_on_failure(const sw12::SingleRenderer&, bool recovery, bool recoverable) {
+    return !recovery || !recoverable;
+}
+#endif
+
 } // namespace swops

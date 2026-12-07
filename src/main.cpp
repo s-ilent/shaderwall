@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <filesystem>
 #include "console_output.h"
+#include "renderer_error.h"
 #include "utf8_path.h"
 #include <fstream>
 #include <iostream>
@@ -52,11 +53,6 @@ static UINT taskbarCreated = 0;
 static swtray::Tray* activeTray = nullptr;
 static bool displayOn = true, locked = false, changed = false, displayChanged = false;
 static const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
-struct HrError : std::runtime_error {
-    HRESULT code;
-    HrError(HRESULT hr, const char* what) : std::runtime_error(what), code(hr) {}
-};
-static bool device_lost(HRESULT hr) { return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_ACCESS_LOST; }
 static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) {
         char b[100];

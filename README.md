@@ -31,7 +31,7 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 | Runtime | 64-bit Windows 10 or later. Validated on Windows 11. Windows 10 untested. |
 | GPU | A Direct3D 11 adapter that supports shader model 5.0. |
 | Build | Zig 0.17.1 on `PATH`. The build targets `x86_64-windows-gnu` and needs no Visual Studio or Windows SDK. |
-| Verification | Visual Studio with a C++23-capable MSVC toolchain and LLVM 23.1.5 for the syntax and clang-tidy stages. |
+| Verification | Visual Studio with a C++23-capable MSVC toolchain and LLVM 23.1.5 for the syntax and clang-tidy stages. The language baseline and the toolchain capability results are in [docs/CODE-QUALITY.md](docs/CODE-QUALITY.md). |
 | Tooling | Python 3.11 or later for the verification pipeline and compiler tools. Git to fetch the pinned Dear ImGui dependency for the settings editor. |
 | Shader import | Python, glslangValidator and SPIRV-Cross on `PATH` for GLSL and Shadertoy JSON. HLSL compiles through the shipped `d3dcompiler_47.dll`; no fxc or Windows SDK is required. |
 

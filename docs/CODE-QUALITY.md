@@ -66,6 +66,76 @@ That header only back-fills `D3D11_SHVER_*`, which the Zig/mingw-w64 toolchain
 lacks and the Windows SDK already supplies, so MSVC checks the same sources
 without it. The stage is cross-compiler coverage, not the shipping compiler.
 
+## Language baseline
+
+C++23 is the baseline for every track. The Zig build selects `-std=c++23`, the
+MSVC syntax and `/analyze` stages use `/std:c++23preview`, and clang-cl analysis
+uses `/clang:-std=c++23`. Cppcheck runs with `--std=c++23`. No intermediate
+C++20 step was taken.
+
+`src/utf8_path.h` is the single place that converts between the two encodings
+the application keeps apart:
+
+| Function | From | To | Use |
+|---|---|---|---|
+| `bytes` | `std::u8string_view` | `std::string` | a `u8` literal or `char8_t` text becomes a UTF-8 application string |
+| `path` | `std::filesystem::path` | `std::string` | a native path in its stored form; on Windows that means backslashes |
+| `generic` | `std::filesystem::path` | `std::string` | a native path with forward slashes, for text another program parses |
+| `widen` | `std::string_view` | `std::filesystem::path` | UTF-8 application text back to a native path |
+
+Application strings stay `std::string` and hold UTF-8 bytes. Filesystem paths
+stay `std::filesystem::path`. `char8_t` is not disabled; it is the type of a
+`u8` literal, and conversion is explicit at the boundary. `path` and `generic`
+are deliberately distinct; `library_test` pins the difference so they cannot
+silently converge.
+
+The header also asserts the language mode, so a silently ignored `/std` flag
+fails compilation instead of passing verification.
+
+```cpp
+static_assert(_MSVC_LANG > 202002L, "ShaderWall requires C++23 mode");  // MSVC
+static_assert(__cplusplus > 202002L, "ShaderWall requires C++23 mode");  // others
+```
+
+### Measured capability
+
+Both toolchains were compiled and run against a standalone probe. The Zig
+numbers come from the actual production toolchain, cross-compiled to
+`x86_64-windows-gnu`; the MSVC numbers come from the verification toolchain.
+
+| Feature | Macro | Zig 0.17.1 (libc++) | MSVC 19.44 |
+|---|---|---|---|
+| Language mode | `__cplusplus` | 202302 | 199711 (see note) |
+| MSVC language mode | `_MSVC_LANG` | n/a | 202302 |
+| `std::span` | `__cpp_lib_span` | 202002 | 202002 |
+| `std::bit_cast` | `__cpp_lib_bit_cast` | 201806 | 201806 |
+| `std::endian` | `__cpp_lib_endian` | 201907 | 201907 |
+| `std::expected` | `__cpp_lib_expected` | 202211 | 202211 |
+| `std::byteswap` | `__cpp_lib_byteswap` | 202110 | 202110 |
+| `std::to_underlying` | `__cpp_lib_to_underlying` | 202102 | 202102 |
+| `std::jthread` | `__cpp_lib_jthread` | 201911 | 201911 |
+| `std::source_location` | `__cpp_lib_source_location` | 201907 | 201907 |
+| `std::format` | `__cpp_lib_format` | 202110 | 202304 |
+| `ranges::to` | `__cpp_lib_ranges_to_container` | 202202 | 202202 |
+| `std::mdspan` | `__cpp_lib_mdspan` | 202207 | 202207 |
+| `std::print` | `__cpp_lib_print` | 202207 | 202406 |
+| `std::flat_map` | `__cpp_lib_flat_map` | 202511 | not reported |
+| `std::move_only_function` | `__cpp_lib_move_only_function` | not reported | 202110 |
+
+MSVC leaves `__cplusplus` at 199711 unless `/Zc:__cplusplus` is passed; it
+reports its real mode through `_MSVC_LANG`, which is why the baseline assertion
+tests that macro on MSVC and `__cplusplus` everywhere else. ShaderWall does not
+pass `/Zc:__cplusplus`, so any new code that branches on `__cplusplus` sees
+199711 under MSVC.
+
+`std::expected`, `std::span`, `std::bit_cast`, `std::byteswap`, `std::jthread`
+and `std::format` are available on both toolchains, so no feature-test fallback
+is required for them. `std::print` and `std::flat_map` are not portable between
+the two toolchains yet.
+
+Nothing here is used by the resident engine merely because it is available. A
+library feature becomes a dependency only when a change needs it.
+
 ## Configuration
 
 `ColumnLimit: 0`, no include sorting, no reflowing. The formatting commit is

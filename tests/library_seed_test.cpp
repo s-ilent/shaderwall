@@ -89,7 +89,50 @@ int main(int argc, char** argv) {
         for (const auto& kv : byKind) std::printf("%-14s %u\n", kv.first.c_str(), kv.second);
         std::printf("\n%u/%zu bundled payloads accepted by the library\n", accepted, entries.size());
         for (const auto& r : rejected) std::cout << "  REJECTED " << r << '\n';
-        return rejected.empty() ? 0 : 1;
+        if (!rejected.empty()) return 1;
+
+        // Seed a throwaway library the way the editor does. A linked entry stores
+        // only title, mode and catalogue id, so what matters is that each one is
+        // written and reads back with its id intact; the catalogue then resolves
+        // the payload at load time.
+        const auto scratch = fs::temp_directory_path() / "ShaderWall-seed-probe";
+        std::error_code ec;
+        fs::remove_all(scratch, ec);
+        fs::create_directories(scratch);
+        struct Clean {
+            fs::path p;
+            ~Clean() {
+                std::error_code ec;
+                fs::remove_all(p, ec);
+            }
+        } clean{scratch};
+        unsigned seeded = 0;
+        std::vector<std::string> broken;
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const auto& e = entries[i];
+            const auto payload = dir / fs::u8path(e.file);
+            const auto ext = swlibrary::extension(payload);
+            const auto data = swlibrary::read(payload, ext == ".swp" ? swp::MaxPackage : swlibrary::maxSource);
+            const bool hdr = swlibrary::authored_color_of(data, ext) == swcolor::AuthoredColor::HDR_linear;
+            // The folder name is a braced GUID; derive a stable one from the index.
+            char guid[40]{};
+            std::snprintf(guid, sizeof guid, "{00000000-0000-4000-8000-%012u}", unsigned(i));
+            const std::string id = guid;
+            swlibrary::Stage stage(scratch, id);
+            const auto written = stage.commit_linked(e.title, hdr, e.id, swlibrary::Entry{stage.final, payload, e.title, hdr, e.id});
+            std::string readBack;
+            if (!swlibrary::linked_id(written.folder, readBack) || readBack != e.id)
+                broken.push_back(e.id);
+            else if (written.hdr != hdr || written.title != e.title)
+                broken.push_back(e.id);
+            else
+                ++seeded;
+        }
+        std::printf("%u seeded and read back with their catalogue ids\n", seeded);
+        for (const auto& b : broken) std::cout << "  BROKEN " << b << '\n';
+        if (!broken.empty() || seeded != entries.size()) return 1;
+        std::printf("\nall %zu bundled wallpapers seed as linked entries\n", entries.size());
+        return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

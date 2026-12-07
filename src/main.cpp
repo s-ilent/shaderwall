@@ -541,12 +541,6 @@ int wmain(int argc, wchar_t** argv) {
                 nv = std::make_unique<Nvml>(telemetry, desc);
                 std::cout << "Telemetry: " << nv->status << " " << nv->pci << '\n';
             }
-            // Bytecode identity evidence is opt-in and only written for benchmark runs, so a normal
-            // run never touches the filesystem. One scope covers the whole run.
-            wchar_t captureFlag[2]{};
-            fs::path identityPath = prefix;
-            identityPath += L"-identity";
-            swbench::Scope identity(identityPath, benchmark && GetEnvironmentVariableW(L"SHADERWALL_BENCH_IDENTITY", captureFlag, 2) == 1 && captureFlag[0] == L'1');
             Report results(benchmark, prefix);
             results.outputWidth = outW;
             results.outputHeight = outH;
@@ -562,6 +556,19 @@ int wmain(int argc, wchar_t** argv) {
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
             int phase = -1, generation = 0;
+            // Bytecode identity evidence is opt-in and scoped per phase, because a benchmark
+            // deliberately runs different shaders in different phases and one flat directory
+            // would then hold two different programs under the same artifact name.
+            std::unique_ptr<swbench::Scope> identity;
+            auto begin_identity = [&](int id) {
+                identity.reset();
+                if (!benchmark || id < 0) return;
+                wchar_t flag[2]{};
+                if (GetEnvironmentVariableW(L"SHADERWALL_BENCH_IDENTITY", flag, 2) != 1 || flag[0] != L'1') return;
+                auto dir = prefix;
+                dir += L"-identity-" + std::to_wstring(id);
+                identity = std::make_unique<swbench::Scope>(dir, true);
+            };
             bool complete = false;
             auto start = Clock::now(), phaseStart = start, measureStart = start, sampleAt = start, reportAt = start, poll = start, due = start, last = start, previous = start, loopLast = start, hdrCheck = start + std::chrono::seconds(2), deviceCheck = start, hostCheck = start;
             auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
@@ -633,6 +640,7 @@ int wmain(int argc, wchar_t** argv) {
                         if (changed || !valid_host(host, hwnd) || !displayOn || locked) throw std::runtime_error("Desktop changed again during attachment");
                         show();
                         if (stats) phase = results.add({"live", fps, scale, 0, 0});
+                        begin_identity(phase);
                         attachedAt = Clock::now();
                         due = last = previous = loopLast = reportAt = measureStart = cpuAt = attachedAt;
                         sampleAt = attachedAt + std::chrono::seconds(1);
@@ -670,6 +678,7 @@ int wmain(int argc, wchar_t** argv) {
                 r.reset();
                 const auto& p = phases.at(phaseIndex);
                 phase = results.add(p);
+                begin_identity(phase);
                 if (p.kind != "idle") {
                     r = makeRenderer(p.scale);
                     if (r->surface != results.surface || r->requestedSurface != benchmarkRequest) throw std::runtime_error("Display presentation changed during benchmark");
@@ -875,6 +884,7 @@ int wmain(int argc, wchar_t** argv) {
                         auto spec = results.phases[0].spec;
                         results.phases.clear();
                         phase = results.add(spec);
+                        begin_identity(phase);
                         ++generation;
                         measureStart = now;
                         havePrevious = false;

@@ -1,6 +1,7 @@
 #pragma once
 // Experimental single-output renderer. The application loop and shader ABI
 // remain owned by ShaderWall, not by this backend.
+#include "benchmark_identity.h"
 #include "d3d12_surface.h"
 #include "d3d12_timing.h"
 #include "shader_container.h"
@@ -417,6 +418,7 @@ struct SingleRenderer {
             graph.swap(staged->graph);
             lut.swap(staged->lut);
             baker.swap(staged->baker);
+            swbench::pixel(staged->pixel);
             pixel.swap(staged->pixel);
             std::swap(schema, staged->schema);
             values.swap(staged->values);
@@ -472,6 +474,7 @@ struct SingleRenderer {
         // The old PSO, texture, descriptor heap and compute pipeline remain
         // owned by their submitted frame slots until GPU completion.
         graph.reset();
+        swbench::pixel(code);
         pixel.swap(code);
         pipeline.swap(nextPipeline);
         lut = std::move(nextLut);
@@ -505,6 +508,7 @@ struct SingleRenderer {
             auto nextSchema = package.schema;
             auto nextValues = swparam::pack_overrides(nextSchema, overrides);
             collect_completed();
+            swbench::graph(package);
             auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(), &shared->graphs);
             const auto& b = next->bindings;
             const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};

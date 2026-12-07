@@ -541,6 +541,12 @@ int wmain(int argc, wchar_t** argv) {
                 nv = std::make_unique<Nvml>(telemetry, desc);
                 std::cout << "Telemetry: " << nv->status << " " << nv->pci << '\n';
             }
+            // Bytecode identity evidence is opt-in and only written for benchmark runs, so a normal
+            // run never touches the filesystem. One scope covers the whole run.
+            wchar_t captureFlag[2]{};
+            fs::path identityPath = prefix;
+            identityPath += L"-identity";
+            swbench::Scope identity(identityPath, benchmark && GetEnvironmentVariableW(L"SHADERWALL_BENCH_IDENTITY", captureFlag, 2) == 1 && captureFlag[0] == L'1');
             Report results(benchmark, prefix);
             results.outputWidth = outW;
             results.outputHeight = outH;

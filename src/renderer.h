@@ -1,4 +1,5 @@
 #pragma once
+#include "benchmark_identity.h"
 #include "static_reflection.h"
 #include "native_inputs.h"
 #include "wallpaper_exposure.h"
@@ -285,6 +286,7 @@ struct Renderer {
             vs = shared->vs;
         else {
             auto code = compile(swnative::vertexSource, "vs_5_0");
+            swbench::vertex(code->GetBufferPointer(), code->GetBufferSize());
             check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "vertex shader");
         }
         D3D11_BUFFER_DESC bd{};
@@ -390,6 +392,7 @@ struct Renderer {
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
+            swbench::pixel(prepared);
             lease = shared->immutable.pixel(dev.Get(), prepared.data(), prepared.size());
             candidate = *lease;
         } else
@@ -452,6 +455,7 @@ struct Renderer {
         ComPtr<ID3D11Buffer> extra;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
+            swbench::pixel(bytecode);
             lease = shared->immutable.pixel(dev.Get(), bytecode.data(), bytecode.size());
             candidate = *lease;
         } else

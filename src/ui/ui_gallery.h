@@ -1,8 +1,12 @@
 #pragma once
-// Portable gallery presentation; thumbnail lookup is injected by the host.
+// Portable gallery presentation. The host describes each card through ItemView,
+// so nothing here names a library entry, a shader or a package format.
 // Both the Windows editor and the real-ImGui fixture use these exact widgets.
-#include "gallery_model.h"
+#include "ui/ui_gallery_model.h"
 #include "ui/ui_imgui.h"
+#include <functional>
+#include <string>
+#include <vector>
 namespace swgallery {
 struct Image {
     ImTextureID texture = ImTextureID_Invalid;
@@ -34,12 +38,11 @@ inline void thumbnail_view(ImVec2 size, const swtheme::Palette& palette, Lookup&
     if (ImGui::IsItemVisible()) draw_thumbnail(lo, ImVec2(lo.x + size.x, lo.y + size.y), lookup(), palette, missing);
 }
 template <class Lookup>
-inline bool card_view(const swlibrary::Entry& e, bool selected, float width, float height, float imageHeight, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
-    auto key = e.folder.u8string();
-    ImGui::PushID(key.c_str());
+inline bool card_view(const ItemView& e, bool selected, float width, float height, float imageHeight, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
+    ImGui::PushID(e.key.c_str());
     const auto a = ImGui::GetCursorScreenPos();
     const ImVec2 b(a.x + width, a.y + height);
-    bool pressed = ImGui::InvisibleButton("##wallpaper", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
+    bool pressed = ImGui::InvisibleButton("##card", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
     if (ImGui::IsItemVisible()) {
         auto* dl = ImGui::GetWindowDrawList();
         const float font = ImGui::GetFontSize(), pad = std::min(swui::dp(3), width * .1f), round = ImGui::GetStyle().FrameRounding;
@@ -51,11 +54,9 @@ inline bool card_view(const swlibrary::Entry& e, bool selected, float width, flo
         draw_thumbnail(lo, hi, lookup(e), palette);
         dl->PushClipRect(ImVec2(lo.x, hi.y), ImVec2(hi.x, b.y), true);
         const bool clipped = swui::clipped_text(ImVec2(lo.x, hi.y + pad), hi.x - lo.x, tint(palette.text), e.title.c_str());
-        auto format = swlibrary::extension(e.payload).substr(1);
-        for (auto& c : format)
-            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-        const auto meta = std::string(e.hdr ? "HDR" : "SDR") + (compact ? "" : u8" · " + format);
-        swui::clipped_text(ImVec2(lo.x, hi.y + pad + font + swui::dp(1)), hi.x - lo.x, tint(palette.muted), meta.c_str());
+        // The host decides what the detail line says, including whether compact
+        // mode shortens it; the card only positions it.
+        if (!e.detail.empty()) swui::clipped_text(ImVec2(lo.x, hi.y + pad + font + swui::dp(1)), hi.x - lo.x, tint(palette.muted), e.detail.c_str());
         dl->PopClipRect();
         const bool focused = ImGui::IsItemFocused();
         dl->AddRect(a, b, tint(selected || focused ? palette.accent : palette.border), round, 0, selected || focused ? std::max(1.f, swui::dp(1.5f)) : 1.f);
@@ -65,18 +66,18 @@ inline bool card_view(const swlibrary::Entry& e, bool selected, float width, flo
     return pressed;
 }
 template <class Lookup>
-inline int grid_view(const std::vector<swlibrary::Entry>& entries, const std::vector<size_t>& indices, int selected, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
+inline int grid_view(const ItemList& entries, const std::vector<std::size_t>& indices, int selected, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
     const float font = ImGui::GetFontSize(), gap = ImGui::GetStyle().ItemSpacing.x;
-    const auto l = layout(ImGui::GetContentRegionAvail().x, gap, swui::dp(swui::metrics().thumbnail));
+    const auto l = swui::grid_layout(ImGui::GetContentRegionAvail().x, gap, swui::dp(swui::metrics().thumbnail));
     const float pad = std::min(swui::dp(3), l.width * .1f), imageHeight = (l.width - pad * 2) * 9.f / 16.f;
     const float height = imageHeight + pad * 3 + font * 2 + swui::dp(2);
     ImGuiListClipper clip;
-    clip.Begin(static_cast<int>(rows(indices.size(), l.columns)), height + ImGui::GetStyle().ItemSpacing.y);
+    clip.Begin(static_cast<int>(swui::grid_rows(indices.size(), l.columns)), height + ImGui::GetStyle().ItemSpacing.y);
     int result = selected;
     while (clip.Step())
         for (int row = clip.DisplayStart; row < clip.DisplayEnd; ++row)
-            for (size_t col = 0; col < l.columns; ++col) {
-                size_t pos = static_cast<size_t>(row) * l.columns + col;
+            for (std::size_t col = 0; col < l.columns; ++col) {
+                std::size_t pos = static_cast<std::size_t>(row) * l.columns + col;
                 if (pos >= indices.size()) break;
                 auto i = indices[pos];
                 if (col) ImGui::SameLine(0, gap);
@@ -84,34 +85,33 @@ inline int grid_view(const std::vector<swlibrary::Entry>& entries, const std::ve
             }
     return result;
 }
-// A bounded inline picker, not a modal or a navigation destination. Both
-// configuration pages use the same gallery card and thumbnail cache as Library.
+// A bounded inline picker, not a modal or a navigation destination.
 template <class Lookup>
-inline int picker(const std::vector<swlibrary::Entry>& entries, std::string& filter, int selected, const swtheme::Palette& palette, Lookup&& lookup) {
-    ImGui::PushID("inline-wallpaper-picker");
+inline int picker(const ItemList& entries, std::string& filter, int selected, const swtheme::Palette& palette, Lookup&& lookup, const char* placeholder = "Search", const char* emptyHint = "Nothing to choose from.") {
+    ImGui::PushID("inline-picker");
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##search", "Search wallpapers", &filter);
-    const auto indices = filtered(entries, filter, Mode::all);
+    ImGui::InputTextWithHint("##search", placeholder, &filter);
+    const auto indices = filtered(entries, filter);
     if (indices.empty()) {
-        swui::caption(entries.empty() ? "Import wallpapers in Library." : "No matching wallpapers.");
+        swui::caption(entries.empty() ? emptyHint : "No matches.");
     } else {
-        // Keep shader parameters below the picker reachable even with a large library.
         const auto& style = ImGui::GetStyle();
         // Always reserve a scrollbar gutter so the measured and drawn widths agree.
         const float width = std::max(1.f, ImGui::GetContentRegionAvail().x - style.ScrollbarSize);
-        const auto l = layout(width, style.ItemSpacing.x, swui::dp(swui::metrics().thumbnail));
+        const auto l = swui::grid_layout(width, style.ItemSpacing.x, swui::dp(swui::metrics().thumbnail));
         const float pad = std::min(swui::dp(3), l.width * .1f);
         const float rowHeight = (l.width - pad * 2) * 9.f / 16.f + pad * 3 + ImGui::GetFontSize() * 2 + swui::dp(2);
-        const auto visibleRows = std::min(size_t(2), rows(indices.size(), l.columns));
+        const auto visibleRows = std::min(std::size_t(2), swui::grid_rows(indices.size(), l.columns));
         const float height = std::ceil(float(visibleRows) * rowHeight + float(visibleRows - 1) * style.ItemSpacing.y + 1.f);
-        if (ImGui::BeginChild("##wallpapers", ImVec2(0, height), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
+        if (ImGui::BeginChild("##items", ImVec2(0, height), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
             selected = grid_view(entries, indices, selected, palette, lookup, true);
         ImGui::EndChild();
     }
     ImGui::PopID();
     return selected;
 }
-inline void toolbar(std::string& filter, int& mode, std::function<void()> refresh, std::function<void()> import) {
-    swui::row({swui::flexible([&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##library-search","Search wallpapers",&filter); }, 100, 160), swui::fixed([&](float w) {ImGui::SetNextItemWidth(w);const char* modes[]{"All modes","SDR","HDR"};ImGui::Combo("##output-filter",&mode,modes,3); }, 104), swui::button("Refresh", std::move(refresh), true, nullptr, "Rescan the Library and retry missing thumbnails."), swui::button("Import...", std::move(import), true, nullptr, "Add a shader to the Library.")});
+// A measured toolbar: search, an optional mode selector, and two commands.
+inline void toolbar(std::string& filter, int& mode, const char* const* modes, int modeCount, std::function<void()> refresh, std::function<void()> import, const char* placeholder = "Search") {
+    swui::row({swui::flexible([&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##library-search",placeholder,&filter); }, 100, 160), swui::fixed([&](float w) {ImGui::SetNextItemWidth(w);ImGui::Combo("##output-filter",&mode,modes,modeCount); }, 104), swui::button("Refresh", std::move(refresh), true, nullptr, "Rescan and retry missing thumbnails."), swui::button("Import...", std::move(import), true, nullptr, "Add an entry.")});
 }
 }

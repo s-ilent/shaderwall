@@ -4,7 +4,8 @@
 #include "ui/ui_icons.h"
 #include "ui/ui_workspace.h"
 #include "display_controls.h"
-#include "gallery_view.h"
+#include "gallery_model.h"
+#include "ui/ui_gallery.h"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -177,10 +178,14 @@ struct Fixture {
             }
             if (tab == 3) {
                 swui::split("library-browser", [&] {
-                    swgallery::toolbar(filter, mode, [&] { ++refresh; }, [&] { ++import; });
-                    auto indices = swgallery::filtered(entries, filter, static_cast<swgallery::Mode>(mode));
-                    choice = swgallery::grid_view(entries, indices, choice, palette, [&](const auto& e) {
-                        auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+                    static constexpr const char* modes[] = {"All modes", "SDR", "HDR"};
+                    swgallery::toolbar(filter, mode, modes, 3, [&] { ++refresh; }, [&] { ++import; }, "Search wallpapers");
+                    // One view list for this frame: indices are positions into it, so a
+                    // second temporary would be a different (and shorter-lived) list.
+                    const auto views = swgallery::views_of(entries);
+                    auto indices = swgallery::filtered(views, filter, mode == 0 ? std::string{} : mode == 2 ? "hdr" : "sdr");
+                    choice = swgallery::grid_view(views, indices, choice, palette, [&](const auto& e) {
+                        auto i = static_cast<size_t>(std::stoi(e.key));
                         auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                         cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                         return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
@@ -204,8 +209,9 @@ struct Fixture {
                                                             auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                                                             checkPos = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                                                         }}});
-            assigned = swgallery::picker(entries, pickerFilter, assigned, palette, [&](const auto& e) {
-                const auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+            const auto pickerViews = swgallery::views_of(entries);
+            assigned = swgallery::picker(pickerViews, pickerFilter, assigned, palette, [&](const auto& e) {
+                const auto i = static_cast<size_t>(std::stoi(e.key));
                 const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                 cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                 return swgallery::Image{static_cast<ImTextureID>(i + 1), true};

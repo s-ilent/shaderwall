@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <string>
+#include <vector>
 namespace swui {
 struct GridLayout {
     std::size_t columns = 1;
@@ -73,4 +75,52 @@ class Cache {
         return std::addressof(result.first->second.value);
     }
 };
+// What the card needs to draw one entry, and what the picker needs to match it.
+}
+
+namespace swgallery {
+struct ItemView {
+    // Stable identity for the ImGui ID, unique within the list.
+    std::string key;
+    // Literal display text; a title containing ## is not an ImGui identifier.
+    std::string title;
+    // Secondary line, for example "HDR · SWP". Empty draws nothing.
+    std::string detail;
+    // Lower-case search text, or empty to match by title only.
+    std::string search;
+    // Filter tag, or empty to be shown under every filter. The host's toolbar
+    // supplies the tag for the selected filter; the layer never interprets it.
+    std::string filter;
+};
+using ItemList = std::vector<ItemView>;
+// An empty filter tag matches every selection. Comparison ignores case.
+inline bool matches(const ItemView& item, const std::string& filter) {
+    if (item.filter.empty() || filter.empty()) return true;
+    if (item.filter.size() != filter.size()) return false;
+    for (std::size_t i = 0; i < filter.size(); ++i) {
+        const char a = item.filter[i] >= 'A' && item.filter[i] <= 'Z' ? static_cast<char>(item.filter[i] - 'A' + 'a') : item.filter[i];
+        const char b = filter[i] >= 'A' && filter[i] <= 'Z' ? static_cast<char>(filter[i] - 'A' + 'a') : filter[i];
+        if (a != b) return false;
+    }
+    return true;
+}
+// Indices whose title or search text contains the folded query and whose filter
+// tag matches. An empty query or filter matches everything.
+inline std::vector<std::size_t> filtered(const ItemList& entries, const std::string& query, const std::string& filter = {}) {
+    std::string needle;
+    needle.reserve(query.size());
+    for (char c : query) needle.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+    std::vector<std::size_t> out;
+    out.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        if (!matches(e, filter)) continue;
+        const std::string& haystack = e.search.empty() ? e.title : e.search;
+        std::string folded;
+        folded.reserve(haystack.size());
+        for (char c : haystack) folded.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+        if (folded.find(needle) != std::string::npos) out.push_back(i);
+    }
+    return out;
+}
 }

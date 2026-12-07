@@ -6,12 +6,12 @@ int main() {
     unsigned checks = 0;
     auto expect = [&](bool b) {if(!b)throw std::runtime_error("Gallery assertion failed: "+std::to_string(checks+1));++checks; };
     std::vector<swlibrary::Entry> entries{{"a", "a/wallpaper.hlsl", "Quiet Aurora", true}, {"b", "b/wallpaper.swp", "Radial gradient", false}, {"c", "c/wallpaper.dxbc", "AURORA", false}, {"d", "d/wallpaper.hlsl", u8"\u661f\u7a7a", true}};
-    expect(g::filtered(entries, "", g::Mode::all) == std::vector<size_t>({0, 1, 2, 3}));
-    expect(g::filtered(entries, "aurora", g::Mode::all) == std::vector<size_t>({0, 2}));
-    expect(g::filtered(entries, "AuRoRa", g::Mode::hdr) == std::vector<size_t>({0}));
-    expect(g::filtered(entries, "", g::Mode::sdr) == std::vector<size_t>({1, 2}));
-    expect(g::filtered(entries, u8"\u7a7a", g::Mode::all) == std::vector<size_t>({3}));
-    expect(g::filtered(entries, "not present", g::Mode::all).empty());
+    expect(g::filtered_entries(entries, "", g::Mode::all) == std::vector<size_t>({0, 1, 2, 3}));
+    expect(g::filtered_entries(entries, "aurora", g::Mode::all) == std::vector<size_t>({0, 2}));
+    expect(g::filtered_entries(entries, "AuRoRa", g::Mode::hdr) == std::vector<size_t>({0}));
+    expect(g::filtered_entries(entries, "", g::Mode::sdr) == std::vector<size_t>({1, 2}));
+    expect(g::filtered_entries(entries, u8"\u7a7a", g::Mode::all) == std::vector<size_t>({3}));
+    expect(g::filtered_entries(entries, "not present", g::Mode::all).empty());
     expect(g::layout(0, 8, 175).columns == 1);
     expect(g::layout(std::numeric_limits<float>::infinity(), 8, 175).width == 1);
     expect(g::layout(357, 8, 175).columns == 1);

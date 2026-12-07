@@ -770,30 +770,12 @@ struct Editor {
         const auto sourceHelp = "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.";
         const auto mapHelp = "A JSON file mapping Shadertoy texture references to local files.";
         ImGui::BeginDisabled(importJob.active());
-        swui::form("import", {{"Shader file", [&](float w) {
-                                   const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
-                                   const bool beside = w > browseWidth + gap + swui::dp(64);
-                                   ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
-                                   ImGui::InputTextWithHint("##source", "No file selected", &importSource);
-                                   swui::help_tip(sourceHelp);
-                                   if (beside) ImGui::SameLine();
-                                   if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }, "Could not import wallpaper.");
-                               },
-                                  sourceHelp},
-                                 swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
+        swui::form("import",
+            {swui::path_field("Shader file", importSource, "No file selected", [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }, "Could not import wallpaper."); }, sourceHelp), swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {{"Asset map", [&](float w) {
-                                       const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
-                                       const bool beside = w > browseWidth + gap + swui::dp(64);
-                                       ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
-                                       ImGui::InputTextWithHint("##assets", "Optional", &importAssets);
-                                       swui::help_tip(mapHelp);
-                                       if (beside) ImGui::SameLine();
-                                       if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); }, "Could not import wallpaper.");
-                                   },
-                                     mapHelp}});
+            swui::form("assets", {swui::path_field("Asset map", importAssets, "Optional", [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); }, "Could not import wallpaper."); }, mapHelp)});
             swui::caption("Shadertoy imports support local assets only.");
         }
         bool validName = false, validSource = false;
@@ -830,6 +812,9 @@ struct Editor {
         }
         ImGui::EndPopup();
     }
+    // The output filter labels are product vocabulary, so they live here rather
+    // than in the portable toolbar.
+    static constexpr const char* outputModes[] = {"All modes", "SDR", "HDR"};
     void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
@@ -841,13 +826,14 @@ struct Editor {
             ImGui::TextDisabled("1 thumbnail failed. Refresh to retry.");
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%d thumbnails failed. Refresh to retry.", thumbnailFailed);
-        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); });
-        auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
+        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); }, "Search wallpapers");
+        auto indices = swgallery::filtered_entries(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const int librarySelected = swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
             swui::caption(library.empty() ? "Import a wallpaper to get started." : "No matching wallpapers.");
         else {
-            int choice = swgallery::grid(library, indices, librarySelected, galleryCache, device, appearance.colors());
+            const auto libraryViews = swgallery::views_of(library);
+            int choice = swgallery::grid(libraryViews, indices, librarySelected, galleryCache, device, appearance.colors());
             if (choice != librarySelected && choice >= 0) {
                 release_preview();
                 libraryBrowseFolder = library.at(static_cast<size_t>(choice)).folder;
@@ -1058,9 +1044,8 @@ struct Editor {
         swui::row({swui::button("Browse file...", [&] { browse(s, saver); }), swui::button("Use built-in", [&] {s.shader.clear();s.parameters.clear();release_preview(); })});
         const int chosen = find_wallpaper(s);
         const auto palette = appearance.colors();
-        const int selected = swgallery::picker(library, wallpaperFilter, chosen, palette, [&](const auto& entry) {
-            return swgallery::lookup(galleryCache, device, entry);
-        });
+        const auto pickerViews = swgallery::views_of(library);
+        const int selected = swgallery::picker(pickerViews, wallpaperFilter, chosen, palette, [&](const auto& entry) { return swgallery::lookup(galleryCache, device, entry); }, "Search wallpapers", "Import wallpapers in Library.");
         if (selected >= 0 && selected != chosen) select_wallpaper(s, library.at(static_cast<size_t>(selected)), saver);
     }
     // Animated preview remains opt-in, on the same settings page or in Library.
@@ -1856,7 +1841,8 @@ struct Gui {
             (void)testGallery.get(cards[0].folder, [&](const auto&) { return testView; });
             (void)testGallery.get(cards[1].folder, [](const auto&) { return swgallery::Thumb{}; });
             if (ImGui::BeginChild("##test-gallery", ImVec2(0, 230), ImGuiChildFlags_Borders)) {
-                (void)swgallery::grid(cards, {0, 1}, 0, testGallery, dev.Get(), appearance.colors());
+                const auto cardViews = swgallery::views_of(cards);
+                (void)swgallery::grid(cardViews, {0, 1}, 0, testGallery, dev.Get(), appearance.colors());
             }
             ImGui::EndChild();
             ImGui::End();

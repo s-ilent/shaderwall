@@ -135,6 +135,21 @@ inline Field toggle(const char* label, bool& value, const char* help = nullptr) 
 inline Field text(const char* label, std::string& value, const char* hint = "", const char* help = nullptr) {
     return {label, [&value, hint](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##value",hint,&value); }, help};
 }
+// A path value with an adjacent Browse button. The button moves below the field
+// when the column is too narrow to hold both, so the field never collapses to an
+// unusable width.
+inline Field path_field(const char* label, std::string& value, const char* hint, std::function<void()> browse, const char* help = nullptr) {
+    return {label, [&value, hint, help, browse = std::move(browse)](float w) {
+                const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = button_width("Browse...");
+                const bool beside = w > browseWidth + gap + dp(64);
+                ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
+                ImGui::InputTextWithHint("##value", hint, &value);
+                help_tip(help);
+                if (beside) ImGui::SameLine();
+                if (ImGui::Button("Browse...")) browse();
+            },
+        help};
+}
 // A single value, two native controls. Keep a fixed-width editable number at
 // the right and let the slider occupy the remaining width; narrow rows use
 // only the numeric field. Grouping also gives context menus the whole field.

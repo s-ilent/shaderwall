@@ -1,4 +1,7 @@
 #pragma once
+#ifdef SW_D3D12_EXPERIMENT
+#include "d3d12_batch_policy.h"
+#endif
 #include "cli.h"
 #include "win_handle.h"
 #include "defaults_config.h"
@@ -540,6 +543,19 @@ inline int run(swmulti::Config config, const Options& opts) {
     std::vector<Output*> owners;
     handles.reserve(swmulti::maxOutputs + 2);
     owners.reserve(swmulti::maxOutputs);
+#ifdef SW_D3D12_EXPERIMENT
+    wchar_t batchOption[2]{};
+    const bool batchEnabled = GetEnvironmentVariableW(L"SHADERWALL_D3D12_BATCH", batchOption, 2) == 1 && batchOption[0] == L'1';
+    struct PendingBatch {
+        Output* output = nullptr;
+        MultiRenderer::BatchItem item;
+        Clock::time_point at{};
+    };
+    std::array<PendingBatch, swmulti::maxOutputs> pendingBatch{};
+    uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
+    std::size_t batchMax = 0;
+    double batchExecuteUs = 0, batchSignalUs = 0;
+#endif
     auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
         auto p = std::make_unique<Output>();
         p->key = key;
@@ -843,6 +859,38 @@ inline int run(swmulti::Config config, const Options& opts) {
         auto nextFrame = Clock::time_point::max();
         auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
         swparam::PointerCycle pointerCycle;
+        auto finish_draw = [&](Output& p, Clock::time_point at) {
+            if (collect) {
+                if (p.diagLast != Clock::time_point{}) p.diagInterval.add(std::chrono::duration<double, std::milli>(at - p.diagLast).count());
+                p.diagLast = at;
+            }
+            ++p.frame;
+            ++p.intervalPresents;
+            ++p.diagnosticPresents;
+            ++totalPresents;
+            p.due = next_frame(p.due, Clock::now(), p.period);
+            if (p.renderer->needs_frame(opts.continuous)) frame_wake(p.due);
+        };
+#ifdef SW_D3D12_EXPERIMENT
+        std::size_t pendingCount = 0;
+        auto batch_failed = [&](Output& p, const std::exception& e) {
+            const auto reason = p.renderer->dev->GetDeviceRemovedReason();
+            bool recoverable = device_lost(reason) || p.renderer->shared->poisoned || SUCCEEDED(reason);
+            if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+            std::cerr << e.what() << '\n';
+            p.defer(Clock::now());
+            if (!p.settings.recovery || !recoverable) p.terminal = true;
+        };
+        auto submit_single = [&](const PendingBatch& job) {
+            auto& p = *job.output;
+            try {
+                p.renderer->draw(job.item.data, job.item.phase);
+                finish_draw(p, job.at);
+            } catch (const std::exception& e) {
+                batch_failed(p, e);
+            }
+        };
+#endif
         for (auto& p : outputs) {
             if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
             now = Clock::now();
@@ -1020,17 +1068,17 @@ inline int run(swmulti::Config config, const Options& opts) {
                     const auto sample = pointerCycle.get(p->settings.cursorInput && displayOn && !locked, swparam::read_pointer);
                     p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, p->renderer->w, p->renderer->h));
                 }
-                p->renderer->draw(data, (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1);
-                if (collect) {
-                    if (p->diagLast != Clock::time_point{}) p->diagInterval.add(std::chrono::duration<double, std::milli>(now - p->diagLast).count());
-                    p->diagLast = now;
+                const int phase = (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1;
+#ifdef SW_D3D12_EXPERIMENT
+                // Only already-due, DXGI-reserved and fence-ready native replay
+                // hits enter the batch. Never wait or shift a deadline to join.
+                if (batchEnabled && pendingCount < pendingBatch.size() && p->renderer->batch_candidate(phase)) {
+                    pendingBatch[pendingCount++] = {p.get(), {p->renderer.get(), data, phase}, now};
+                    continue;
                 }
-                ++p->frame;
-                ++p->intervalPresents;
-                ++p->diagnosticPresents;
-                ++totalPresents;
-                p->due = next_frame(p->due, Clock::now(), p->period);
-                if (p->renderer->needs_frame(opts.continuous)) frame_wake(p->due);
+#endif
+                p->renderer->draw(data, phase);
+                finish_draw(*p, now);
 #ifdef SW_D3D12_EXPERIMENT
             } catch (const std::exception& e) {
                 auto reason = p->renderer->dev->GetDeviceRemovedReason();
@@ -1052,6 +1100,62 @@ inline int run(swmulti::Config config, const Options& opts) {
 #endif
             }
         }
+#ifdef SW_D3D12_EXPERIMENT
+        // Dispatch in this scheduler sweep, before sleeping or pumping messages.
+        // Later output maintenance can cost time; no artificial coalescing window.
+        if (pendingCount && WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
+            sw12::BatchPlan<swmulti::maxOutputs> plan;
+            for (std::size_t i = 0; i < pendingCount; ++i)
+                plan.add(pendingBatch[i].item.renderer->shared.get(), pendingBatch[i].output);
+            for (std::size_t g = 0; g < plan.count; ++g) {
+                const auto& group = plan.groups[g];
+                if (group.count == 1) {
+                    ++batchSingletons;
+                    submit_single(pendingBatch[group.indices[0]]);
+                    continue;
+                }
+                std::array<MultiRenderer::BatchItem, swmulti::maxOutputs> items{};
+                bool eligible = true;
+                for (std::size_t i = 0; i < group.count; ++i) {
+                    items[i] = pendingBatch[group.indices[i]].item;
+                    // A different output may have poisoned this shared owner
+                    // during the scan. Keep the ordinary recovery path.
+                    try {
+                        eligible &= items[i].renderer->batch_candidate(items[i].phase);
+                    } catch (const std::exception&) {
+                        eligible = false;
+                    }
+                }
+                if (!eligible) {
+                    for (std::size_t i = 0; i < group.count; ++i) submit_single(pendingBatch[group.indices[i]]);
+                    continue;
+                }
+                try {
+                    const auto cost = MultiRenderer::submit_batch(items, group.count);
+                    ++batchCalls;
+                    batchFrames += group.count;
+                    batchMax = std::max(batchMax, group.count);
+                    batchExecuteUs += cost.executeUs;
+                    batchSignalUs += cost.signalUs;
+                } catch (const std::exception& e) {
+                    for (std::size_t i = 0; i < group.count; ++i) batch_failed(*pendingBatch[group.indices[i]].output, e);
+                    continue;
+                }
+                // All frame fences and timing metadata are sealed. An individual
+                // Present failure must not prevent accounting for other outputs.
+                for (std::size_t i = 0; i < group.count; ++i) {
+                    const auto& job = pendingBatch[group.indices[i]];
+                    auto& p = *job.output;
+                    try {
+                        p.renderer->present_batch_item();
+                        finish_draw(p, job.at);
+                    } catch (const std::exception& e) {
+                        batch_failed(p, e);
+                    }
+                }
+            }
+        }
+#endif
         now = Clock::now();
         if (now - report >= std::chrono::seconds(5)) {
             double elapsed = std::chrono::duration<double>(now - report).count();
@@ -1154,6 +1258,12 @@ inline int run(swmulti::Config config, const Options& opts) {
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
 #ifdef SW_D3D12_EXPERIMENT
+    if (batchEnabled) {
+        const double calls = batchCalls ? double(batchCalls) : 1.;
+        std::cout << "D3D12 batch: calls=" << batchCalls << " frames=" << batchFrames
+                  << " singleton=" << batchSingletons << " max=" << batchMax
+                  << " execute_us/call=" << batchExecuteUs / calls << " signal_us/call=" << batchSignalUs / calls << '\n';
+    }
     for (auto& p : outputs)
         if (p->renderer && gpu_healthy(*p->renderer->shared)) p->renderer->verify_debug();
 #endif

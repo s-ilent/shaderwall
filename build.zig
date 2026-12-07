@@ -174,6 +174,16 @@ pub fn build(b: *std.Build) void {
             .sources = &.{"tests/d3d12_graph_replay_policy_test.cpp"},
         });
         testProgram(b, target, optimize, .{
+            .name = "d3d12_batch_policy_test",
+            .out_name = "d3d12_batch_policy_test.exe",
+            .sources = &.{"tests/d3d12_batch_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "batch_replay_mock_test",
+            .out_name = "batch_replay_mock_test.exe",
+            .sources = &.{"tests/batch_replay_mock_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
             .name = "d3d12_native_layout_test",
             .out_name = "d3d12_native_layout_test.exe",
             .sources = &.{"tests/d3d12_native_layout_test.cpp"},

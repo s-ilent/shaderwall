@@ -698,6 +698,7 @@ struct SingleRenderer {
         }
         constantUploads.write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
     }
+#include "d3d12_batch_replay.inl"
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         // The comparison tool expects the whole bytecode identity set in every non-idle phase, not
         // only in the phases that reload a shader, so the set is written once at first draw.

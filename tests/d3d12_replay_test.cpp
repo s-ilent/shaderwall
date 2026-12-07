@@ -197,6 +197,68 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,p.x/iResoluti
             expect(!a.timing->pending() && !b.timing->pending() && !a.timing->rejected && !b.timing->rejected && !a.timing->skipped && !b.timing->skipped, "Timing samples lost");
             std::cout << "Replay records=" << b.replayRecords << " hits=" << b.replayHits << " fallback=" << b.replayFallbacks << '\n';
         }
+        // Independent outputs sharing the same queue. Offscreen readback makes
+        // image comparison deterministic; the production scheduler only batches desktops.
+        {
+            sw12::SingleRenderer a(nullptr, 64, 64, 64, 64, true, swcolor::SurfaceFormat::SDR8, owner, false, {}, true);
+            sw12::SingleRenderer b(nullptr, 64, 64, 64, 64, true, swcolor::SurfaceFormat::SDR8, owner, false, {}, true);
+            sw12::SingleRenderer reference(nullptr, 64, 64, 64, 64, true, swcolor::SurfaceFormat::SDR8, owner, false, {}, true);
+            a.replayEnabled = b.replayEnabled = true;
+            reference.replayEnabled = false;
+            const std::string source = "void mainImage(out float4 c,float2 p){c=float4(iTime,p.x/iResolution.x,0,1);}";
+            for (auto* r : {&a, &b, &reference}) r->load_text(source);
+            auto read = [](sw12::SingleRenderer& r, uint32_t frame, bool consume = true) {
+                r.gpu.wait(r.last);
+                std::string pixels;
+                expect(r.read_preview(pixels), "Batch readback");
+                if (consume) {
+                    unsigned samples = 0;
+                    r.timing->poll(r.gpu, [&](int phase, uint64_t id, double ms) {
+                        expect(phase == 7 && id == frame && ms >= 0, "Batch timestamp identity"); ++samples; }, [](int, uint64_t, unsigned, double) {});
+                    expect(samples == 1, "Batch timestamp count");
+                }
+                return pixels;
+            };
+            Constants zero{64, 64, 1, 0, 0, 0, {0, 0}};
+            for (auto* r : {&a, &b}) {
+                r->draw(zero, 7);
+                read(*r, 0);
+            }
+            for (uint32_t frame = 1; frame <= 8; ++frame) {
+                Constants x{64, 64, 1, float(frame) / 16, .0625f, frame, {0, 0}};
+                Constants y{64, 64, 1, float(frame + 4) / 16, .0625f, frame, {0, 0}};
+                std::array<sw12::SingleRenderer::BatchItem, 2> items{{{&a, x, 7}, {&b, y, 7}}};
+                expect(a.batch_candidate(7) && b.batch_candidate(7), "Batch candidate missing");
+                if (frame == 1) {
+                    auto invalid = items;
+                    invalid[1].renderer = &a;
+                    bool rejected = false;
+                    try {
+                        sw12::SingleRenderer::submit_batch(invalid, 2);
+                    } catch (const std::logic_error&) {
+                        rejected = true;
+                    }
+                    expect(rejected && a.replayHits == 0, "Duplicate batch accepted");
+                }
+                sw12::SingleRenderer::submit_batch(items, 2);
+                expect(a.last == b.last && a.last != 0, "Batch fence differs");
+                a.present_batch_item();
+                b.present_batch_item();
+                auto pa = read(a, frame, false), pb = read(b, frame, false);
+                expect(!a.batch_candidate(7) && !b.batch_candidate(7), "Unconsumed batch timestamp reused");
+                for (auto* r : {&a, &b}) {
+                    unsigned n = 0;
+                    r->timing->poll(r->gpu, [&](int phase, uint64_t id, double ms) {expect(phase == 7 && id == frame && ms >= 0, "Batch timing"); ++n; }, [](int, uint64_t, unsigned, double) {});
+                    expect(n == 1, "Batch timing missing");
+                }
+                reference.draw(x, 7);
+                expect(read(reference, frame) == pa, "Batch A image differs");
+                reference.draw(y, 7);
+                expect(read(reference, frame) == pb, "Batch B image differs");
+            }
+            expect(a.replayHits == 8 && b.replayHits == 8 && a.replayRecords == 1 && b.replayRecords == 1, "Batch replay counters");
+            std::cout << "PASS: 8 two-output batches, 16 images and timing samples\n";
+        }
         owner->wait(owner->signal());
         if (debug) {
             ComPtr<ID3D12InfoQueue> info;

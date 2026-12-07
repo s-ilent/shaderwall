@@ -292,7 +292,6 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
     armed = false;
     HWND parent = reinterpret_cast<HWND>(inv.parent);
     if (!full && (!parent || !IsWindow(parent))) return 1;
-    if (full && !GetCursorPos(&anchor)) return 1;
     swsaver_coord::Lease saverLease(full);
     shader_source::Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!event.h) throw std::runtime_error("Cannot create saver stop event");
@@ -349,14 +348,14 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         outputs.push_back(std::move(o));
         pump();
         if (stopped()) return 0;
-        if (full) {
-            POINT p{};
-            if (GetCursorPos(&p) && swsaver::moved(p.x, p.y, anchor.x, anchor.y)) return 0;
-        }
     }
     if (full && !std::all_of(outputs.begin(), outputs.end(), [](auto& o) { return bool(o->renderer); })) return 1;
     if (full) {
         if (!primary) primary = outputs.front()->window;
+        // The anchor is the pointer position the saver appears at, not the one at
+        // launch: initialisation waits on the first frame's shader work, and a
+        // pointer that moved during it has not seen anything to dismiss yet.
+        if (!GetCursorPos(&anchor)) return 1;
         for (auto& o : outputs)
             if (o->window != primary) ShowWindow(o->window, SW_SHOWNOACTIVATE);
         ShowWindow(primary, SW_SHOW);

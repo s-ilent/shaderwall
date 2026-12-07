@@ -242,6 +242,33 @@ static void offscreen(Device& gpu, ID3D12RootSignature* sig, const std::string& 
     const bool calibrated = SUCCEEDED(gpu.queue->GetClockCalibration(&gpuTicks, &cpuTicks));
     std::cout << "PASS: offscreen format " << unsigned(fmt) << " encoding " << encoding << ", timestamp delta " << values[1] - values[0] << " ticks at " << freq << " Hz (" << 1e9 / double(freq) << " ns/tick), clock calibration " << (calibrated ? "available" : "unavailable") << " (not a benchmark)\n";
 }
+// Every stored message is reported with its severity. Only error and corruption severity fail
+// the probe, but a suppressed warning would hide the same defect one severity lower.
+static void drainMessages(Device& gpu, const char* stage) {
+    ComPtr<ID3D12InfoQueue> info;
+    require(gpu.device.As(&info), "probe debug info queue");
+    const UINT64 count = info->GetNumStoredMessages();
+    unsigned errors = 0;
+    for (UINT64 i = 0; i < count; ++i) {
+        SIZE_T bytes = 0;
+        require(info->GetMessage(i, nullptr, &bytes), "probe debug message size");
+        std::vector<std::max_align_t> storage((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+        require(info->GetMessage(i, m, &bytes), "probe debug message");
+        const char* severity = m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION ? "CORRUPTION" : m->Severity == D3D12_MESSAGE_SEVERITY_ERROR ? "ERROR"
+            : m->Severity == D3D12_MESSAGE_SEVERITY_WARNING                                                                                  ? "WARNING"
+            : m->Severity == D3D12_MESSAGE_SEVERITY_INFO                                                                                     ? "INFO"
+                                                                                                                                             : "MESSAGE";
+        std::cout << "debug[" << stage << "] " << severity << " id " << m->ID << ": " << m->pDescription << '\n';
+        if (m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION || m->Severity == D3D12_MESSAGE_SEVERITY_ERROR)
+            ++errors;
+        else if (m->Severity == D3D12_MESSAGE_SEVERITY_WARNING || m->Severity == D3D12_MESSAGE_SEVERITY_INFO)
+            std::cerr << "debug[" << stage << "] non-fatal " << severity << ": " << m->pDescription << '\n';
+    }
+    info->ClearStoredMessages();
+    if (errors) throw std::runtime_error("D3D12 debug layer reported error or corruption severity");
+    std::cout << "PASS: debug layer reported " << count << " stored messages at " << stage << ", none at error or corruption severity\n";
+}
 static void probeComposition(Device& gpu) {
     for (auto fmt : {Surface::Format::SDR8, Surface::Format::SDR10, Surface::Format::LinearSDR16, Surface::Format::ScRGB16, Surface::Format::PQ10}) {
         Surface s(gpu, 64, 64, fmt);
@@ -303,20 +330,7 @@ int main(int argc, char** argv) {
         offscreen(gpu, sig.Get(), vs, ps, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
         offscreen(gpu, sig.Get(), vs, ps, DXGI_FORMAT_R16G16B16A16_FLOAT, 2);
         if (composition) probeComposition(gpu);
-        if (debug) {
-            ComPtr<ID3D12InfoQueue> info;
-            require(gpu.device.As(&info), "probe debug info queue");
-            const UINT64 count = info->GetNumStoredMessages();
-            for (UINT64 i = 0; i < count; ++i) {
-                SIZE_T bytes = 0;
-                require(info->GetMessage(i, nullptr, &bytes), "probe debug message size");
-                std::vector<std::max_align_t> storage((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
-                auto* m = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
-                require(info->GetMessage(i, m, &bytes), "probe debug message");
-                if (m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION || m->Severity == D3D12_MESSAGE_SEVERITY_ERROR) throw std::runtime_error(m->pDescription);
-            }
-            std::cout << "PASS: debug layer reported " << count << " stored messages with no error or corruption severity\n";
-        }
+        if (debug) drainMessages(gpu, "before device release");
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "D3D12 probe: " << e.what() << '\n';

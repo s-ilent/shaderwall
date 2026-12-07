@@ -36,18 +36,18 @@ std::string hex64(uint64_t v) {
 }
 std::string hres(HRESULT hr) { return hex32(static_cast<uint32_t>(hr)); }
 std::string num(uint64_t v) { return std::to_string(v); }
-void info(const std::string& s) { std::cout << "      " << s << '\n'; }
+void info(const std::string& s) { std::cout << "      " << s << std::endl; }
 void pass(const std::string& s) {
     ++passes;
-    std::cout << "PASS: " << s << '\n';
+    std::cout << "PASS: " << s << std::endl;
 }
 void fail(const std::string& s) {
     ++failures;
-    std::cout << "FAIL: " << s << '\n';
+    std::cout << "FAIL: " << s << std::endl;
 }
 void skip(const std::string& s) {
     ++skips;
-    std::cout << "SKIP: " << s << '\n';
+    std::cout << "SKIP: " << s << std::endl;
 }
 void check(bool ok, const std::string& s) {
     if (ok)
@@ -55,7 +55,7 @@ void check(bool ok, const std::string& s) {
     else
         fail(s);
 }
-void section(const char* s) { std::cout << "\n---- " << s << " ----\n"; }
+void section(const char* s) { std::cout << "\n---- " << s << " ----" << std::endl; }
 
 std::string narrow(const wchar_t* w) {
     if (!w) return {};
@@ -825,6 +825,13 @@ void section_composition(Device& gpu, bool hardware) {
                 pass("6: Present(0,0) on the hidden composition swapchain returned " + hres(hr) + " (S_OK); nothing became visible");
             else
                 skip("6: Present(0,0) on a hidden composition swapchain returned " + hres(hr) + "; presenting appears to require a visible composition target on this driver -- documented limitation, not faked");
+            // Present hands the buffer to the compositor. Neither the swapchain nor its
+            // latency reservation may be released until the submission that produced it
+            // has retired, so drain here and tell the Surface which fence covers it.
+            const auto presented = gpu.signal();
+            std::string waitWhy;
+            check(wait_for(gpu, presented, 30000, waitWhy), "6: presentation retired on fence " + num(presented) + " before teardown" + (waitWhy.empty() ? "" : " (" + waitWhy + ")"));
+            s.retire(presented);
         }
         pass("6: composition destroyed in reverse order (visual, target, composition device, then surface) without error");
     } catch (const std::exception& e) {
@@ -885,6 +892,31 @@ void section_teardown(Device& gpu) {
 
 } // namespace
 
+// Teardown diagnostics matter as much as the render path: a resource released while the GPU or
+// the compositor still owns it only shows up here. Break-on-severity is disabled first so an
+// error is recorded and reported instead of terminating the process mid-destructor.
+void drain_debug(Device& gpu, const char* stage) {
+    ComPtr<ID3D12InfoQueue> queue;
+    if (FAILED(gpu.device.As(&queue))) return;
+    const UINT64 count = queue->GetNumStoredMessages();
+    unsigned errors = 0;
+    for (UINT64 i = 0; i < count; ++i) {
+        SIZE_T bytes = 0;
+        if (FAILED(queue->GetMessage(i, nullptr, &bytes))) continue;
+        std::vector<std::max_align_t> storage((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+        if (FAILED(queue->GetMessage(i, m, &bytes))) continue;
+        const char* sev = m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION ? "CORRUPTION"
+            : m->Severity == D3D12_MESSAGE_SEVERITY_ERROR                  ? "ERROR"
+            : m->Severity == D3D12_MESSAGE_SEVERITY_WARNING                ? "WARNING"
+            : m->Severity == D3D12_MESSAGE_SEVERITY_INFO                   ? "INFO"
+                                                                           : "MESSAGE";
+        info(std::string("debug[") + stage + "] " + sev + " id " + std::to_string(m->ID) + ": " + m->pDescription);
+        if (m->Severity == D3D12_MESSAGE_SEVERITY_ERROR || m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION) ++errors;
+    }
+    queue->ClearStoredMessages();
+    check(errors == 0, std::string("debug layer at ") + stage + ": " + std::to_string(count) + " message(s), " + std::to_string(errors) + " at error or corruption severity");
+}
 int main(int argc, char** argv) {
     try {
         bool warp = true, debug = false, gpuValidation = false, composition = false;
@@ -938,6 +970,14 @@ int main(int argc, char** argv) {
             skip("debug layer not requested (pass --debug to enable it)");
 
         Device gpu(nullptr, warp, debugEnabled);
+        if (debugEnabled) {
+            ComPtr<ID3D12InfoQueue> queue;
+            if (SUCCEEDED(gpu.device.As(&queue))) {
+                queue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, FALSE);
+                queue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, FALSE);
+                queue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_WARNING, FALSE);
+            }
+        }
         section_adapters(warp, gpu);
         section_formats(warp, gpu);
         section_latency(gpu);
@@ -953,6 +993,7 @@ int main(int argc, char** argv) {
             section_composition(gpu, !warp);
         else
             skip("composition section not selected (pass --composition; hardware only)");
+        if (debugEnabled) drain_debug(gpu, "after composition teardown");
         section_teardown(gpu);
 
         std::cout << "\n---- SUMMARY ----\n";

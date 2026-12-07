@@ -198,8 +198,11 @@ int main(){
         for(int j=0;j<=1024;++j) {
             float q=j/1024.f;
             assert(near(swLutShape(swLutUnshape(q,w),w),q,.00005f));
+            assert(near(swLutShapeQuartic(swLutUnshapeQuartic(q,w),w),q,.00005f));
         }
         float grid=swLutShape(1,w)*(SW_LUT_SIZE-1);
+        assert(near(grid,std::round(grid),.0001f));
+        grid=swLutShapeQuartic(1,w)*(SW_LUT_SIZE-1);
         assert(near(grid,std::round(grid),.0001f));
     }
     test_lut(false);

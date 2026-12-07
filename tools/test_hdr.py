@@ -63,12 +63,12 @@ class HDRTests(unittest.TestCase):
         for gamut in ('rec709', 'rec2020', 'display-p3'):
             source = '// @shaderwall gamut '+gamut+'\n'+SOURCE
             self.assertEqual(c.image_description(source), (True, gamut, 'linear'))
-            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', c.wrap(source, 'glsl'))
+            self.assertIn('binding='+('10' if gamut == 'rec709' else '11')+') uniform sampler3D', c.wrap(source, 'glsl'))
             self.assertIn('swP3LutInput(c,10000.0/w)' if gamut == 'display-p3' else '#define SW_LUT_INPUT(c,w) c', c.wrap(source, 'glsl'))
             obj=json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
             obj['Shader']['renderpass'][-1]['code']=source
             _, passes=p.parse(obj, {}, ROOT, {})
-            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', passes[-1][3])
+            self.assertIn('binding='+('10' if gamut == 'rec709' else '11')+') uniform sampler3D', passes[-1][3])
             self.assertNotIn('swColorLut', passes[0][3])
         for source in ('// @shaderwall gamut rec2020\n'+SDR, '// @shaderwall encoding srgb\n'+SOURCE,
                        '// @shaderwall gamut xyz\n'+SOURCE, '// @shaderwall gamut rec709 extra\n'+SOURCE,

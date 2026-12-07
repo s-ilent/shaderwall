@@ -86,15 +86,20 @@ inline bool disclosure(const char* label) {
 }
 // Non-owning callbacks only live for the current frame. Forms share a label
 // column, with long labels wrapping and narrow panels stacking.
+// A control's visible text and its identity. The identity is a semantic id the
+// host chooses, never the displayed text, so a translation cannot rename a widget,
+// move the ImGui id stack or drop edit state mid-keystroke. A plain string still
+// stands for itself, so a host with no localisation needs no change.
+struct Label {
+    const char* text;
+    const char* id;
+    Label(const char* value) noexcept : text(value), id(value) {}
+    Label(const char* shown, const char* identity) noexcept : text(shown), id(identity) {}
+};
 struct Field {
-    const char* label;
+    Label label;
     std::function<void(float)> draw;
     const char* help = nullptr;
-    // Stable identity, separate from the displayed text. A localised label
-    // changes with the language, so an ID derived from it would rebuild the
-    // widget and drop focus and edit state on every switch. Null keeps the
-    // historical behaviour of using the label as the ID.
-    const char* id = nullptr;
 };
 inline void form(const char* id, std::initializer_list<Field> fields, float labelWidth = 0) {
     auto m = metrics();
@@ -106,8 +111,8 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
     ImGui::PushID(id);
     if (l.stacked) {
         for (const auto& f : fields) {
-            ImGui::PushID(f.id ? f.id : f.label);
-            ImGui::TextWrapped("%s", f.label);
+            ImGui::PushID(f.label.id);
+            ImGui::TextWrapped("%s", f.label.text);
             help_tip(f.help);
             f.draw(l.field);
             help_tip(f.help);
@@ -117,12 +122,12 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
         ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, l.label + dp(m.gap));
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         for (const auto& f : fields) {
-            ImGui::PushID(f.id ? f.id : f.label);
+            ImGui::PushID(f.label.id);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + l.label);
-            ImGui::TextUnformatted(f.label);
+            ImGui::TextUnformatted(f.label.text);
             ImGui::PopTextWrapPos();
             help_tip(f.help);
             ImGui::TableSetColumnIndex(1);
@@ -134,16 +139,16 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
     }
     ImGui::PopID();
 }
-inline Field toggle(const char* label, bool& value, const char* help = nullptr, const char* id = nullptr) {
-    return {label, [&value](float) { ImGui::Checkbox("##value", &value); }, help, id};
+inline Field toggle(Label label, bool& value, const char* help = nullptr) {
+    return {label, [&value](float) { ImGui::Checkbox("##value", &value); }, help};
 }
-inline Field text(const char* label, std::string& value, const char* hint = "", const char* help = nullptr) {
+inline Field text(Label label, std::string& value, const char* hint = "", const char* help = nullptr) {
     return {label, [&value, hint](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##value",hint,&value); }, help};
 }
 // A path value with an adjacent Browse button. The button moves below the field
 // when the column is too narrow to hold both, so the field never collapses to an
 // unusable width.
-inline Field path_field(const char* label, std::string& value, const char* hint, std::function<void()> browse, const char* help = nullptr) {
+inline Field path_field(Label label, std::string& value, const char* hint, std::function<void()> browse, const char* help = nullptr) {
     return {label, [&value, hint, help, browse = std::move(browse)](float w) {
                 const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = button_width("Browse...");
                 const bool beside = w > browseWidth + gap + dp(64);
@@ -196,7 +201,7 @@ inline bool numeric_pair(float width, ImGuiDataType type, T& value, T low, T hig
     value = next;
     return true;
 }
-inline Field range(const char* label, double& value, double low, double high, double factor = 1, const char* format = "%.0f", const char* help = nullptr) {
+inline Field range(Label label, double& value, double low, double high, double factor = 1, const char* format = "%.0f", const char* help = nullptr) {
     return {label, [&value, low, high, factor, format](float w) {
                 double v = value * factor;
                 if (numeric_pair(w, ImGuiDataType_Double, v, low * factor, high * factor, format))

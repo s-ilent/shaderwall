@@ -7,6 +7,7 @@
 #include "gallery_model.h"
 #include "ui/ui_gallery.h"
 #include <cassert>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -217,6 +218,49 @@ struct Fixture {
                 return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
             });
             swui::section("Rendering");
+            // Identity is semantic, not textual. Two controls may show the same
+            // translated word and must still be separate widgets, while one control
+            // must keep its identity when only the text changes. That second property
+            // is what preserves focus and the edit buffer when the language changes
+            // mid-edit, because ImGui keys both on the widget id.
+            {
+                const swui::Label english{"Apply", "cmd.apply"};
+                const swui::Label german{"Anwenden", "cmd.apply"};
+                const swui::Label second{"Apply", "cmd.apply-secondary"};
+                ImGui::PushID(english.id);
+                const ImGuiID first = ImGui::GetID("##value");
+                ImGui::PopID();
+                ImGui::PushID(german.id);
+                const ImGuiID translated = ImGui::GetID("##value");
+                ImGui::PopID();
+                ImGui::PushID(second.id);
+                const ImGuiID other = ImGui::GetID("##value");
+                ImGui::PopID();
+                assert(first == translated);
+                assert(first != other);
+                // The command convention puts the id after ###, so the drawn text is
+                // free to change without moving the widget.
+                assert(swui::identified(english) == "Apply###cmd.apply");
+                assert(swui::identified(german) == "Anwenden###cmd.apply");
+                assert(swui::identified(english) != swui::identified(second));
+                // A field being typed into keeps its identity when the label changes
+                // with the language. ImGui keys focus and the edit buffer on this id,
+                // so an unchanged id is exactly what stops a switch from stealing the
+                // caret or discarding what was typed.
+                // The id ImGui keys focus and the edit buffer on must not contain
+                // the visible text. Three hashes reset the hash to the id, which is
+                // the contract every translatable label here relies on.
+                ImGui::PushID("edit");
+                const ImGuiID englishLabel = ImGui::GetID("Name###edit.name");
+                const ImGuiID germanLabel = ImGui::GetID("Nom###edit.name");
+                const ImGuiID otherField = ImGui::GetID("Name###edit.other");
+                ImGui::PopID();
+                // A language change moves the visible text and nothing else, which is
+                // what keeps focus, the caret and the typed buffer where they were.
+                assert(englishLabel == germanLabel);
+                // The same text in a different field stays a different field.
+                assert(englishLabel != otherField);
+            }
             swui::display_controls(settings);
         },
             {swui::status_slot("Unsaved changes - live update available", palette.warning), swui::button("Details", [] {}), swui::button("Reload", [] {}), action});

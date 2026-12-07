@@ -12,36 +12,19 @@ explicit staging directory; generated MO files are not committed.
 import argparse
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2')
+KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2',
+            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1')
+# GNU gettext validates std::format placeholders itself, but only for messages it
+# has flagged. msgfmt --check-format then rejects a translation that renames, drops
+# or retypes an argument, so no second placeholder checker is needed here.
+FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
-
-
-PLACEHOLDER = re.compile(r'\{[^{}]*\}')
-
-
-def check_formats(compiled):
-    """Every translated message must keep the source's std::format placeholders.
-
-    msgfmt validates printf contracts, which std::format does not use, so the brace
-    placeholders are compared here. The compiled catalogue is read through Python's
-    standard gettext module rather than by re-parsing PO text.
-    """
-    import gettext as gettext_module
-    with compiled.open('rb') as handle:
-        table = gettext_module.GNUTranslations(handle)
-    problems = []
-    for msgid, msgstr in table._catalog.items():
-        if not isinstance(msgid, str) or not isinstance(msgstr, str) or not msgstr:
-            continue
-        source, translated = set(PLACEHOLDER.findall(msgid)), set(PLACEHOLDER.findall(msgstr))
-        if source != translated:
-            problems.append(f"{compiled.stem}: {msgid!r} has {sorted(source)} but the translation has {sorted(translated)}")
-    if problems:
-        raise ValueError('; '.join(problems[:4]))
 
 
 def prime(args):
@@ -63,7 +46,7 @@ def catalogues(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('extract', 'merge', 'compile'))
+    parser.add_argument('command', choices=('extract', 'merge', 'compile', 'verify'))
     parser.add_argument('--out', type=Path)
     parser.add_argument('--xgettext', default='xgettext')
     parser.add_argument('--msgmerge', default='msgmerge')
@@ -82,11 +65,27 @@ def main():
         paths.append(fragment.relative_to(ROOT).as_posix())
         run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--add-comments=TRANSLATORS:',
              '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
-             '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS] + paths)
+             '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
+            + [f'--flag={f}' for f in FORMAT_FLAGS] + paths)
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')
         for po in catalogues(folder):
             run([args.msgmerge, '--update', '--backup=none', po, pot])
+    elif args.command == 'verify':
+        # A release that ships translations must not pass this by being unable to
+        # check them. Missing gettext with no catalogues is fine. Missing gettext
+        # with catalogues is a failure, never a skip.
+        files = list(catalogues(folder))
+        if not files:
+            print('SKIP: no product catalogues present, nothing to compile')
+            return 0
+        if not shutil.which(args.msgfmt):
+            print(f'FAIL: {len(files)} catalogue source(s) present but msgfmt is not installed', file=sys.stderr)
+            return 1
+        with tempfile.TemporaryDirectory(prefix='sw-locale-verify-') as temp:
+            for po in files:
+                run([args.msgfmt, '--check', '--check-format', '-o', Path(temp) / (po.stem + '.mo'), po])
+        print(f'PASS: {len(files)} catalogue source(s) compile and pass msgfmt validation')
     else:
         if args.out is None: parser.error('compile requires --out')
         out = args.out.resolve()
@@ -94,12 +93,7 @@ def main():
         files = list(catalogues(folder))
         if not files: parser.error('No product translations found (test fixtures are separate)')
         for po in files:
-            compiled = out / (po.stem + '.mo')
-            run([args.msgfmt, '--check', '--check-format', '-o', compiled, po])
-            try:
-                check_formats(compiled)
-            except ValueError as exc:
-                raise SystemExit(f'locale format check failed: {exc}')
+            run([args.msgfmt, '--check', '--check-format', '-o', out / (po.stem + '.mo'), po])
 
 
 if __name__ == '__main__':

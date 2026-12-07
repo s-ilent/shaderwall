@@ -16,6 +16,7 @@
 #include "utf8_path.h"
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -84,6 +85,19 @@ inline Preferences parse(std::string bytes) {
 }
 inline Preferences load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "language file")); }
 inline std::filesystem::path default_path(const std::filesystem::path& directory) { return directory / L"language.toml"; }
+
+// Formats a translated message, falling back to the source text when a translation
+// has a placeholder the arguments cannot satisfy. A catalogue is not allowed to
+// turn a render into a crash, and msgfmt --check-format already rejects the obvious
+// cases at build time, so this only covers what slips through.
+template <class... A>
+std::string format_or(std::string_view translated, std::string_view source, const A&... args) {
+    try {
+        return std::vformat(std::string(translated), std::make_format_args(args...));
+    } catch (const std::format_error&) {
+        return std::vformat(std::string(source), std::make_format_args(args...));
+    }
+}
 // The trusted catalogue manifest. A catalogue is a regular, non-symlinked
 // .mo file whose stem is a valid tag, so a stray or redirected file in the
 // folder is ignored rather than loaded. English is always offered and never

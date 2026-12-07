@@ -348,35 +348,67 @@ struct Editor {
         return frameText.back().c_str();
     }
     // Dynamic messages are formatted with std::format, and the format string is the
-    // translated one, so a catalogue with a broken placeholder must not kill a frame
-    // or a whole page. The source string is the fallback.
-    template <class... A>
-    std::string format_or(const char* english, const A&... args) const {
-        try {
-            return std::vformat(loc.tr(english), std::make_format_args(args...));
-        } catch (const std::format_error&) {
-            return std::vformat(english, std::make_format_args(args...));
-        }
-    }
+    // translated one. swlang::format_or keeps a broken translation from killing a
+    // frame by formatting the source string instead.
     template <class... A>
     const char* format(const char* english, const A&... args) const {
-        frameText.push_back(format_or(english, args...));
+        frameText.push_back(swlang::format_or(loc.tr(english), english, args...));
         return frameText.back().c_str();
     }
     // Plural selection belongs to the catalogue, not to the caller.
     template <class... A>
     const char* nformat(std::uint64_t count, const char* one, const char* many, const A&... args) const {
-        try {
-            frameText.push_back(std::vformat(loc.catalog.trn(count, one, many), std::make_format_args(args...)));
-        } catch (const std::format_error&) {
-            frameText.push_back(std::vformat(count == 1 ? one : many, std::make_format_args(args...)));
-        }
+        frameText.push_back(swlang::format_or(loc.catalog.trn(count, one, many), count == 1 ? one : many, args...));
         return frameText.back().c_str();
     }
-    // A widget label whose identity stays the English source. ImGui displays the
-    // text before ### and hashes the rest, so a translation cannot rename a widget.
-    const char* tl(const char* english) const {
-        frameText.push_back(loc.tr(english) + "###" + english);
+    // Inspector headings the application defines. Anything else the library
+    // reports is data and passes through untranslated, and values never do.
+    std::string inspector_heading(const std::string& key) const {
+        if (key == "Output" || key == "Format" || key == "Encoding" || key == "Colour gamut" || key == "Passes" || key == "Assets")
+            return loc.tr(key);
+        return key;
+    }
+    // The shared display controls take their wording from the host, so the editor
+    // hands them translated labels while the portable harness keeps the defaults.
+    // The returned labels point into the frame store, so a caller must keep the
+    // value alive for the draw that uses it: a named local for the fields whose
+    // callbacks capture it, a temporary only where the label is copied.
+    swui::ControlText display_text() const {
+        swui::ControlText text;
+        text.frameRate = fl("Frame rate (FPS)", "display.frame-rate");
+        text.renderScale = fl("Render scale (%)", "display.render-scale");
+        text.brightness = fl("Wallpaper brightness (EV)", "display.brightness");
+        text.allowHdr = fl("Allow HDR", "display.allow-hdr");
+        text.hdrFormat = fl("HDR output format", "display.hdr-format");
+        text.cursor = fl("Cursor interaction", "display.cursor");
+        text.highPrecision = fl("High-precision SDR", "display.high-precision");
+        text.pauseCovered = fl("Pause when covered", "display.pause-covered");
+        text.limitGpu = fl("Limit wallpaper GPU time", "display.limit-gpu");
+        text.gpuBudget = fl("GPU time (ms/s)", "display.gpu-budget");
+        text.adaptive = fl("Adaptive resolution", "display.adaptive");
+        text.restoreDefault = fl("Restore default", "display.restore-default");
+        text.performance = tr("Performance");
+        text.packedPq = tr("Packed PQ (10-bit)");
+        text.fp16Scrgb = tr("FP16 scRGB");
+        return text;
+    }
+    // A form field's display text and its semantic identity. The identity is the
+    // host's name for the control, so it survives rewording and translation.
+    swui::Label fl(const char* english, const char* id) const {
+        frameText.push_back(loc.tr(english));
+        return {frameText.back().c_str(), id};
+    }
+    // A label whose identity is explicit. Three hashes reset ImGui's hash to the id
+    // alone, so the visible half can be translated freely. Two hashes would keep the
+    // text inside the hash and put the widget back at the mercy of the language.
+    const char* tl_id(const char* english, const char* id) const {
+        frameText.push_back(loc.tr(english) + "###" + id);
+        return frameText.back().c_str();
+    }
+    // A command label. ImGui shows the text before ### and hashes the rest, so the
+    // semantic id travels with the label without changing what is drawn.
+    const char* tl(const char* english, const char* id) const {
+        frameText.push_back(loc.tr(english) + "###" + id);
         return frameText.back().c_str();
     }
     std::string& status = notices.active.text;
@@ -1080,7 +1112,7 @@ struct Editor {
                 ImGui::TextWrapped("%s", detailsNotice.detail.c_str());
             }
             ImGui::EndChild();
-            swui::row({swui::button(tl("Copy details"), [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button(tl("Close"), [] { ImGui::CloseCurrentPopup(); })});
+            swui::row({swui::button(tl("Copy details", "log.copy-details"), [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button(tl("Close", "dialog.close"), [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
     }
@@ -1097,11 +1129,11 @@ struct Editor {
         const auto mapHelp = "A JSON file mapping Shadertoy texture references to local files.";
         ImGui::BeginDisabled(importJob.active());
         swui::form("import",
-            {swui::path_field("Shader file", importSource, "No file selected", [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, sourceHelp), swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
+            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, "No file selected", [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", "The name displayed in the wallpaper Library.")});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {swui::path_field("Asset map", importAssets, "Optional", [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, mapHelp)});
+            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, "Optional", [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, mapHelp)});
             swui::caption(tr("Shadertoy imports support local assets only."));
         }
         bool validName = false, validSource = false;
@@ -1122,7 +1154,7 @@ struct Editor {
         if (importJob.active() || status == "Import cancelled" || importFailed) {
             ImGui::TextWrapped("%s", status.c_str());
             if (importFailed && error && !notices.active.detail.empty()) {
-                if (ImGui::Button(tl("Details"))) {
+                if (ImGui::Button(tl("Details", "dialog.details"))) {
                     detailsNotice = notices.active;
                     ImGui::OpenPopup("Error details");
                 }
@@ -1132,9 +1164,9 @@ struct Editor {
         }
         auto palette = appearance.colors();
         if (importJob.active()) {
-            swui::row({swui::button(tl("Cancel import"), [&] {importJob.cancel();importCancelling=true;status = tr("Cancelling import..."); }, !importCancelling, nullptr, "Stop the current import without adding the wallpaper.")});
+            swui::row({swui::button(tl("Cancel import", "import.cancel"), [&] {importJob.cancel();importCancelling=true;status = tr("Cancelling import..."); }, !importCancelling, nullptr, "Stop the current import without adding the wallpaper.")});
         } else {
-            swui::row({swui::button(tl("Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Import"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tr("Importing wallpaper..."); }, tr("Could not import wallpaper.")); }, validName && validSource, &palette, "Add the wallpaper to the Library.")});
+            swui::row({swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Import", "import.start"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tr("Importing wallpaper..."); }, tr("Could not import wallpaper.")); }, validName && validSource, &palette, "Add the wallpaper to the Library.")});
         }
         ImGui::EndPopup();
     }
@@ -1157,7 +1189,7 @@ struct Editor {
         if (!adoption_candidates().empty()) {
             // Only reachable when a same-titled, byte-identical copy of a still
             // shipped wallpaper exists, which is the upgrade case it repairs.
-            swui::row({swui::button(tl("Adopt updated bundled wallpapers"), [&] { adopt_bundled_updates(); }, true, nullptr, "Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.")});
+            swui::row({swui::button(tl("Adopt updated bundled wallpapers", "library.adopt-bundled"), [&] { adopt_bundled_updates(); }, true, nullptr, "Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.")});
         }
         auto indices = swgallery::filtered_entries(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const auto views = swgallery::views_of(library);
@@ -1210,7 +1242,7 @@ struct Editor {
             }
             ImGui::EndChild();
         }
-        swui::row({swui::button(tl("Refresh"), [&] { refresh_session_log(); }, true, nullptr, "Read the latest session log entries."), swui::button(tl("Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tr("Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, "Copy the displayed log entries to the clipboard."), swui::button(tl("Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, "Open the folder containing the session log in File Explorer.")});
+        swui::row({swui::button(tl("Refresh", "log.refresh"), [&] { refresh_session_log(); }, true, nullptr, "Read the latest session log entries."), swui::button(tl("Copy log", "log.copy"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tr("Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, "Copy the displayed log entries to the clipboard."), swui::button(tl("Open log folder", "log.open-folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, "Open the folder containing the session log in File Explorer.")});
     }
 
     void diagnostics_panel(int display = -1) {
@@ -1248,7 +1280,7 @@ struct Editor {
                         break;
                     }
             if (current(diagnosticSlot)) {
-                swui::form("diagnostic-display", {{"Display", [&](float width) {
+                swui::form("diagnostic-display", {{fl("Display", "diag.display"), [&](float width) {
                                                        ImGui::SetNextItemWidth(width);
                                                        const auto label = diagnostic_display_name(diagnosticSlot);
                                                        if (ImGui::BeginCombo("##diagnostic-monitor", label.c_str())) {
@@ -1266,7 +1298,7 @@ struct Editor {
             }
         }
         const bool collect = diagnosticCollect;
-        swui::form("diagnostic-timing", {swui::toggle("Collect GPU timing", diagnosticCollect, "Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead.")});
+        swui::form("diagnostic-timing", {swui::toggle(fl("Collect GPU timing", "diag.collect-timing"), diagnosticCollect, "Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead.")});
         if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
             ImGui::TextDisabled("%s", tr(!diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
@@ -1274,7 +1306,7 @@ struct Editor {
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
         } else
             ImGui::TextWrapped("%s", tr("No recent measurements available."));
-        if (swui::disclosure(tl("Measurement details"))) {
+        if (swui::disclosure(tl("Measurement details", "diag.measurement-details"))) {
             ImGui::TextWrapped("%s", tr("Measurements are collected in one-second intervals. Missing samples appear as gaps. GPU execution time excludes desktop composition. CPU draw-start intervals do not measure display scanout. Additional GPU timing collection stops when Diagnostics is no longer visible."));
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
@@ -1282,7 +1314,7 @@ struct Editor {
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        swui::row({swui::button(tl("Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status=swutf8::bytes(u8"Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, "Ask the running ShaderWall instance to reload the saved profile."), swui::button(tl("Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, "Clear the recorded measurements in this window.")});
+        swui::row({swui::button(tl("Retry update", "diag.retry-update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status=swutf8::bytes(u8"Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, "Ask the running ShaderWall instance to reload the saved profile."), swui::button(tl("Clear history", "log.clear"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, "Clear the recorded measurements in this window.")});
         if (display < 0) session_log_panel();
     }
 
@@ -1327,7 +1359,7 @@ struct Editor {
         }
         if (!parameterError.empty()) {
             swui::caption(tr("Could not read shader parameters."));
-            if (ImGui::Button("Details##parameter-error")) {
+            if (ImGui::Button(tl_id("Details", "parameter-error"))) {
                 detailsNotice = {tr("Could not read shader parameters."), parameterError, true};
                 ImGui::OpenPopup("Error details");
             }
@@ -1409,9 +1441,9 @@ struct Editor {
         if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             ImGui::OpenPopup("##wallpaper-file");
         if (ImGui::BeginPopup("##wallpaper-file")) {
-            if (ImGui::MenuItem(tl("Browse shader file..."))) browse(s, saver);
+            if (ImGui::MenuItem(tl("Browse shader file...", "shader.browse"))) browse(s, saver);
             swui::help_tip(tr("Use a shader file outside the Library."));
-            if (missing && ImGui::MenuItem(tl("Clear missing wallpaper"))) {
+            if (missing && ImGui::MenuItem(tl("Clear missing wallpaper", "shader.clear-missing"))) {
                 // Explicit repair: drops the unresolvable value and its parameters
                 // so the output follows the built-in default again.
                 action([&] {
@@ -1489,7 +1521,7 @@ struct Editor {
         const bool known = parameterPath == path && parameterError.empty() && parameterStamp.has_value();
         const bool cursorKnown = known && swformat::has(extension, swformat::Metadata);
         const bool exposureAvailable = known && parameterExposure;
-        swui::display_controls(s, draft.adapterBudget, swformat::has(extension, swformat::MultiPass), cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
+        swui::display_controls(s, draft.adapterBudget, swformat::has(extension, swformat::MultiPass), cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di), display_text());
         if (!exposureAvailable && s.exposureEV != 0) swui::caption(tr("Saved wallpaper brightness is inactive for this shader."));
         // Report the mode that will actually be used. The permission alone is not
         // the effective mode: Windows must also report HDR active on this display.
@@ -1586,8 +1618,8 @@ struct Editor {
         swui::section(tr("Performance"));
         auto& s = draft.defaults;
         const auto old = s;
-        swui::form("workload", {swui::toggle("Pause during games and GPU workloads", s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle("Pause during fullscreen applications", s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text("Additional applications", s.pauseApps, "Optional", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
-        swui::form("threshold", {swui::enabled_field(swui::range("Background GPU threshold (%)", s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%."), s.pauseGpu, "Enable Pause during games and GPU workloads to use this setting.")}, 148);
+        swui::form("workload", {swui::toggle(fl("Pause during games and GPU workloads", "perf.pause-workloads"), s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle(fl("Pause during fullscreen applications", "perf.pause-fullscreen"), s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text(fl("Additional applications", "perf.pause-apps"), s.pauseApps, "Optional", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
+        swui::form("threshold", {swui::enabled_field(swui::range(fl("Background GPU threshold (%)", "perf.gpu-threshold"), s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%."), s.pauseGpu, "Enable Pause during games and GPU workloads to use this setting.")}, 148);
         for (auto& p : draft.outputs) {
             if (s.pauseGpu != old.pauseGpu) p.settings.pauseGpu = s.pauseGpu;
             if (s.pauseGpuThreshold != old.pauseGpuThreshold) p.settings.pauseGpuThreshold = s.pauseGpuThreshold;
@@ -1597,9 +1629,9 @@ struct Editor {
         // Existing per-profile advanced overrides remain in the file; only edited
         // global fields are propagated. No changes just by opening General.
         bool shared = draft.adapterBudget > 0;
-        swui::form("adapter", {swui::toggle("Limit wallpaper GPU time", shared, "Share a GPU execution-time budget between active animated wallpapers on each graphics card.")});
+        swui::form("adapter", {swui::toggle(fl("Limit wallpaper GPU time", "perf.limit-gpu-time"), shared, "Share a GPU execution-time budget between active animated wallpapers on each graphics card.")});
         if (shared != (draft.adapterBudget > 0)) draft.adapterBudget = shared ? 50 : 0;
-        if (shared) swui::form("cap", {swui::range("GPU time per adapter (ms/s)", draft.adapterBudget, 1, 1000, 1, "%.0f", "Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.")});
+        if (shared) swui::form("cap", {swui::range(fl("GPU time per adapter (ms/s)", "perf.adapter-budget"), draft.adapterBudget, 1, 1000, 1, "%.0f", "Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.")});
     }
     void poll_startup() {
         const auto now = Clock::now();
@@ -1683,7 +1715,7 @@ struct Editor {
         int languageIndex = 0;
         for (size_t i = 0; i < languageValues.size(); ++i)
             if (languageValues[i] == languagePref) languageIndex = static_cast<int>(i);
-        swui::form("startup", {{startupLabel.c_str(), [&](float) {
+        swui::form("startup", {{{startupLabel.c_str(), "app.start-at-signin"}, [&](float) {
                                     ImGui::BeginDisabled(!reason.empty() || fixtureMode);
                                     const bool changed = ImGui::Checkbox("##value", &enabled);
                                     ImGui::EndDisabled();
@@ -1693,8 +1725,8 @@ struct Editor {
                                         poll_startup();
                                     }
                                 },
-                                   reason.empty() ? startupHelp.c_str() : reason.c_str(), "startup.enabled"},
-                                  {languageLabel.c_str(), [&](float w) {
+                                   reason.empty() ? startupHelp.c_str() : reason.c_str()},
+                                  {{languageLabel.c_str(), "app.language"}, [&](float w) {
                                        ImGui::SetNextItemWidth(w);
                                        if (ImGui::BeginCombo("##language", languageNames[static_cast<size_t>(languageIndex)].c_str())) {
                                            for (int i = 0; i < static_cast<int>(languageValues.size()); ++i)
@@ -1702,7 +1734,7 @@ struct Editor {
                                            ImGui::EndCombo();
                                        }
                                    },
-                                      languageHelp.c_str(), "application.language"}});
+                                      languageHelp.c_str()}});
     }
     void display_preferences() {
         // Every label below is a named local: swui stores some of them in slot
@@ -1714,7 +1746,7 @@ struct Editor {
         bool all = draft.all;
         const std::string manageLabel = loc.tr("Manage all displays");
         const std::string manageHelp = loc.tr("Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.");
-        swui::form("mode", {swui::toggle(manageLabel.c_str(), all, manageHelp.c_str(), "displays.manage-all")});
+        swui::form("mode", {swui::toggle({manageLabel.c_str(), "displays.manage-all"}, all, manageHelp.c_str())});
         if (all != draft.all) action([&] {auto next=draft;next.all=all;swmulti::validate(next);draft=std::move(next); });
         const std::string refreshLabel = loc.label("Refresh displays", "displays.refresh"), refreshHelp = loc.tr("Detect connected displays again without restarting ShaderWall.");
         swui::row({swui::button(refreshLabel.c_str(), [&] { refreshRequested = true; }, true, nullptr, refreshHelp.c_str())});
@@ -1775,9 +1807,11 @@ struct Editor {
         if (ImGui::BeginTable("##metadata", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX)) {
             ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, .40f);
             ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, .60f);
-            const auto row = [](const char* label, const char* value) {
+            const auto row = [this](const char* label, const char* value) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
+                // The key is matched in English, because that is what the library
+                // reports. Only the heading is displayed in the chosen language.
                 const std::string key(label);
                 const char* help = key == "Output" ? "The wallpaper's authored output range, independent of the display's HDR settings."
                     : key == "Encoding"            ? "The colour encoding expected from the shader."
@@ -1785,11 +1819,13 @@ struct Editor {
                     : key == "Passes"              ? "Number of rendering passes in the shader package."
                     : key == "Assets"              ? "Number of embedded texture assets in the shader package."
                                                    : nullptr;
-                swui::caption(label);
-                swui::help_tip(help);
+                const std::string heading = inspector_heading(key);
+                const char* helpTip = help ? tr(help) : nullptr;
+                swui::caption(heading.c_str());
+                if (helpTip) swui::help_tip(helpTip);
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextWrapped("%s", value);
-                swui::help_tip(help);
+                if (help) swui::help_tip(helpTip);
             };
             row("Output", entry.hdr ? "HDR" : "SDR");
             row("Format", swlibrary::inspector_source(entry.payload));
@@ -1798,7 +1834,7 @@ struct Editor {
         }
         if (!inspectorError.empty()) {
             swui::caption(tr("Could not read shader metadata."));
-            if (ImGui::Button("Details##metadata-error")) {
+            if (ImGui::Button(tl_id("Details", "metadata-error"))) {
                 detailsNotice = {tr("Could not read shader metadata."), inspectorError, true};
                 ImGui::OpenPopup("Error details");
             }
@@ -1826,11 +1862,12 @@ struct Editor {
         }
         shader_parameters(path, selection.parameters);
         swui::section(tr("Rendering"));
-        swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps, saver_refresh()), swui::render_scale(saverDraft.scale), swui::allow_hdr(saverDraft.allowHDR)});
-        swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR)});
+        const auto saverText = display_text();
+        swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps, saver_refresh(), saverText), swui::render_scale(saverDraft.scale, saverText), swui::allow_hdr(saverDraft.allowHDR, saverText)});
+        swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR, saverText)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
-        swui::row({swui::button(tl("Preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tr("Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("Restore defaults"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        swui::row({swui::button(tl("Preview", "saver.preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tr("Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("Restore defaults", "appearance.restore"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
         // Registration is explicit because Windows owns it: the saver only runs
         // when SCRNSAVE.EXE names it, and Screen Saver Settings lists only the
         // copies in System32. A rebuild that replaces the registered file clears
@@ -1868,8 +1905,8 @@ struct Editor {
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
-        swui::form("appearance", {{"Theme", [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, "Choose the appearance of the settings interface."}, swui::toggle("Custom accent", p.customAccent, "Override the theme's accent colour."), {"Accent colour", [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? "Colour used for selections, focus and primary controls." : "Enable Custom accent to change this colour."}, swui::toggle("Compact layout", p.compact, "Reduce spacing and control heights."), swui::range("UI scale (%)", p.scale, .85, 1.5, 100, "%.0f", "Adjust the size of text and controls independently of Windows display scaling.")});
-        swui::row({swui::button(tl("Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, "Restore ShaderWall's default appearance."), swui::button(tl("Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, "Load appearance settings from a file."), swui::button(tl("Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, "Save the current appearance settings to a file.")});
+        swui::form("appearance", {{fl("Theme", "appearance.theme"), [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, "Choose the appearance of the settings interface."}, swui::toggle(fl("Custom accent", "appearance.custom-accent"), p.customAccent, "Override the theme's accent colour."), {fl("Accent colour", "appearance.accent"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? "Colour used for selections, focus and primary controls." : "Enable Custom accent to change this colour."}, swui::toggle(fl("Compact layout", "appearance.compact"), p.compact, "Reduce spacing and control heights."), swui::range(fl("UI scale (%)", "appearance.ui-scale"), p.scale, .85, 1.5, 100, "%.0f", "Adjust the size of text and controls independently of Windows display scaling.")});
+        swui::row({swui::button(tl("Restore defaults", "appearance.restore"), [&] { p = swtheme::Preferences{}; }, true, nullptr, "Restore ShaderWall's default appearance."), swui::button(tl("Import theme...", "appearance.import"), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, "Load appearance settings from a file."), swui::button(tl("Export theme...", "appearance.export"), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, "Save the current appearance settings to a file.")});
     }
     // Page order is defined once, in build_pages(). Navigation, the scope map and
     // the export self-test resolve indices through these two helpers rather than
@@ -2055,7 +2092,7 @@ struct Editor {
                 display_page(display_for_page(tab, static_cast<int>(displays.size()))); }, actions);
         if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(swscope::discard_message(discardScope));
-            swui::row({swui::button(tl("Discard"), [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button(tl("Cancel"), [] { ImGui::CloseCurrentPopup(); })});
+            swui::row({swui::button(tl("Discard", "dialog.discard"), [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
         error_details_dialog();
@@ -2070,7 +2107,7 @@ struct Editor {
             if (saver_dirty()) ImGui::BulletText("Screensaver settings");
             if (appearance_dirty()) ImGui::BulletText("Appearance settings");
             if (closeError) ImGui::TextWrapped("%s", tr("Could not save all changes."));
-            swui::row({swui::button(tl("Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Discard"), [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button(tl("Save"), [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
+            swui::row({swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Discard", "dialog.discard"), [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button(tl("Save", "dialog.save"), [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
             ImGui::EndPopup();
         }
         ImGui::End();

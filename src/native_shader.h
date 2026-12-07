@@ -30,6 +30,20 @@ float3 swLinearToSRGB(float3 c) {
     return lerp(12.92*c, 1.055*pow(c, 1.0/2.4)-0.055, step(0.0031308,c));
 }
 )";
+// Linear SDR presentation. The native wrapper and the graph Image pass both call this, so the two
+// paths cannot drift apart the way they did when the graph reimplemented it without the PQ branch.
+// swPresentPQ comes from pqLibrary, which is emitted before this snippet.
+static constexpr char linearPresentLibrary[] = R"(
+float3 swPresentLinearSDR(float3 rgb) {
+    float3 exposed = saturate(saturate(rgb) * swExposureGain());
+    float3 encoded;
+    if (iDisplay._encoding == 3u) encoded = swPresentPQ(exposed);
+    else if (iDisplay._encoding == 2u) encoded = exposed * (iDisplay.whiteNits / 80.0);
+    else if (iDisplay._encoding == 1u) encoded = exposed;
+    else encoded = swLinearToSRGB(exposed);
+    return encoded;
+}
+)";
 // The lookup stores the pre-gamut Rec.2020 transform, normalized by peak.
 inline std::string lut_library(swcolor::Gamut gamut = swcolor::Gamut::Rec709) {
     return "\n#define SW_LUT_SIZE " + std::to_string(swcolor::lutSize) + "\n" + swcolor::gt7Common +
@@ -63,9 +77,7 @@ static constexpr char linearFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
     float4 c=float4(0,0,0,1);
     mainImage(c,float2(p.x,iResolution.y-p.y));
-    float3 exposed = saturate(saturate(c.rgb) * swExposureGain());
-    [branch] if (iDisplay._encoding == 3u) return float4(swPresentPQ(exposed),1);
-    return float4(iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed)),1);
+    return float4(swPresentLinearSDR(c.rgb),1);
 })";
 static constexpr char hdrFooter[] = R"(
 float4 main(float4 p: SV_Position): SV_Target {
@@ -80,7 +92,7 @@ inline std::string thumbnail_policy() {
     // `params` and `lines` name the emissions whose layout is not visible in the
     // strings above: the parameter cbuffer slots and the #line placement. Bump the
     // token when either changes so thumbnails are re-rendered.
-    return std::string(header) + colorLibrary + swcolor::pqLibrary + lut_library(swcolor::Gamut::Rec709) +
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + linearPresentLibrary + lut_library(swcolor::Gamut::Rec709) +
         footer + linearFooter + hdrFooter +
         "\nsurface=320x180 rgba8 exposure=0 default-parameters\nparams=b3-b4-v1 lines=v1\n";
 }
@@ -88,7 +100,7 @@ inline std::string wrap(const std::string& source, const swcolor::AuthoredMetada
     const auto& authored = metadata.description;
     const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;
     const auto* output = hdr ? hdrFooter : (authored.color == swcolor::AuthoredColor::SDR_linear ? linearFooter : footer);
-    return std::string(header) + colorLibrary + swcolor::pqLibrary + (hdr ? lut_library(authored.gamut) : "") + swparam::hlsl(metadata.schema) + "\n#line 1\n" + source + "\n" + output;
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + linearPresentLibrary + (hdr ? lut_library(authored.gamut) : "") + swparam::hlsl(metadata.schema) + "\n#line 1\n" + source + "\n" + output;
 }
 inline std::string wrap(const std::string& source) { return wrap(source, swcolor::authored_metadata(source)); }
 }

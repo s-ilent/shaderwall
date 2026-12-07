@@ -164,6 +164,11 @@ pub fn build(b: *std.Build) void {
             .sources = &.{"tests/d3d12_root11_policy_test.cpp"},
         });
         testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_policy_test",
+            .out_name = "d3d12_specialized_root_policy_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
             .name = "d3d12_native_layout_test",
             .out_name = "d3d12_native_layout_test.exe",
             .sources = &.{"tests/d3d12_native_layout_test.cpp"},
@@ -178,6 +183,12 @@ pub fn build(b: *std.Build) void {
             .name = "d3d12_root11_test",
             .out_name = "d3d12_root11_test.exe",
             .sources = &.{"tests/d3d12_root11_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_test",
+            .out_name = "d3d12_specialized_root_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_test.cpp"},
             .extra_libs = &.{"d3d12"},
         });
         testProgram(b, target, optimize, .{
@@ -249,6 +260,13 @@ pub fn build(b: *std.Build) void {
             .name = "d3d12_root11_dxc_test",
             .out_name = "d3d12_root11_dxc_test.exe",
             .sources = &.{"tests/d3d12_root11_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_dxc_test",
+            .out_name = "d3d12_specialized_root_dxc_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_test.cpp"},
             .flags = &.{"-DSW_DXC_EXPERIMENT"},
             .extra_libs = &.{"d3d12"},
         });

@@ -10,6 +10,7 @@ struct Inspection {
     bool immutable = true;
     unsigned model = 0;
     UINT64 requiredFlags = 0;
+    bool frame = false; // Reflected b0, including graph callers.
 };
 inline void require_supported(const Inspection& r, ID3D12Device* device) {
     const auto caps = capabilities(device);
@@ -118,6 +119,7 @@ inline Inspection inspect(std::string_view code, const swparam::Schema* schema =
         } else {
             if ((slot > 1 && slot != 7 && (!pass || slot != 2)) || desc.Size > (slot == 1 ? 16u : slot == 2 ? 80u
                                                                                                             : 32u)) throw std::runtime_error("DXIL CB ABI mismatch");
+            result.frame |= slot == 0;
             b.date |= slot == 1;
             b.channels |= slot == 2;
             b.display |= slot == 7;

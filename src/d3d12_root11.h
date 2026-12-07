@@ -29,9 +29,18 @@ struct WallpaperRoot11 {
     std::array<D3D12_DESCRIPTOR_RANGE1, 3> ranges{};
     D3D12_VERSIONED_ROOT_SIGNATURE_DESC versioned{};
     WallpaperRoot11(const D3D12_ROOT_SIGNATURE_DESC& src, WallpaperRoot kind) {
-        const UINT cbvs = kind == WallpaperRoot::Single ? 5u : 6u;
-        if (!src.pParameters || (kind == WallpaperRoot::Single ? (src.NumParameters != 5 && src.NumParameters != 6) : src.NumParameters != 8))
-            throw std::logic_error("Unexpected wallpaper root parameter count");
+        if (src.NumParameters && !src.pParameters) throw std::logic_error("Missing wallpaper root parameters");
+        UINT cbvs = 6;
+        if (kind == WallpaperRoot::Single) {
+            if (src.NumParameters > 6 || (src.NumStaticSamplers != 0 && src.NumStaticSamplers != 2))
+                throw std::logic_error("Unexpected single root parameter count");
+            const UINT tables = src.NumStaticSamplers ? 1u : 0u;
+            if (src.NumParameters < tables || src.NumParameters - tables > 5)
+                throw std::logic_error("Unexpected single root table count");
+            cbvs = src.NumParameters - tables;
+        } else if (src.NumParameters != 8) {
+            throw std::logic_error("Unexpected graph root parameter count");
+        }
         UINT used = 0;
         for (UINT i = 0; i < src.NumParameters; ++i) {
             const auto& old = src.pParameters[i];

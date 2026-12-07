@@ -228,6 +228,7 @@ struct Bindings {
     bool date = false, display = false, lut = false;
     unsigned lutSlot = 0;
     bool parameters = false, cursor = false, exposure = false;
+    bool frame = false; // Reflected b0, not a guess from source text.
 };
 // Metadata-dependent registers are accepted only for native source with its schema.
 inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHADER_BUFFER_DESC& buffer, unsigned slot, const swparam::Schema& schema) {
@@ -295,6 +296,7 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
             result.cursor |= bind.BindPoint == swparam::cursorSlot;
         } else {
             if ((bind.BindPoint > 1 && bind.BindPoint != 7) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
+            result.frame |= bind.BindPoint == 0;
             result.date |= bind.BindPoint == 1;
             result.display |= bind.BindPoint == 7;
             if (bind.BindPoint == 7) result.exposure = swexposure::reflected(cb, buffer);

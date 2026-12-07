@@ -6,6 +6,7 @@
 #include "d3d12_timing.h"
 #include "shader_container.h"
 #include "d3d12_native_layout.h"
+#include "d3d12_specialized_root_policy.h"
 #include "d3d12_root11.h"
 #include "d3d12_dirty_upload_win.h"
 #include "d3d12_frame_leases.h"
@@ -36,20 +37,27 @@ inline ComPtr<IDXGIAdapter1> monitor_adapter(const std::wstring& name) {
     }
     throw std::runtime_error("No D3D12 adapter for selected monitor");
 }
-inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
+inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut, unsigned mask = NativeRootLayout::fullMask) {
+    static_assert(NativeLayout::Count == NativeRootLayout::registers.size());
+    static_assert(NativeLayout::registers[0] == NativeRootLayout::registers[0] &&
+        NativeLayout::registers[1] == NativeRootLayout::registers[1] &&
+        NativeLayout::registers[2] == NativeRootLayout::registers[2] &&
+        NativeLayout::registers[3] == NativeRootLayout::registers[3] &&
+        NativeLayout::registers[4] == NativeRootLayout::registers[4]);
+    const NativeRootLayout layout(mask, useLut);
     D3D12_ROOT_PARAMETER p[NativeLayout::Count + 1]{};
-    for (UINT i = 0; i < NativeLayout::Count; ++i) {
+    for (UINT i = 0; i < layout.count; ++i) {
         p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         p[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        p[i].Descriptor.ShaderRegister = NativeLayout::registers[i];
+        p[i].Descriptor.ShaderRegister = NativeLayout::registers[layout.blocks[i]];
     }
     D3D12_DESCRIPTOR_RANGE range{};
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors = 2;
     range.BaseShaderRegister = 8;
-    p[NativeLayout::Count].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    p[NativeLayout::Count].DescriptorTable = {1, &range};
-    p[NativeLayout::Count].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    p[layout.count].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[layout.count].DescriptorTable = {1, &range};
+    p[layout.count].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_STATIC_SAMPLER_DESC samplers[2]{};
     for (UINT i = 0; i < 2; ++i) {
         auto& sampler = samplers[i];
@@ -63,8 +71,8 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
         sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     }
     D3D12_ROOT_SIGNATURE_DESC desc{};
-    desc.NumParameters = NativeLayout::Count + (useLut ? 1u : 0u);
-    desc.pParameters = p;
+    desc.NumParameters = layout.parameters();
+    desc.pParameters = desc.NumParameters ? p : nullptr;
     desc.NumStaticSamplers = useLut ? 2u : 0u;
     desc.pStaticSamplers = useLut ? samplers : nullptr;
     ComPtr<ID3D12RootSignature> upgraded;
@@ -76,6 +84,12 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
 struct AdapterGpu : Device {
     using Pipeline = ComPtr<ID3D12PipelineState>;
     ComPtr<ID3D12RootSignature> root, lutRoot;
+    // Bounded cache; the mode is captured once for this adapter generation.
+    const bool specializeNativeRoot = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_SPECIALIZED_ROOT", value, 2) == 1 && value[0] == L'1';
+    }();
+    std::array<ComPtr<ID3D12RootSignature>, 64> specializedRoots;
     std::string vertex;
     swimmutable::Cache<Pipeline> pipelines;
     LutCache lutCache;
@@ -227,6 +241,8 @@ struct SingleRenderer {
     std::vector<swparam::Slot> values;
     swparam::Cursor cursor{};
     shader_source::Bindings bindings;
+    NativeRootLayout nativeLayout{};
+    ID3D12RootSignature* nativeRoot = nullptr; // Owned by shared adapter cache.
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
     double exposureEV = 0;
     bool submittedWork = false, debugEnabled = false;
@@ -333,17 +349,22 @@ struct SingleRenderer {
         collect_completed();
         return cadence.needs_frame(continuous);
     }
-    ID3D12RootSignature* graphics_root(bool useLut) {
-        if (!useLut) return shared->root.Get();
-        if (!shared->lutRoot) shared->lutRoot = single_root(gpu, true);
-        return shared->lutRoot.Get();
+    ID3D12RootSignature* graphics_root(const NativeRootLayout& layout) {
+        if (layout.mask == NativeRootLayout::fullMask) {
+            if (!layout.lut) return shared->root.Get();
+            if (!shared->lutRoot) shared->lutRoot = single_root(gpu, true);
+            return shared->lutRoot.Get();
+        }
+        auto& root = shared->specializedRoots[layout.key()];
+        if (!root) root = single_root(gpu, layout.lut, layout.mask);
+        return root.Get();
     }
-    std::shared_ptr<Pipeline> acquire_pipeline(const std::string& code, DXGI_FORMAT format, bool useLut) {
-        auto* signature = graphics_root(useLut);
-        // The vertex shader and root layouts are fixed for this device. Exact
-        // pixel bytecode and RTV format identify the remaining PSO state.
+    std::shared_ptr<Pipeline> acquire_pipeline(const std::string& code, DXGI_FORMAT format, const NativeRootLayout& layout, ID3D12RootSignature* signature) {
+        // Root mode is fixed for the adapter; the compact mask and LUT bit
+        // identify the exact signature used to create this PSO.
+        if (!signature) throw std::logic_error("Missing native root signature");
         std::string key(reinterpret_cast<const char*>(&format), sizeof(format));
-        key.push_back(useLut ? 1 : 0);
+        key.push_back(static_cast<char>(layout.key()));
         key += code;
         return shared->pipelines.get(std::move(key), [&] { return single_pipeline(gpu, signature, vertex, code, format); });
     }
@@ -441,7 +462,7 @@ struct SingleRenderer {
             if (graph)
                 nextImage = graph->prepare_image(vertex, target_format(*candidate));
             else
-                nextPipeline = acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
+                nextPipeline = acquire_pipeline(pixel, target_format(*candidate), nativeLayout, nativeRoot);
             nextLut = acquire_lut(nextDisplay, bindings);
             if (overrides) nextValues = swparam::pack_overrides(schema, *overrides);
         }
@@ -479,6 +500,8 @@ struct SingleRenderer {
             std::swap(schema, staged->schema);
             values.swap(staged->values);
             bindings = staged->bindings;
+            nativeLayout = staged->nativeLayout;
+            nativeRoot = staged->nativeRoot;
             cursor = {};
             cadence = staged->cadence;
             displayInfo = staged->displayInfo;
@@ -511,7 +534,7 @@ struct SingleRenderer {
             const auto inspected = swdxc::inspect(code, native ? &nextSchema : nullptr);
             swdxc::require_supported(inspected, dev.Get());
             const auto& b = inspected.binding;
-            nextBindings = {b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
+            nextBindings = {b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure, inspected.frame};
             isStatic = inspected.immutable;
         } else
 #endif
@@ -523,7 +546,10 @@ struct SingleRenderer {
         if (!native && !overrides.empty()) throw std::runtime_error("Shader parameters require native HLSL in this experiment");
         auto nextValues = swparam::pack_overrides(nextSchema, overrides);
         collect_completed();
-        auto nextPipeline = acquire_pipeline(code, target_format(), nextBindings.lut);
+        const auto nextLayout = native_root_layout(shared->specializeNativeRoot, nextBindings.frame, nextBindings.date,
+            nextBindings.parameters, nextBindings.cursor, nextBindings.display, nextBindings.lut);
+        auto* nextRoot = graphics_root(nextLayout);
+        auto nextPipeline = acquire_pipeline(code, target_format(), nextLayout, nextRoot);
         auto nextLut = acquire_lut(displayInfo, nextBindings);
         auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
         // A failed compile, reflection or PSO creation never replaces the old shader.
@@ -538,6 +564,11 @@ struct SingleRenderer {
         schema = std::move(nextSchema);
         values.swap(nextValues);
         bindings = nextBindings;
+        nativeLayout = nextLayout;
+        nativeRoot = nextRoot;
+        if (shared->specializeNativeRoot)
+            std::cout << "D3D12 native root: mask=" << nativeLayout.mask << " cbvs=" << nativeLayout.count
+                      << " dwords=" << nativeLayout.dwords() << " lut=" << nativeLayout.lut << '\n';
         cursor = {};
         sync_exposure();
         if (!bindings.exposure && exposureEV != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
@@ -598,6 +629,8 @@ struct SingleRenderer {
             schema = std::move(nextSchema);
             values.swap(nextValues);
             bindings = nextBindings;
+            nativeLayout = {};
+            nativeRoot = nullptr;
             cursor = {};
             sync_exposure();
             if (!bindings.exposure && exposureEV != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
@@ -721,11 +754,12 @@ struct SingleRenderer {
                 graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
             } else {
                 if (lut && !bake) lut->bind_heap(list);
-                list->SetGraphicsRootSignature(graphics_root(bindings.lut));
+                list->SetGraphicsRootSignature(nativeRoot);
                 list->SetPipelineState(pipeline->Get());
-                if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
-                for (UINT i = 0; i < NativeLayout::Count; ++i)
-                    list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
+                if (lut) list->SetGraphicsRootDescriptorTable(nativeLayout.count, lut->gpu_handle(0));
+                const auto base = upload->GetGPUVirtualAddress();
+                for (UINT i = 0; i < nativeLayout.count; ++i)
+                    list->SetGraphicsRootConstantBufferView(i, base + NativeLayout::offset(index, static_cast<NativeLayout::Block>(nativeLayout.blocks[i])));
                 const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
                 const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
                 list->RSSetViewports(1, &vp);

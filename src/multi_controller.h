@@ -1,7 +1,4 @@
 #pragma once
-#ifdef SW_D3D12_EXPERIMENT
-#include "d3d12_batch_policy.h"
-#endif
 #include "cli.h"
 #include "console_output.h"
 #include "backend_pool.h"
@@ -515,14 +512,12 @@ inline int run(swmulti::Config config, const Options& opts) {
     uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
     std::size_t batchMax = 0;
     double batchExecuteUs = 0, batchSignalUs = 0;
-#ifdef SW_D3D12_EXPERIMENT
     struct PendingBatch {
         Output* output = nullptr;
-        MultiRenderer::BatchItem item;
+        swbatch::Item item;
         Clock::time_point at{};
     };
     std::array<PendingBatch, swmulti::maxOutputs> pendingBatch{};
-#endif
     auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
         auto p = std::make_unique<Output>();
         p->key = key;
@@ -838,8 +833,8 @@ inline int run(swmulti::Config config, const Options& opts) {
             p.due = next_frame(p.due, Clock::now(), p.period);
             if (p.renderer->needs_frame(opts.continuous)) frame_wake(p.due);
         };
-#ifdef SW_D3D12_EXPERIMENT
         std::size_t pendingCount = 0;
+#ifdef SW_D3D12_EXPERIMENT
         auto batch_failed = [&](Output& p, const std::exception& e) {
             const auto reason = swops::device_removed_reason(*p.renderer);
             bool recoverable = device_lost(reason) || p.renderer->shared->poisoned || SUCCEEDED(reason);
@@ -1023,14 +1018,13 @@ inline int run(swmulti::Config config, const Options& opts) {
                     p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, swops::width(*p->renderer), swops::height(*p->renderer)));
                 }
                 const int phase = (p->budget.enabled() && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) || (collect && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) ? 0 : -1;
-#ifdef SW_D3D12_EXPERIMENT
-                // Only already-due, DXGI-reserved and fence-ready native replay
-                // hits enter the batch. Never wait or shift a deadline to join.
-                if (batchEnabled && pendingCount < pendingBatch.size() && p->renderer->batch_candidate(phase)) {
-                    pendingBatch[pendingCount++] = {p.get(), {p->renderer.get(), data, phase}, now};
+                // Only already-due, DXGI-reserved and fence-ready native replay hits enter the
+                // batch. Never wait or shift a deadline to join. The Direct3D 11 build never
+                // admits an output, so this is a runtime test there.
+                if (batchEnabled && pendingCount < pendingBatch.size() && swbatch::candidate(*p->renderer, phase)) {
+                    pendingBatch[pendingCount++] = {p.get(), swbatch::item(*p->renderer, data, phase), now};
                     continue;
                 }
-#endif
                 p->renderer->draw(data, phase);
                 finish_draw(*p, now);
             } catch (const std::exception& e) {

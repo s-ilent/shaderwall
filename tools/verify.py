@@ -26,13 +26,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 TESTS = ROOT / 'tests'
 IMGUI = ROOT / 'third_party' / 'imgui'
+# Vendored gettext runtime. Two roots because dp_intl includes its public
+# headers by path and its internals by bare name.
+INTL = ROOT / 'third_party' / 'dp_intl'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
 MSVC_STD = os.environ.get('SHADERWALL_MSVC_STD', '/std:c++23preview')
 if MSVC_STD not in ('/std:c++23preview', '/std:c++23'):
     raise ValueError('SHADERWALL_MSVC_STD must select C++23')
 CLANG_STD = '/clang:-std=c++23'
 CXX = '/EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
-INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui']
+INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui',
+            '/I', 'third_party\\dp_intl\\include', '/I', 'third_party\\dp_intl\\src']
 EDITOR_ONLY = '/DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD'
 # Subprocess-per-unit stages are limited rather than unbounded: build.cmd already
 # documents that a busy desktop can exhaust process creation resources, and every
@@ -229,7 +233,8 @@ def compile_database():
     out.mkdir(exist_ok=True)
     entries = []
     for unit in translation_units():
-        args = ['clang-cl', '/nologo', CLANG_STD] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui']
+        args = ['clang-cl', '/nologo', CLANG_STD] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui',
+                                                          '-I', 'third_party/dp_intl/include', '-I', 'third_party/dp_intl/src']
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args += ['-c', str(unit)]
@@ -250,7 +255,8 @@ def header_digest():
     # Recursive: the portable component layer lives in src/ui/, and a
     # non-recursive glob would silently drop it from the cache key.
     files = sorted({*SRC.rglob('*.h'), ROOT / 'zig-shim.h', ROOT / '.clang-tidy',
-                    *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h')})
+                    *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h'),
+                    *INTL.rglob('*.h')})
     for path in files:
         digest.update(str(path).encode())
         try:

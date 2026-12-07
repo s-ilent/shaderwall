@@ -1,0 +1,26 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if /i not "%~1"=="--already-built" (
+  call build.cmd || exit /b 1
+)
+if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
+rem Catalogue fixtures are compiled .mo assets, so this gate needs no GNU
+rem gettext on the build machine. locale_test copies them into scratch space
+rem because it also writes a Unicode-named catalogue beside them.
+set "SCRATCH=build\validation\locale-catalogues"
+if exist "%SCRATCH%" rmdir /s /q "%SCRATCH%"
+mkdir "%SCRATCH%" || exit /b 1
+copy /y tests\locale\*.mo "%SCRATCH%" >nul || exit /b 1
+copy /y nul "%SCRATCH%\bad.mo" >nul
+build\validation\locale_label_test.exe || exit /b 1
+build\validation\locale_test.exe "%SCRATCH%" || exit /b 1
+rem Preference persistence, manifest discovery and resolution rules. No window,
+rem no desktop interaction and no global locale change.
+build\validation\language_model_test.exe "%SCRATCH%\work" tests\locale || exit /b 1
+rem A committed fixture that no longer matches its .po source is drift.
+"%SHADERWALL_PYTHON%" tools\locale_fixtures.py check || exit /b 1
+"%SHADERWALL_PYTHON%" tools\test_locale_fixtures.py || exit /b 1
+rmdir /s /q "%SCRATCH%"
+echo Localisation validation complete. Catalogue identity, English fallback and language preference. This is not a complete product localisation.
+exit /b 0

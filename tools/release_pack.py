@@ -31,10 +31,11 @@ EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'S
 # The redistributable HLSL compiler the renderer and the build tooling share.
 # Shipping it is what removes the fxc.exe and Windows SDK requirement.
 COMPILER_DLL = 'd3dcompiler_47.dll'
-NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
+NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt', 'ShaderWallSettings-dp_intl-LICENSE.txt')
 LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
 DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
         'docs/WALLPAPER-LIBRARY.md', 'docs/SCREENSAVER.md', 'docs/DEVELOPMENT.md',
+        'docs/LOCALISATION-FOUNDATION.md',
         'GT7-LICENSE.txt', 'TOMLPLUSPLUS-LICENSE.txt')
 # ABI fixtures stay in the source validation tree, not the distribution.
 TEST_SHADERS = frozenset(('abi-test.glsl', 'hdr-abi.glsl', 'hdr-abi.hlsl'))

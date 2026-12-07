@@ -46,3 +46,5 @@ The settings editor's reusable components live in `src/ui/`. That directory may 
 
 The statically compiled toml++ 3.4.0 header and MIT notice are vendored; builds do not fetch it. The source checkout also contains `docs/CONFIGURATION.md`.
 
+The gettext runtime `dp_intl` is vendored under `third_party/dp_intl` and compiled statically into the settings editor only, so the renderer and screensaver carry no localisation code and gain no DLL. Its zlib notice ships beside the executable. See [localisation](LOCALISATION-FOUNDATION.md) for the pinned version, the measurements taken before adoption and the one known runtime limitation.
+

@@ -90,6 +90,11 @@ struct Field {
     const char* label;
     std::function<void(float)> draw;
     const char* help = nullptr;
+    // Stable identity, separate from the displayed text. A localised label
+    // changes with the language, so an ID derived from it would rebuild the
+    // widget and drop focus and edit state on every switch. Null keeps the
+    // historical behaviour of using the label as the ID.
+    const char* id = nullptr;
 };
 inline void form(const char* id, std::initializer_list<Field> fields, float labelWidth = 0) {
     auto m = metrics();
@@ -101,7 +106,7 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
     ImGui::PushID(id);
     if (l.stacked) {
         for (const auto& f : fields) {
-            ImGui::PushID(f.label);
+            ImGui::PushID(f.id ? f.id : f.label);
             ImGui::TextWrapped("%s", f.label);
             help_tip(f.help);
             f.draw(l.field);
@@ -112,7 +117,7 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
         ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, l.label + dp(m.gap));
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         for (const auto& f : fields) {
-            ImGui::PushID(f.label);
+            ImGui::PushID(f.id ? f.id : f.label);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();

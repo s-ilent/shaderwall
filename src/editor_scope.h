@@ -43,10 +43,15 @@ inline const char* repair_text(Scope scope) noexcept {
     default: return "The saved wallpaper settings are invalid. Apply to replace them.";
     }
 }
-inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
-    const swui::FooterWords words{
-        "Unsaved changes", swutf8::bytes(u8"Unsaved changes · Restart required").c_str(), "Apply to create the profile.", repair_text(scope)};
-    return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words);
+// The wording is the caller's, because only the catalogue owner knows the
+// language. The default keeps every existing call site and the layout test as
+// they were. The restart sentence is held in a local: c_str() on the temporary
+// from swutf8::bytes() would dangle before the call that reads it.
+inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart, const swui::FooterWords* words = nullptr) {
+    const std::string restartSentence = swutf8::bytes(u8"Unsaved changes · Restart required");
+    const swui::FooterWords defaults{
+        "Unsaved changes", restartSentence.c_str(), "Apply to create the profile.", repair_text(scope)};
+    return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words ? *words : defaults);
 }
 inline const char* discard_message(Scope scope) noexcept {
     switch (scope) {

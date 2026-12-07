@@ -1,0 +1,22 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: ShaderWall localisation test\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+# Synthetic distinct markers: this is a test fixture, not product wording.
+msgid "wallpaper"
+msgid_plural "wallpapers"
+msgstr[0] "обои-одни"
+msgstr[1] "обои-несколько"
+msgstr[2] "обои-много"
+
+msgctxt "gallery"
+msgid "item"
+msgid_plural "items"
+msgstr[0] "элемент"
+msgstr[1] "элемента"
+msgstr[2] "элементов"

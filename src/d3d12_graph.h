@@ -1,5 +1,6 @@
 #pragma once
 #include "d3d12_graph_texture.h"
+#include "d3d12_root11.h"
 #include "d3d12_dirty_upload_win.h"
 #include "shader_container.h"
 #include "d3d12_pipeline.h"
@@ -38,6 +39,8 @@ inline ComPtr<ID3D12RootSignature> graph_root(Device& gpu) {
     d.pParameters = p;
     d.NumStaticSamplers = 2;
     d.pStaticSamplers = s;
+    ComPtr<ID3D12RootSignature> upgraded;
+    if (try_wallpaper_root11(gpu, d, WallpaperRoot::Graph, upgraded)) return upgraded;
     return make_root(gpu, d);
 }
 struct GraphMipPipeline {

@@ -6,6 +6,7 @@
 #include "d3d12_timing.h"
 #include "shader_container.h"
 #include "d3d12_native_layout.h"
+#include "d3d12_root11.h"
 #include "d3d12_dirty_upload_win.h"
 #include "d3d12_frame_leases.h"
 #include "d3d12_lut.h"
@@ -66,6 +67,8 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
     desc.pParameters = p;
     desc.NumStaticSamplers = useLut ? 2u : 0u;
     desc.pStaticSamplers = useLut ? samplers : nullptr;
+    ComPtr<ID3D12RootSignature> upgraded;
+    if (try_wallpaper_root11(gpu, desc, WallpaperRoot::Single, upgraded)) return upgraded;
     return make_root(gpu, desc);
 }
 // One instance per adapter LUID. All owners are serialized on the same

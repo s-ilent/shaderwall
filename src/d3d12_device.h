@@ -33,6 +33,11 @@ struct Device {
     ComPtr<ID3D12Fence> fence;
     Event event;
     uint64_t next = 1;
+    // Capture the requested mode once per device, including lazy graph/LUT roots.
+    const bool wallpaperRoot11Requested = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_ROOT11", value, 2) == 1 && value[0] == L'1';
+    }();
     explicit Device(IDXGIAdapter1* selected = nullptr, bool warp = false, bool debug = false) {
         if (selected && warp) throw std::runtime_error("Select either a hardware adapter or WARP");
         if (debug) {

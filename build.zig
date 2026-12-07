@@ -156,6 +156,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "hdr_swapchain_test", .wide = false },
         .{ .name = "shader_parameters_test", .wide = false },
         .{ .name = "shader_presets_test", .wide = false },
+        .{ .name = "shader_output_test", .wide = false },
         .{ .name = "defaults_config_test", .wide = false },
         .{ .name = "package_metadata_test", .wide = false },
         .{ .name = "cursor_policy_test", .wide = false },

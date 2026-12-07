@@ -19,4 +19,5 @@ build\validation\parameter_profile_test.exe || exit /b 1
 build\validation\hdr_portable_test.exe build\validation\hdr-graph.swp || exit /b 1
 build\validation\hdr_abi_test.exe shaders\hdr-abi.hlsl build\validation\hdr-abi.dxbc build\validation\hdr-graph.swp || exit /b 1
 build\validation\hdr_swapchain_test.exe || exit /b 1
+"%SHADERWALL_PYTHON%" tools\test_shader_output.py build\validation\shader_output_test.exe shaders || exit /b 1
 echo HDR shader ABI and swapchain construction validation complete. No desktop capture or foreground interaction.

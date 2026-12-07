@@ -7,6 +7,9 @@ const cxx_flags: []const []const u8 = &.{
     "-DWIN32_WINNT=0x0A00",
     "-include",
     "zig-shim.h",
+    // toml++ spells its literal operators as operator"" _x, which this Zig clang promotes to an
+    // error. The header is vendored and pinned, so the diagnostic is suppressed here instead.
+    "-Wno-deprecated-literal-operator",
 };
 
 const test_flags: []const []const u8 = &.{"-UNDEBUG"};
@@ -54,6 +57,7 @@ const Program = struct {
     intl: bool = false,
     strip: bool = true,
     dir: std.Build.InstallDir = .bin,
+    extra_libs: []const []const u8 = &.{},
 };
 
 fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.LazyPath {
@@ -104,6 +108,7 @@ fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
         mod.addIncludePath(b.path("third_party/dp_intl/src"));
     }
     for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
+    for (p.extra_libs) |lib| mod.linkSystemLibrary(lib, .{});
     for (p.resources) |res| mod.addObjectFile(res);
     const installed = b.addInstallFileWithDir(exe.getEmittedBin(), p.dir, p.out_name);
     b.getInstallStep().dependOn(&installed.step);
@@ -130,6 +135,198 @@ pub fn build(b: *std.Build) void {
     const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
     const developer_ui = b.option(bool, "developer-ui", "Enable the settings editor Appearance page") orelse false;
 
+    const d3d12_probe = b.option(bool, "d3d12-probe", "Build experimental D3D12 validators only") orelse false;
+    if (d3d12_probe) {
+        testProgram(b, target, optimize, .{
+            .name = "deployment_names_test",
+            .out_name = "deployment_names_test.exe",
+            .sources = &.{"tests/deployment_names_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_probe",
+            .out_name = "d3d12_probe.exe",
+            .sources = &.{"tests/d3d12_probe.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "shader_container_test",
+            .out_name = "shader_container_test.exe",
+            .sources = &.{"tests/shader_container_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_foundation_test",
+            .out_name = "d3d12_foundation_test.exe",
+            .sources = &.{"tests/d3d12_foundation_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
+
+    const d3d12_experiment = b.option(bool, "d3d12-experiment", "Build experimental single-output D3D12 renderer") orelse false;
+    if (d3d12_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12",
+            .out_name = "ShaderWallD3D12.exe",
+            .sources = &.{"src/main.cpp"},
+            .flags = &.{"-DSW_D3D12_EXPERIMENT"},
+            .resources = &.{resource(b, null, "src/version.rc")},
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_replay_policy_test",
+            .out_name = "d3d12_replay_policy_test.exe",
+            .sources = &.{"tests/d3d12_replay_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_replay_test",
+            .out_name = "d3d12_replay_test.exe",
+            .sources = &.{"tests/d3d12_replay_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_root11_policy_test",
+            .out_name = "d3d12_root11_policy_test.exe",
+            .sources = &.{"tests/d3d12_root11_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_policy_test",
+            .out_name = "d3d12_specialized_root_policy_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_graph_replay_policy_test",
+            .out_name = "d3d12_graph_replay_policy_test.exe",
+            .sources = &.{"tests/d3d12_graph_replay_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_batch_policy_test",
+            .out_name = "d3d12_batch_policy_test.exe",
+            .sources = &.{"tests/d3d12_batch_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "batch_replay_mock_test",
+            .out_name = "batch_replay_mock_test.exe",
+            .sources = &.{"tests/batch_replay_mock_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_native_layout_test",
+            .out_name = "d3d12_native_layout_test.exe",
+            .sources = &.{"tests/d3d12_native_layout_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_root11_test",
+            .out_name = "d3d12_root11_test.exe",
+            .sources = &.{"tests/d3d12_root11_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_test",
+            .out_name = "d3d12_specialized_root_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_frame_leases_test",
+            .out_name = "d3d12_frame_leases_test.exe",
+            .sources = &.{"tests/d3d12_frame_leases_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_lut_test",
+            .out_name = "d3d12_lut_test.exe",
+            .sources = &.{"tests/d3d12_lut_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_graph_layout_test",
+            .out_name = "d3d12_graph_layout_test.exe",
+            .sources = &.{"tests/d3d12_graph_layout_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_shared_policy_test",
+            .out_name = "d3d12_shared_policy_test.exe",
+            .sources = &.{"tests/d3d12_shared_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "benchmark_identity_test",
+            .out_name = "benchmark_identity_test.exe",
+            .sources = &.{"tests/benchmark_identity_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_graph_test",
+            .out_name = "d3d12_graph_test.exe",
+            .sources = &.{"tests/d3d12_graph_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
+    // Opt-in comparison product. Provision the pinned archive explicitly; no
+    // runtime downloads and no changes to the ordinary release allowlist.
+    // Standalone offscreen GPU microbenchmark. No swapchain, composition or controller.
+    const gpu_microbench = b.option(bool, "gpu-microbench", "Build the standalone offscreen GPU microbenchmark") orelse false;
+    const dxc_experiment = b.option(bool, "dxc-experiment", "Build the SM6 DXC comparison renderer") orelse false;
+    if (gpu_microbench) {
+        testProgram(b, target, optimize, .{
+            .name = "gpu_microbench",
+            .out_name = "gpu_microbench.exe",
+            .sources = &.{"tests/gpu_microbench.cpp"},
+            .flags = if (dxc_experiment) &.{"-DSW_MICROBENCH_DXC"} else &.{},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
+    if (dxc_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12DXC",
+            .out_name = "ShaderWallD3D12DXC.exe",
+            .sources = &.{"src/main.cpp"},
+            .flags = &.{"-DSW_D3D12_EXPERIMENT", "-DSW_DXC_EXPERIMENT"},
+            .resources = &.{resource(b, null, "src/version.rc")},
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "dxc_policy_test",
+            .out_name = "dxc_policy_test.exe",
+            .sources = &.{"tests/dxc_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_replay_dxc_test",
+            .out_name = "d3d12_replay_dxc_test.exe",
+            .sources = &.{"tests/d3d12_replay_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_root11_dxc_test",
+            .out_name = "d3d12_root11_dxc_test.exe",
+            .sources = &.{"tests/d3d12_root11_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_specialized_root_dxc_test",
+            .out_name = "d3d12_specialized_root_dxc_test.exe",
+            .sources = &.{"tests/d3d12_specialized_root_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "dxc_runtime_test",
+            .out_name = "dxc_runtime_test.exe",
+            .sources = &.{"tests/dxc_runtime_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        for ([_]std.Build.InstallDir{ .bin, .{ .custom = "validation" } }) |dir| {
+            for ([_][]const u8{ "dxcompiler.dll", "dxil.dll" }) |name| {
+                const src = b.fmt("third_party/dxc/bin/x64/{s}", .{name});
+                const install = b.addInstallFileWithDir(b.path(src), dir, name);
+                b.getInstallStep().dependOn(&install.step);
+            }
+            const notice = b.addInstallFileWithDir(b.path("third_party/dxc/DXC-NOTICES.txt"), dir, "DXC-NOTICES.txt");
+            b.getInstallStep().dependOn(&notice.step);
+            const manifest = b.addInstallFileWithDir(b.path("third_party/dxc/manifest.json"), dir, "DXC-manifest.json");
+            b.getInstallStep().dependOn(&manifest.step);
+        }
+    }
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",
@@ -159,6 +356,47 @@ pub fn build(b: *std.Build) void {
         .gui = true,
         .wide_entry = true,
     });
+    const d3d12_consumers = b.option(bool, "d3d12-consumers", "Build experimental D3D12 saver and editor wallpaper previews") orelse false;
+    if (d3d12_consumers) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12Saver",
+            .out_name = "ShaderWallD3D12.scr",
+            .sources = &.{"src/saver.cpp"},
+            .flags = &.{"-DSW_D3D12_CONSUMERS"},
+            .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+            .gui = true,
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_preview_policy_test",
+            .out_name = "d3d12_preview_policy_test.exe",
+            .sources = &.{"tests/d3d12_preview_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_preview_test",
+            .out_name = "d3d12_preview_test.exe",
+            .sources = &.{"tests/d3d12_preview_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
+    const native_editor = b.option(bool, "d3d12-native-editor", "Build the experimental native DX12 ImGui editor") orelse false;
+    if (native_editor and !has_imgui) @panic("d3d12-native-editor requires -Dimgui=true");
+    if (native_editor and !d3d12_consumers) @panic("d3d12-native-editor requires -Dd3d12-consumers=true");
+    if (native_editor) {
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_editor_policy_test", .out_name = "d3d12_editor_policy_test.exe",
+            .sources = &.{"tests/d3d12_editor_policy_test.cpp"},
+        });
+    }
+    if (d3d12_consumers and dxc_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12DXCSaver", .out_name = "ShaderWallD3D12DXC.scr",
+            .sources = &.{"src/saver.cpp"}, .flags = &.{"-DSW_D3D12_CONSUMERS", "-DSW_DXC_EXPERIMENT"},
+            .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+            .gui = true, .wide_entry = true, .extra_libs = &.{"d3d12"},
+        });
+    }
     if (has_imgui) {
         const settings_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
         settings_sources[0] = "src/settings_editor.cpp";
@@ -174,6 +412,41 @@ pub fn build(b: *std.Build) void {
             .imgui = true,
             .intl = true,
         });
+        if (d3d12_consumers) {
+            product(b, target, optimize, .{
+                .name = "ShaderWallSettingsD3D12",
+                .out_name = "ShaderWallSettingsD3D12.exe",
+                .sources = settings_sources,
+                .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW"},
+                .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                .gui = true,
+                .wide_entry = true,
+                .imgui = true,
+                .extra_libs = &.{"d3d12"},
+            });
+        }
+        if (native_editor) {
+            const native_sources = b.allocator.alloc([]const u8, settings_sources.len) catch @panic("out of memory");
+            for (settings_sources, 0..) |source, i| {
+                native_sources[i] = if (std.mem.eql(u8, source, "third_party/imgui/backends/imgui_impl_dx11.cpp")) "third_party/imgui/backends/imgui_impl_dx12.cpp" else source;
+            }
+            product(b, target, optimize, .{
+                .name = "ShaderWallSettingsNative12", .out_name = "ShaderWallSettingsNative12.exe",
+                .sources = native_sources,
+                .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"},
+                .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+            });
+            if (dxc_experiment) {
+                product(b, target, optimize, .{
+                    .name = "ShaderWallSettingsNative12DXC", .out_name = "ShaderWallSettingsNative12DXC.exe",
+                    .sources = native_sources,
+                    .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"},
+                    .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                    .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+                });
+            }
+        }
         const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
         b.getInstallStep().dependOn(&notice.step);
         // dp_intl is compiled into this executable, so its zlib notice ships

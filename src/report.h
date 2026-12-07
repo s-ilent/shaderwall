@@ -67,6 +67,9 @@ struct Report {
     std::string shaderPath;
     bool foregroundPause = true;
     swcolor::SurfaceFormat surface = swcolor::SurfaceFormat::SDR8;
+    // Requested versus effective transport, retained DXGI format, configured colour space and
+    // luminance level. Empty for backends that do not report it, and omitted from the JSON then.
+    std::string transport;
     Report(bool files, const std::filesystem::path& p) : prefix(p), exportFiles(files) {
         if (files) {
             auto f = p;
@@ -145,7 +148,7 @@ struct Report {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           : "sRGB-SDR")
           << ",\"swapchain_format\":" << jsonstr(swcolor::fp16_surface(surface) ? "R16G16B16A16_FLOAT" : swcolor::packed_surface(surface) ? "R10G10B10A2_UNORM"
                                                                                                                                           : "B8G8R8A8_UNORM")
-          << ",\"warmup_s\":" << warmup << ",\"phase_s\":" << phaseSeconds << ",\"phases\":[\n";
+          << (transport.empty() ? "" : ",\"transport\":") << (transport.empty() ? "" : jsonstr(transport)) << ",\"warmup_s\":" << warmup << ",\"phase_s\":" << phaseSeconds << ",\"phases\":[\n";
         for (size_t i = 0; i < phases.size(); ++i) o << (i ? ",\n" : "") << phases[i].json();
         o << "\n],\"bracketed_power_deltas\":[";
         bool first = true;

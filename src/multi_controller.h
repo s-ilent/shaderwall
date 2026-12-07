@@ -1,4 +1,7 @@
 #pragma once
+#ifdef SW_D3D12_EXPERIMENT
+#include "d3d12_batch_policy.h"
+#endif
 #include "cli.h"
 #include "console_output.h"
 #include "utf8_path.h"
@@ -43,10 +46,28 @@ inline void startup(bool enable) {
 }
 inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
 inline std::wstring widen(const std::string& s) { return swutf8::widen(s).wstring(); }
+#ifdef SW_D3D12_EXPERIMENT
+using MultiRenderer = sw12::SingleRenderer;
+using MultiGpu = sw12::AdapterGpu;
+inline bool multiDebug = false;
+inline void enable_timing(MultiRenderer& r) { r.enable_timing(); }
+inline bool has_surface(const MultiRenderer& r) { return bool(r.chain); }
+inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
+#else
+using MultiRenderer = Renderer;
+using MultiGpu = SharedGpu;
+inline void enable_timing(MultiRenderer& r) { r.timing = std::make_unique<GpuTiming>(r.dev.Get()); }
+inline bool has_surface(const MultiRenderer& r) { return bool(r.swap); }
+inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }
+#endif
 using GpuKey = std::pair<LONG, DWORD>;
 struct GpuPool {
-    std::map<GpuKey, std::weak_ptr<SharedGpu>> devices;
-    std::shared_ptr<SharedGpu> get(const Monitor& m) {
+#ifdef SW_D3D12_EXPERIMENT
+    sw12::AdapterPool<GpuKey, MultiGpu> devices;
+#else
+    std::map<GpuKey, std::weak_ptr<MultiGpu>> devices;
+#endif
+    std::shared_ptr<MultiGpu> get(const Monitor& m) {
         ComPtr<IDXGIFactory1> f;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&f)), "adapter enumeration factory");
         for (UINT a = 0;; ++a) {
@@ -65,12 +86,20 @@ struct GpuPool {
                     DXGI_ADAPTER_DESC1 info{};
                     check(adapter->GetDesc1(&info), "adapter description");
                     GpuKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart};
+#ifdef SW_D3D12_EXPERIMENT
+                    return devices.get(key, gpu_healthy, [&] {
+                        auto gpu = std::make_shared<MultiGpu>(adapter.Get(), multiDebug);
+                        std::wcout << L"Shared D3D12 adapter device: " << info.Description << L'\n';
+                        return gpu;
+                    });
+#else
                     auto old = devices[key].lock();
-                    if (old && SUCCEEDED(old->dev->GetDeviceRemovedReason())) return old;
-                    auto gpu = std::make_shared<SharedGpu>(adapter.Get());
+                    if (old && gpu_healthy(*old)) return old;
+                    auto gpu = std::make_shared<MultiGpu>(adapter.Get());
                     devices[key] = gpu;
                     std::print("Shared adapter device: {}\n", swcon::narrow(info.Description));
                     return gpu;
+#endif
                 }
             }
         }
@@ -115,7 +144,7 @@ struct Output {
         if (enabled && !diagAttempted && !renderer->timing) {
             diagAttempted = true;
             try {
-                renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                enable_timing(*renderer);
             } catch (const std::exception&) { /* Optional diagnostics must not interrupt rendering. */
             }
         }
@@ -128,7 +157,7 @@ struct Output {
         if (renderer->adaptive) {
             if (!renderer->timing || !renderer->timing->valid) {
                 try {
-                    renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                    enable_timing(*renderer);
                 } catch (const std::exception& e) {
                     renderer->timing.reset();
                     std::cerr << "GPU budget timing allocation failed: " << e.what() << '\n';
@@ -146,7 +175,7 @@ struct Output {
     Monitor monitor{};
     Host host{};
     HWND hwnd = nullptr;
-    std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<MultiRenderer> renderer;
     std::unique_ptr<shader_source::Loaded> lastGood;
     std::unique_ptr<swhdr::MonitorProbe> hdr;
     double adapterBudget = 0;
@@ -226,13 +255,17 @@ struct Output {
                                                                                   : settings.parameters;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
-        const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        const bool surfaceChanged = renderer->swap && (resized || renderer->presentation_changed(target));
+        const bool resized = has_surface(*renderer) && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
+        const bool surfaceChanged = has_surface(*renderer) && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
+#ifdef SW_D3D12_EXPERIMENT
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
+#else
             renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values);
+#endif
         } else if (candidate)
             renderer->load_prepared(*candidate, values);
         else
@@ -251,6 +284,19 @@ struct Output {
         if (resetShader) {
             frame = 0;
             animation = 0;
+#ifdef SW_D3D12_EXPERIMENT
+            // A new graph starts at frame zero; do not let old samples with
+            // overlapping frame IDs influence its budget. In-flight frame
+            // leases retain the previous timing heap after this reset.
+            renderer->timing.reset();
+            if (renderer->adaptive) {
+                try {
+                    enable_timing(*renderer);
+                } catch (const std::exception& e) {
+                    std::cerr << "GPU timing allocation failed: " << e.what() << '\n';
+                }
+            }
+#endif
         }
         if (!renderer->adaptive) renderer->timing.reset();
         resolution.reset(settings.scale, Clock::now());
@@ -258,7 +304,7 @@ struct Output {
         switchStatus = resetShader && surfaceChanged ? "Applied (shader state reset)" : "Applied";
     }
     void adaptive_resize(double scale) {
-        if (!renderer || renderer->graph || !renderer->swap) return;
+        if (!renderer || renderer->graph || !has_surface(*renderer)) return;
         auto w = width_at(scale), h = height_at(scale);
         if (w == renderer->w && h == renderer->h) {
             resolution.changed(scale, Clock::now());
@@ -279,7 +325,7 @@ struct Output {
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
+        renderer = std::make_unique<MultiRenderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
         renderer->set_display(target.display);
         renderer->set_exposure(settings.exposureEV);
         if (!lastGood)
@@ -500,6 +546,19 @@ inline int run(swmulti::Config config, const Options& opts) {
     std::vector<Output*> owners;
     handles.reserve(swmulti::maxOutputs + 2);
     owners.reserve(swmulti::maxOutputs);
+#ifdef SW_D3D12_EXPERIMENT
+    wchar_t batchOption[2]{};
+    const bool batchEnabled = GetEnvironmentVariableW(L"SHADERWALL_D3D12_BATCH", batchOption, 2) == 1 && batchOption[0] == L'1';
+    struct PendingBatch {
+        Output* output = nullptr;
+        MultiRenderer::BatchItem item;
+        Clock::time_point at{};
+    };
+    std::array<PendingBatch, swmulti::maxOutputs> pendingBatch{};
+    uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
+    std::size_t batchMax = 0;
+    double batchExecuteUs = 0, batchSignalUs = 0;
+#endif
     auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
         auto p = std::make_unique<Output>();
         p->key = key;
@@ -803,6 +862,38 @@ inline int run(swmulti::Config config, const Options& opts) {
         auto nextFrame = Clock::time_point::max();
         auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
         swparam::PointerCycle pointerCycle;
+        auto finish_draw = [&](Output& p, Clock::time_point at) {
+            if (collect) {
+                if (p.diagLast != Clock::time_point{}) p.diagInterval.add(std::chrono::duration<double, std::milli>(at - p.diagLast).count());
+                p.diagLast = at;
+            }
+            ++p.frame;
+            ++p.intervalPresents;
+            ++p.diagnosticPresents;
+            ++totalPresents;
+            p.due = next_frame(p.due, Clock::now(), p.period);
+            if (p.renderer->needs_frame(opts.continuous)) frame_wake(p.due);
+        };
+#ifdef SW_D3D12_EXPERIMENT
+        std::size_t pendingCount = 0;
+        auto batch_failed = [&](Output& p, const std::exception& e) {
+            const auto reason = p.renderer->dev->GetDeviceRemovedReason();
+            bool recoverable = device_lost(reason) || p.renderer->shared->poisoned || SUCCEEDED(reason);
+            if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+            std::cerr << e.what() << '\n';
+            p.defer(Clock::now());
+            if (!p.settings.recovery || !recoverable) p.terminal = true;
+        };
+        auto submit_single = [&](const PendingBatch& job) {
+            auto& p = *job.output;
+            try {
+                p.renderer->draw(job.item.data, job.item.phase);
+                finish_draw(p, job.at);
+            } catch (const std::exception& e) {
+                batch_failed(p, e);
+            }
+        };
+#endif
         for (auto& p : outputs) {
             if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
             now = Clock::now();
@@ -813,6 +904,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 // Once attached, a screen is no longer in a failing streak.
                 p->terminal = false;
                 HRESULT removed = p->renderer->dev->GetDeviceRemovedReason();
+#ifdef SW_D3D12_EXPERIMENT
+                if (p->renderer->shared->poisoned && SUCCEEDED(removed)) removed = DXGI_ERROR_DEVICE_RESET;
+#endif
                 bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
                 if (FAILED(removed) || invalid) {
                     p->defer(now);
@@ -860,7 +954,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 try {
                     p->switch_shader();
                     std::print("Switched wallpaper {}\n", swcon::narrow(p->label));
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -886,6 +980,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 wake = std::min(wake, p->poll);
             }
+#ifdef SW_D3D12_EXPERIMENT
+            p->renderer->collect_completed();
+#endif
             p->sync_budget_timing();
             now = Clock::now();
             bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
@@ -903,13 +1000,18 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
             if ((p->budget.enabled() || collect) && p->renderer->timing) {
-                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::print("{}: adaptive FPS {}{}\n", swcon::narrow(p->label), p->budget.rate, p->budget.floor_limited() ? " [floor; budget exceeded]" : "");} });
+#ifdef SW_D3D12_EXPERIMENT
+                p->renderer->poll_timing(
+#else
+                p->renderer->timing->poll(p->renderer->ctx.Get(),
+#endif
+                    [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::print("{}: adaptive FPS {}{}\n", swcon::narrow(p->label), p->budget.rate, p->budget.floor_limited() ? " [floor; budget exceeded]" : "");} });
             }
             if (resize) {
                 try {
                     p->adaptive_resize(*resize);
                     std::print("{}: adaptive scale {}\n", swcon::narrow(p->label), *resize);
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -942,6 +1044,22 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->reserved = true;
                 continue;
             }
+#ifdef SW_D3D12_EXPERIMENT
+            // Already reserved DXGI: wait only for the GPU slot, never block
+            // another output's controller turn.
+            try {
+                if (!p->renderer->slot_ready()) {
+                    handles.push_back(p->renderer->slot_wait_handle());
+                    owners.push_back(p.get());
+                    continue;
+                }
+            } catch (const std::exception& e) {
+                std::cerr << e.what() << '\n';
+                p->defer(Clock::now());
+                if (!p->settings.recovery) p->terminal = true;
+                continue;
+            }
+#endif
             p->reserved = false;
             double dt = p->frame ? std::chrono::duration<double>(now - p->last).count() : 0;
             p->animation += dt;
@@ -952,28 +1070,94 @@ inline int run(swmulti::Config config, const Options& opts) {
                     const auto sample = pointerCycle.get(p->settings.cursorInput && displayOn && !locked, swparam::read_pointer);
                     p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, p->renderer->w, p->renderer->h));
                 }
-                p->renderer->draw(data, (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1);
-                if (collect) {
-                    if (p->diagLast != Clock::time_point{}) p->diagInterval.add(std::chrono::duration<double, std::milli>(now - p->diagLast).count());
-                    p->diagLast = now;
+                const int phase = (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1;
+#ifdef SW_D3D12_EXPERIMENT
+                // Only already-due, DXGI-reserved and fence-ready native replay
+                // hits enter the batch. Never wait or shift a deadline to join.
+                if (batchEnabled && pendingCount < pendingBatch.size() && p->renderer->batch_candidate(phase)) {
+                    pendingBatch[pendingCount++] = {p.get(), {p->renderer.get(), data, phase}, now};
+                    continue;
                 }
-                ++p->frame;
-                ++p->intervalPresents;
-                ++p->diagnosticPresents;
-                ++totalPresents;
-                p->due = next_frame(p->due, Clock::now(), p->period);
-                if (p->renderer->needs_frame(opts.continuous)) frame_wake(p->due);
+#endif
+                p->renderer->draw(data, phase);
+                finish_draw(*p, now);
+#ifdef SW_D3D12_EXPERIMENT
+            } catch (const std::exception& e) {
+                auto reason = p->renderer->dev->GetDeviceRemovedReason();
+                bool recoverable = device_lost(reason) || p->renderer->shared->poisoned || SUCCEEDED(reason);
+#else
             } catch (const HrError& e) {
                 auto reason = p->renderer->dev->GetDeviceRemovedReason();
                 bool recoverable = device_lost(e.code) || device_lost(reason);
+#endif
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
                 // A lost device or a transient present failure is retried; only an
                 // unrecoverable error with recovery switched off stops the output.
+#ifdef SW_D3D12_EXPERIMENT
+                if (!p->settings.recovery || !recoverable) p->terminal = true;
+#else
                 if (!p->settings.recovery) p->terminal = true;
+#endif
             }
         }
+#ifdef SW_D3D12_EXPERIMENT
+        // Dispatch in this scheduler sweep, before sleeping or pumping messages.
+        // Later output maintenance can cost time; no artificial coalescing window.
+        if (pendingCount && WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
+            sw12::BatchPlan<swmulti::maxOutputs> plan;
+            for (std::size_t i = 0; i < pendingCount; ++i)
+                plan.add(pendingBatch[i].item.renderer->shared.get(), pendingBatch[i].output);
+            for (std::size_t g = 0; g < plan.count; ++g) {
+                const auto& group = plan.groups[g];
+                if (group.count == 1) {
+                    ++batchSingletons;
+                    submit_single(pendingBatch[group.indices[0]]);
+                    continue;
+                }
+                std::array<MultiRenderer::BatchItem, swmulti::maxOutputs> items{};
+                bool eligible = true;
+                for (std::size_t i = 0; i < group.count; ++i) {
+                    items[i] = pendingBatch[group.indices[i]].item;
+                    // A different output may have poisoned this shared owner
+                    // during the scan. Keep the ordinary recovery path.
+                    try {
+                        eligible &= items[i].renderer->batch_candidate(items[i].phase);
+                    } catch (const std::exception&) {
+                        eligible = false;
+                    }
+                }
+                if (!eligible) {
+                    for (std::size_t i = 0; i < group.count; ++i) submit_single(pendingBatch[group.indices[i]]);
+                    continue;
+                }
+                try {
+                    const auto cost = MultiRenderer::submit_batch(items, group.count);
+                    ++batchCalls;
+                    batchFrames += group.count;
+                    batchMax = std::max(batchMax, group.count);
+                    batchExecuteUs += cost.executeUs;
+                    batchSignalUs += cost.signalUs;
+                } catch (const std::exception& e) {
+                    for (std::size_t i = 0; i < group.count; ++i) batch_failed(*pendingBatch[group.indices[i]].output, e);
+                    continue;
+                }
+                // All frame fences and timing metadata are sealed. An individual
+                // Present failure must not prevent accounting for other outputs.
+                for (std::size_t i = 0; i < group.count; ++i) {
+                    const auto& job = pendingBatch[group.indices[i]];
+                    auto& p = *job.output;
+                    try {
+                        p.renderer->present_batch_item();
+                        finish_draw(p, job.at);
+                    } catch (const std::exception& e) {
+                        batch_failed(p, e);
+                    }
+                }
+            }
+        }
+#endif
         now = Clock::now();
         if (now - report >= std::chrono::seconds(5)) {
             double elapsed = std::chrono::duration<double>(now - report).count();
@@ -1075,6 +1259,16 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
+#ifdef SW_D3D12_EXPERIMENT
+    if (batchEnabled) {
+        const double calls = batchCalls ? double(batchCalls) : 1.;
+        std::cout << "D3D12 batch: calls=" << batchCalls << " frames=" << batchFrames
+                  << " singleton=" << batchSingletons << " max=" << batchMax
+                  << " execute_us/call=" << batchExecuteUs / calls << " signal_us/call=" << batchSignalUs / calls << '\n';
+    }
+    for (auto& p : outputs)
+        if (p->renderer && gpu_healthy(*p->renderer->shared)) p->renderer->verify_debug();
+#endif
     outputs.clear();
     return 0;
 }
@@ -1113,6 +1307,10 @@ inline int entry(int argc, wchar_t** argv) {
             o.tray = false;
         else if (a == L"--quiet")
             o.quiet = true;
+#ifdef SW_D3D12_EXPERIMENT
+        else if (a == L"--d3d12-debug")
+            multiDebug = true;
+#endif
         else if (a == L"--continuous")
             o.continuous = true;
         else if (a == L"--config") {

@@ -16,7 +16,8 @@ FILES = ('LICENSE.txt', 'imconfig.h', 'imgui.h', 'imgui_internal.h', 'imgui.cpp'
          'imgui_draw.cpp', 'imgui_tables.cpp', 'imgui_widgets.cpp', 'imstb_rectpack.h',
          'imstb_textedit.h', 'imstb_truetype.h', 'backends/imgui_impl_win32.cpp',
          'backends/imgui_impl_win32.h', 'backends/imgui_impl_dx11.cpp',
-         'backends/imgui_impl_dx11.h', 'misc/cpp/imgui_stdlib.cpp', 'misc/cpp/imgui_stdlib.h')
+         'backends/imgui_impl_dx11.h', 'backends/imgui_impl_dx12.cpp',
+         'backends/imgui_impl_dx12.h', 'misc/cpp/imgui_stdlib.cpp', 'misc/cpp/imgui_stdlib.h')
 
 
 def digest(p):

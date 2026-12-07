@@ -116,7 +116,7 @@ int wmain(int argc, wchar_t** argv) {
             if (errors) throw std::runtime_error("FP16 values differ");
         };
         swcolor::DisplayLut lut;
-        auto draw = [&](const void* code, size_t size, int mode) {ComPtr<ID3D11PixelShader> ps;check(dev->CreatePixelShader(code,size,nullptr,&ps),"PS");ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);D3D11_VIEWPORT vp{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&vp);auto* v=rtv.Get();ctx->OMSetRenderTargets(1,&v,nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto bindings=shader_source::inspect_bindings(std::string(static_cast<const char*>(code),size));if(bindings.lut!=(mode!=0))throw std::runtime_error("Expected host LUT binding for HDR only");if(bindings.lut)lut.bind(dev.Get(),ctx.Get(),display);ctx->Draw(3,0);if(bindings.lut)swcolor::DisplayLut::unbind(ctx.Get());read(mode); };
+        auto draw = [&](const void* code, size_t size, int mode) {ComPtr<ID3D11PixelShader> ps;check(dev->CreatePixelShader(code,size,nullptr,&ps),"PS");ID3D11Buffer* b=cb.Get();ctx->PSSetConstantBuffers(0,1,&b);D3D11_VIEWPORT vp{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&vp);auto* v=rtv.Get();ctx->OMSetRenderTargets(1,&v,nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);auto bindings=shader_source::inspect_bindings(std::string(static_cast<const char*>(code),size));if(bindings.lut!=(mode!=0))throw std::runtime_error("Expected host LUT binding for HDR only");if(bindings.lut)lut.bind(dev.Get(),ctx.Get(),display,bindings.lutSlot);ctx->Draw(3,0);if(bindings.lut)swcolor::DisplayLut::unbind(ctx.Get());read(mode); };
         auto source = shader_source::read(argv[1]);
         for (int mode = 0; mode <= 1; ++mode) {
             auto code = compile(swnative::wrap(mode == 0 ? source.substr(source.find('\n') + 1) : source), "ps_5_0");
@@ -128,14 +128,14 @@ int wmain(int argc, wchar_t** argv) {
         if (lut.bake_count() != 1) throw std::runtime_error("Unchanged display rebaked LUT");
         auto wide = compile(swnative::wrap("// @shaderwall hdr\n// @shaderwall gamut rec2020\nvoid mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}"), "ps_5_0");
         auto wideBindings = shader_source::inspect_bindings(std::string(static_cast<const char*>(wide->GetBufferPointer()), wide->GetBufferSize()));
-        if (!wideBindings.lut || wideBindings.lutSlot != 9) throw std::runtime_error("Rec.2020 LUT binding missing");
+        if (!wideBindings.lut || wideBindings.lutSlot != 11) throw std::runtime_error("Rec.2020 LUT binding missing");
         lut.bind(dev.Get(), ctx.Get(), display, wideBindings.lutSlot);
         swcolor::DisplayLut::unbind(ctx.Get());
         if (lut.bake_count() != 2) throw std::runtime_error("Changed gamut must rebake LUT");
         lut.bind(dev.Get(), ctx.Get(), display, wideBindings.lutSlot);
         swcolor::DisplayLut::unbind(ctx.Get());
         if (lut.bake_count() != 2) throw std::runtime_error("Unchanged gamut rebaked LUT");
-        lut.bind(dev.Get(), ctx.Get(), display, 8);
+        lut.bind(dev.Get(), ctx.Get(), display, 10);
         swcolor::DisplayLut::unbind(ctx.Get());
         if (lut.bake_count() != 3) throw std::runtime_error("Rec.709 LUT not restored");
         auto package = swp::parse(shader_source::read(argv[3]));
@@ -159,19 +159,19 @@ int wmain(int argc, wchar_t** argv) {
                 swcolor::DisplayLut::unbind(ctx.Get());
                 return result;
             };
-            auto a = bind(first, target, 8);
-            auto b = bind(second, target, 8);
+            auto a = bind(first, target, 10);
+            auto b = bind(second, target, 10);
             if (!a || a.Get() != b.Get() || first.bake_count() != 1 || second.bake_count() != 0)
                 throw std::runtime_error("Matching outputs did not share LUT");
-            auto c = bind(first, target, 9);
+            auto c = bind(first, target, 11);
             if (c.Get() == b.Get() || first.bake_count() != 2)
                 throw std::runtime_error("Different gamut reused mutable LUT");
             auto changed = target;
             changed.whiteNits = 100;
-            auto d = bind(first, changed, 8);
+            auto d = bind(first, changed, 10);
             if (d.Get() == b.Get() || first.bake_count() != 3)
                 throw std::runtime_error("Different white reused mutable LUT");
-            if (bind(first, target, 8).Get() != b.Get() || first.bake_count() != 3)
+            if (bind(first, target, 10).Get() != b.Get() || first.bake_count() != 3)
                 throw std::runtime_error("Live matching LUT was rebaked");
             {
                 swgraph::Graph sharedGraph(dev.Get(), ctx.Get(), W, H, package, &cache);
@@ -218,7 +218,7 @@ int wmain(int argc, wchar_t** argv) {
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(vs.Get(), nullptr, 0);
             ctx->PSSetShader(ps.Get(), nullptr, 0);
-            if (hdr) lut.bind(dev.Get(), ctx.Get(), display, 8);
+            if (hdr) lut.bind(dev.Get(), ctx.Get(), display, 10);
             ctx->Draw(3, 0);
             if (hdr) swcolor::DisplayLut::unbind(ctx.Get());
             ctx->OMSetRenderTargets(0, nullptr, nullptr);

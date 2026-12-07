@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
     using swcolor::Gamut;
     const auto wide = std::string("// @shaderwall hdr\n// @shaderwall gamut rec2020\n") + code;
     assert(swcolor::authored_description(wide).gamut == Gamut::Rec2020);
-    assert(swnative::wrap(wide).find("#define SW_LUT_TEXTURE t9") != std::string::npos);
+    assert(swnative::wrap(wide).find("#define SW_LUT_TEXTURE t11") != std::string::npos);
     const auto p3 = std::string("// @shaderwall gamut display-p3\n// @shaderwall hdr\n") + code;
     assert(swcolor::authored_description(p3).gamut == Gamut::DisplayP3);
     assert(swnative::wrap(p3).find("#define SW_LUT_INPUT(c,w) swP3LutInput") != std::string::npos);

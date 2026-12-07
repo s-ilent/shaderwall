@@ -9,6 +9,16 @@
 namespace swtray {
 inline constexpr UINT callback = WM_APP + 17;
 inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, first_monitor = 100;
+enum class Interaction { Ignore,
+    Activate,
+    Context };
+inline Interaction interaction(bool v4, LPARAM lp) noexcept {
+    const UINT event = v4 ? LOWORD(lp) : static_cast<UINT>(lp);
+    if (v4 ? (event == NIN_SELECT || event == NIN_KEYSELECT) : event == WM_LBUTTONUP) return Interaction::Activate;
+    if (v4 ? event == WM_CONTEXTMENU : event == WM_RBUTTONUP) return Interaction::Context;
+    return Interaction::Ignore;
+}
+inline std::wstring registered_command();
 struct Item {
     std::wstring name;
     bool paused = false;
@@ -18,7 +28,7 @@ class Tray {
     bool added = false, v4 = false, inMenu = false;
 
   public:
-    bool dirty = true, allPaused = false, canEdit = false, canStartup = false, startupEnabled = false;
+    bool dirty = true, allPaused = false, canEdit = false, canStartup = false, startupEnabled = false, canRetry = false;
     unsigned action = 0;
     std::vector<Item> items;
     explicit Tray(HWND w) {
@@ -44,13 +54,10 @@ class Tray {
         }
         return added;
     }
-    void menu(LPARAM lp) {
-        UINT event = v4 ? LOWORD(lp) : static_cast<UINT>(lp);
-        if (inMenu || (v4 ? (event != WM_CONTEXTMENU && event != NIN_KEYSELECT && event != NIN_SELECT) : (event != WM_RBUTTONUP && event != WM_LBUTTONUP))) return;
-        // Only an explicit tray interaction may activate the menu owner.
+    // The caller owns the menu; tests can inspect it without displaying it.
+    HMENU create_menu() const {
         HMENU m = CreatePopupMenu();
-        if (!m) return;
-        inMenu = true;
+        if (!m) return nullptr;
         AppendMenuW(m, MF_STRING | (allPaused ? MF_CHECKED : 0), pause_all, L"Pause all wallpapers");
         if (!items.empty()) {
             HMENU sub = CreatePopupMenu();
@@ -64,17 +71,48 @@ class Tray {
                     }
                     AppendMenuW(sub, MF_STRING | (items[i].paused ? MF_CHECKED : 0), first_monitor + static_cast<UINT>(i), label.c_str());
                 }
-                if (!AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Pause individual monitor")) DestroyMenu(sub);
+                if (!AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Pause individual display")) DestroyMenu(sub);
             }
         }
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, reload, L"Reload shaders");
-        AppendMenuW(m, MF_STRING, retry, L"Retry unavailable monitors");
-        AppendMenuW(m, MF_STRING | (canEdit ? 0 : MF_GRAYED), edit, L"Settings...");
+        AppendMenuW(m, MF_STRING | (canRetry ? 0 : MF_GRAYED), retry, L"Retry unavailable displays");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (canStartup ? 0 : MF_GRAYED) | (startupEnabled ? MF_CHECKED : 0), startup, L"Start at sign-in");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING | (canEdit ? 0 : MF_GRAYED), edit, L"Settings...");
+        SetMenuDefaultItem(m, edit, FALSE);
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, quit, L"Exit ShaderWall");
+        return m;
+    }
+    void menu(LPARAM lp) {
+        if (inMenu) return;
+        const auto input = interaction(v4, lp);
+        if (input == Interaction::Activate) {
+            if (canEdit) action = edit;
+            return;
+        }
+        if (input != Interaction::Context) return;
+        try {
+            startupEnabled = !registered_command().empty();
+        } catch (...) {
+            canStartup = false;
+        }
+        HMENU m = create_menu();
+        if (!m) return;
+        inMenu = true;
         POINT pt{};
         GetCursorPos(&pt);
+        // Keyboard context menus should anchor to the icon, not a distant mouse.
+        if (v4) {
+            NOTIFYICONIDENTIFIER id{};
+            id.cbSize = sizeof id;
+            id.hWnd = icon.hWnd;
+            id.uID = icon.uID;
+            RECT rect{};
+            if (SUCCEEDED(Shell_NotifyIconGetRect(&id, &rect))) pt = {rect.left, rect.bottom};
+        }
         SetForegroundWindow(icon.hWnd);
         UINT result = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, icon.hWnd, nullptr);
         DestroyMenu(m);

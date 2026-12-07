@@ -21,6 +21,42 @@ int main() {
     auto a = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private A", WS_POPUP, 0, 0, 64, 32, nullptr, nullptr, instance, nullptr);
     auto b = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"Private B", WS_POPUP, 0, 0, 32, 16, nullptr, nullptr, instance, nullptr);
     assert(a && b && !IsWindowVisible(a) && !IsWindowVisible(b));
+    {
+        using swtray::Interaction;
+        assert(swtray::interaction(true, MAKELPARAM(NIN_SELECT, 1)) == Interaction::Activate);
+        assert(swtray::interaction(true, MAKELPARAM(NIN_KEYSELECT, 1)) == Interaction::Activate);
+        assert(swtray::interaction(true, MAKELPARAM(WM_CONTEXTMENU, 1)) == Interaction::Context);
+        assert(swtray::interaction(true, MAKELPARAM(WM_MOUSEMOVE, 1)) == Interaction::Ignore);
+        assert(swtray::interaction(false, WM_LBUTTONUP) == Interaction::Activate);
+        assert(swtray::interaction(false, WM_RBUTTONUP) == Interaction::Context);
+        swtray::Tray tray(a);
+        tray.canEdit = tray.canStartup = tray.startupEnabled = true;
+        tray.items = {{L"ES07D03", false}, {L"DELL S3225QC", true}};
+        auto menu = tray.create_menu();
+        assert(menu && GetMenuItemCount(menu) == 11);
+        for (UINT pos : {2u, 5u, 7u, 9u}) assert(GetMenuState(menu, pos, MF_BYPOSITION) & MF_SEPARATOR);
+        assert(GetMenuItemID(menu, 0) == swtray::pause_all);
+        assert(GetMenuItemID(menu, 3) == swtray::reload);
+        assert(GetMenuItemID(menu, 4) == swtray::retry);
+        assert(GetMenuItemID(menu, 6) == swtray::startup);
+        assert(GetMenuItemID(menu, 8) == swtray::edit);
+        assert(GetMenuItemID(menu, 10) == swtray::quit);
+        assert(GetMenuDefaultItem(menu, FALSE, 0) == swtray::edit);
+        assert(GetMenuState(menu, swtray::retry, MF_BYCOMMAND) & MF_GRAYED);
+        assert(GetMenuState(menu, swtray::startup, MF_BYCOMMAND) & MF_CHECKED);
+        auto sub = GetSubMenu(menu, 1);
+        assert(sub && GetMenuItemCount(sub) == 2);
+        assert(!(GetMenuState(sub, 0, MF_BYPOSITION) & MF_CHECKED));
+        assert(GetMenuState(sub, 1, MF_BYPOSITION) & MF_CHECKED);
+        DestroyMenu(menu);
+        tray.canRetry = true;
+        menu = tray.create_menu();
+        assert(menu && !(GetMenuState(menu, swtray::retry, MF_BYCOMMAND) & MF_GRAYED));
+        DestroyMenu(menu);
+        // Settings identity is scoped to a normalised profile, not a display slot.
+        assert(sweditor::settings_tag(fs::path(L"C:\\Fixture\\Profile.toml")) == sweditor::settings_tag(fs::path(L"c:\\fixture\\.\\profile.toml")));
+        assert(sweditor::settings_tag(fs::path(L"C:\\Fixture\\Profile.toml")) != sweditor::settings_tag(fs::path(L"C:\\Fixture\\Other.toml")));
+    }
     // An invalid monitor must fail the callback without allowing a C++
     // exception to cross the Win32 enumeration boundary.
     MonitorEnumeration failedInventory;

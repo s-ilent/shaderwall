@@ -2,6 +2,7 @@
 #include "cli.h"
 #include "win_handle.h"
 #include "defaults_config.h"
+#include "display_name_win.h"
 #include "resolution_policy.h"
 #include "session_log_win.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
@@ -74,7 +75,7 @@ struct GpuPool {
     }
 };
 struct Output {
-    std::wstring key, label;
+    std::wstring key, label, trayName;
     swsettings::Settings settings;
     fs::path path;
     std::optional<fs::path> pendingPath;
@@ -553,6 +554,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 bool reconnected = !p->available;
                 bool wasAttached = p->renderer != nullptr;
                 p->monitor = m;
+                if (rt.tray) p->trayName = swdisplay::name(m.name);
                 p->available = true;
                 p->defer(now, reconnected && p->settings.recovery);
                 if (wasAttached && !p->settings.recovery) p->terminal = true;
@@ -571,15 +573,19 @@ inline int run(swmulti::Config config, const Options& opts) {
     auto update_tray = [&]() {
         if (!rt.tray) return;
         rt.tray->items.clear();
+        rt.tray->canRetry = false;
         for (const auto& p : outputs) {
-            auto label = p->label;
-            if (!p->renderer) label += L" (unavailable)";
+            auto label = p->trayName.empty() ? p->label : p->trayName;
+            if (!p->renderer) {
+                label += L" (unavailable)";
+                rt.tray->canRetry = true;
+            }
             rt.tray->items.push_back({std::move(label), p->manualPause});
         }
         rt.tray->allPaused = allPaused;
         // Optional UI affordances must not terminate the resident engine when
         // a file is inaccessible or disappears.
-        rt.tray->canEdit = !opts.noConfig && (swfile::regular_file(exeDir / L"ShaderWallSettings.exe") || swfile::regular_file(opts.config));
+        rt.tray->canEdit = !opts.noConfig && swfile::regular_file(exeDir / L"ShaderWallSettings.exe");
         rt.tray->canStartup = !opts.custom && !opts.noConfig && swfile::regular_file(opts.config);
         try {
             rt.tray->startupEnabled = !swtray::registered_command().empty();
@@ -610,13 +616,18 @@ inline int run(swmulti::Config config, const Options& opts) {
                 auto& p = outputs[action - swtray::first_monitor];
                 p->manualPause = !p->manualPause;
             } else if (action == swtray::edit && rt.tray->canEdit) {
-                auto editor = exeDir / L"ShaderWallSettings.exe";
-                bool native = swfile::regular_file(editor);
-                auto arg = native && !opts.custom ? std::wstring{} : (native ? std::wstring(L"--config ") : std::wstring{}) + shader_source::quote(opts.config.wstring());
-                if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", native ? editor.c_str() : L"notepad.exe", arg.c_str(), nullptr, SW_SHOWNORMAL)) <= 32) std::cerr << "Cannot open profile editor\n";
+                try {
+                    if (!sweditor::activate_settings(opts.config, false)) {
+                        const auto editor = exeDir / L"ShaderWallSettings.exe";
+                        const auto arg = opts.custom ? std::wstring(L"--config ") + shader_source::quote(opts.config.wstring()) : std::wstring{};
+                        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", editor.c_str(), arg.c_str(), nullptr, SW_SHOWNORMAL)) <= 32) std::cerr << "Cannot open settings\n";
+                    }
+                } catch (const std::exception& e) {
+                    std::cerr << e.what() << '\n';
+                }
             } else if (action == swtray::startup && rt.tray->canStartup) {
                 try {
-                    startup(!rt.tray->startupEnabled);
+                    startup(swtray::registered_command().empty());
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
                 }

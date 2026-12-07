@@ -24,6 +24,7 @@
 #include "cli.h"
 #include "editor_win.h"
 #include "monitor_win.h"
+#include "display_name_win.h"
 #include "hdr_output.h"
 #include "tray.h"
 #include "diagnostics_win.h"
@@ -457,48 +458,6 @@ struct Editor {
         },
             "Could not load wallpaper settings.");
     }
-    inline std::string edid_monitor_name(const std::wstring& device) {
-        DISPLAY_DEVICEW mon{};
-        mon.cb = sizeof mon;
-        if (!EnumDisplayDevicesW(device.c_str(), 0, &mon, EDD_GET_DEVICE_INTERFACE_NAME)) return {};
-        std::wstring path = mon.DeviceID;
-        const std::wstring prefix = L"\\\\?\\DISPLAY#";
-        if (path.rfind(prefix, 0) != 0) return {};
-        path = path.substr(prefix.size());
-        std::vector<std::wstring> parts;
-        size_t start = 0;
-        for (size_t i = 0; i <= path.size(); ++i)
-            if (i == path.size() || path[i] == L'#') {
-                parts.push_back(path.substr(start, i - start));
-                start = i + 1;
-            }
-        if (parts.size() < 2 || parts[0].empty() || parts[1].empty()) return {};
-        const std::wstring key = L"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\" + parts[0] + L"\\" + parts[1] + L"\\Device Parameters";
-        HKEY opened = nullptr;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key.c_str(), 0, KEY_READ, &opened) != ERROR_SUCCESS) return {};
-        DWORD size = 0, type = 0;
-        if (RegQueryValueExW(opened, L"EDID", nullptr, &type, nullptr, &size) != ERROR_SUCCESS || type != REG_BINARY || size < 128) {
-            RegCloseKey(opened);
-            return {};
-        }
-        std::vector<unsigned char> edid(size);
-        const LONG read = RegQueryValueExW(opened, L"EDID", nullptr, &type, edid.data(), &size);
-        RegCloseKey(opened);
-        if (read != ERROR_SUCCESS || size < 128) return {};
-        for (size_t offset : {54u, 72u, 90u, 108u}) {
-            if (offset + 18 > size || edid[offset] || edid[offset + 1] || edid[offset + 3] != 0xFC) continue;
-            std::string name;
-            for (size_t i = offset + 5; i < offset + 18; ++i) {
-                const unsigned char c = edid[i];
-                if (c == 0x0A || c == 0x00) break;
-                name.push_back(static_cast<char>(c));
-            }
-            while (!name.empty() && (name.back() == ' ' || name.back() == '\r' || name.back() == '\n')) name.pop_back();
-            if (!name.empty()) return name;
-        }
-        return {};
-    }
-
     bool refresh() {
         return action([&] {
             auto next = monitors();
@@ -507,13 +466,7 @@ struct Editor {
             labels.reserve(next.size());
             modes.reserve(next.size());
             for (const auto& m : next) {
-                std::string label = edid_monitor_name(m.name);
-                if (label.empty()) {
-                    DISPLAY_DEVICEW dev{};
-                    dev.cb = sizeof dev;
-                    if (EnumDisplayDevicesW(m.name.c_str(), 0, &dev, 0) && dev.DeviceString[0]) label = utf8(dev.DeviceString);
-                }
-                if (label.empty()) label = utf8(m.name);
+                std::string label = utf8(swdisplay::name(m.name));
                 int state = -1;
                 try {
                     swhdr::MonitorProbe probe(m.name);
@@ -1957,6 +1910,16 @@ struct Gui {
 };
 Gui* gui = nullptr;
 LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
+    if (m == sweditor::settings_activate) {
+        if (gui && gui->editor && !gui->testing) {
+            if (a) gui->editor->section = static_cast<int>(gui->editor->displays.size()) + 2;
+            if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
+            const HWND popup = GetLastActivePopup(w);
+            const HWND target = popup && IsWindowVisible(popup) ? popup : w;
+            if (!SetForegroundWindow(target)) FlashWindow(w, TRUE);
+        }
+        return 0;
+    }
     if (gui && gui->imgui && ImGui_ImplWin32_WndProcHandler(w, m, a, b)) return TRUE;
     switch (m) {
     case WM_ENTERSIZEMOVE:
@@ -2016,6 +1979,7 @@ LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     bool test = false, offlineTest = false;
     HWND hwnd = nullptr;
+    std::unique_ptr<sweditor::SettingsLease> settingsLease;
     int code = 0;
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com)) return 1;
@@ -2054,6 +2018,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         }
         if ((test && (custom || openSaver)) || ((tallExport || scaleExport) && exportDir.empty())) throw std::runtime_error("Conflicting editor arguments");
         if (!custom && !test) config = swsettings::default_path().parent_path() / L"multi.toml";
+        if (!test) {
+            settingsLease = std::make_unique<sweditor::SettingsLease>(config);
+            if (!settingsLease->acquire(config, openSaver)) {
+                CoUninitialize();
+                return 0;
+            }
+        }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Gui state;
         gui = &state;
@@ -2302,10 +2273,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     state.appearance.applied.reset();
                     fixture.displays = monitors();
                     fixture.descriptions.clear();
-                    for (const auto& m : fixture.displays) {
-                        auto n = fixture.edid_monitor_name(m.name);
-                        fixture.descriptions.push_back(n.empty() ? utf8(m.name) : n);
-                    }
+                    for (const auto& m : fixture.displays) fixture.descriptions.push_back(utf8(swdisplay::name(m.name)));
                     fixture.library = swlibrary::scan(exportDir / L"library-fixture");
                     fixture.libraryLoaded = true;
                     if (!fixture.library.empty()) fixture.libraryBrowseFolder = fixture.library.front().folder;
@@ -2381,6 +2349,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 model.error = true;
             }
             state.editor = &model;
+            const auto tag = sweditor::settings_tag(config);
+            if (!SetPropW(hwnd, tag.c_str(), reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(1)))) throw std::runtime_error("Cannot register settings window identity");
             ShowWindow(hwnd, SW_SHOWNORMAL);
             UpdateWindow(hwnd);
             while (!state.close) {
@@ -2407,6 +2377,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 DWORD delay = IsIconic(hwnd) ? 500 : (activity || model.hover.target() ? 16 : 100);
                 if (MsgWaitForMultipleObjectsEx(0, nullptr, delay, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) throw std::runtime_error("Settings message wait failed");
             }
+            RemovePropW(hwnd, tag.c_str());
             state.editor = nullptr;
         }
         gui = nullptr;

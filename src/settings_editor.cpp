@@ -677,16 +677,19 @@ struct Editor {
                 if (item == s) return true;
             return false;
         };
-        auto present = [&](const std::string& key, const std::string& title) {
+        // Only a linked entry already carries this catalogue id. A same-titled
+        // legacy import still needs converting or leaving, so a title alone must
+        // not short-circuit the loop.
+        auto present = [&](const std::string& key) {
             for (const auto& e : existing)
-                if (swdefaults::trim_title(e.title) == title || (!e.bundledId.empty() && e.bundledId == key)) return true;
+                if (!e.bundledId.empty() && e.bundledId == key) return true;
             return false;
         };
         int added = 0, failed = 0, migrated = 0;
         std::string firstError;
         for (const auto& s : seeds) {
             const auto& record = s.id;
-            if (present(record, s.title) || contains(offered, record) || contains(offered, s.title)) continue;
+            if (present(record) || contains(offered, record)) continue;
             const fs::path source = shaderCatalog.payload(s, app_dir());
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;

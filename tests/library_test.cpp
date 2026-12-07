@@ -209,6 +209,40 @@ int main(int argc, char** argv) {
         reject([&] { lib::Stage s(linkedRoot, id2); s.commit_linked("Bad", false, "../escape", {}); });
         expect(lib::scan(linkedRoot, catalog, install).size() == 1);
     }
+    // A same-titled legacy copy must not suppress a catalogue entry: presence is
+    // a linked id, so an identical copy still converts in place and the entry is
+    // not offered a second time afterwards.
+    {
+        const auto seedRoot = root / "seed-root";
+        const auto install = seedRoot / "install";
+        lib::fs::create_directories(install / "shaders");
+        lib::write(install / "shaders" / "aurora.hlsl", "void mainImage(out float4 c,float2 p){c=1;}");
+        const auto catalog = swdefaults::parse(std::string("version = 1\n[default]\nsdr = 'aurora'\nhdr = 'aurora'\n") + "[[bundled]]\nid = 'aurora'\nfile = 'aurora.hlsl'\ntitle = 'Aurora'\n");
+        const std::string legacyId = "{01234567-1234-ABCD-9876-0123456789ae}";
+        {
+            lib::Stage s(seedRoot, legacyId);
+            lib::write(s.path / "wallpaper.hlsl", "void mainImage(out float4 c,float2 p){c=1;}");
+            s.commit("Aurora", false);
+        }
+        const auto existing = lib::scan(seedRoot, catalog, install);
+        expect(existing.size() == 1 && existing[0].bundledId.empty());
+        auto linked = [](const std::vector<lib::Entry>& list, const std::string& key) {
+            for (const auto& e : list)
+                if (!e.bundledId.empty() && e.bundledId == key) return true;
+            return false;
+        };
+        // The title is present but the entry is not linked, which is the case that
+        // used to short-circuit the seed loop before the byte comparison.
+        expect(!linked(existing, "aurora"));
+        expect(lib::same_bytes(existing[0].payload, install / "shaders" / "aurora.hlsl"));
+        lib::write(existing[0].folder / "bundled.txt", "aurora");
+        std::error_code ec;
+        lib::fs::remove(existing[0].payload, ec);
+        const auto linkedNow = lib::scan(seedRoot, catalog, install);
+        expect(linkedNow.size() == 1 && linkedNow[0].bundledId == "aurora" && linkedNow[0].title == "Aurora");
+        expect(!lib::fs::exists(seedRoot / legacyId / "wallpaper.hlsl"));
+        expect(linked(linkedNow, "aurora"));
+    }
     // The last admissible import must remain visible, and the next one must
     // fail before creating a staging directory that exceeds the scan bound.
     const auto capacityRoot = root / "capacity";

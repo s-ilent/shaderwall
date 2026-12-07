@@ -65,7 +65,7 @@ inline bool thumbnail_current(const fs::path& folder) {
     std::string id;
     fs::path payload;
     if (linked(folder) && linked_id(folder, id))
-        return false;  // the caller resolves the catalogue payload and stamps it
+        return false; // the caller resolves the catalogue payload and stamps it
     payload = payload_file(folder);
     if (payload.empty()) return false;
     const auto expected = current_stamp(payload);

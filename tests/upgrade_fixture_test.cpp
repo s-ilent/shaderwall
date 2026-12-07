@@ -18,13 +18,14 @@ namespace lib = swlibrary;
 namespace {
 unsigned checks = 0;
 // The macro supplies the source line, so a failure names itself even inside a loop.
-#define expect(EXPR)                                                       \
-    do {                                                                   \
-        if (!(EXPR))                                                       \
-            throw std::runtime_error("Upgrade fixture assertion failed: "   \
-                                     "line " + std::to_string(__LINE__) +   \
-                                     " of " + __FILE__);                    \
-        ++checks;                                                          \
+#define expect(EXPR)                                                      \
+    do {                                                                  \
+        if (!(EXPR))                                                      \
+            throw std::runtime_error("Upgrade fixture assertion failed: " \
+                                     "line " +                            \
+                std::to_string(__LINE__) +                                \
+                " of " + __FILE__);                                       \
+        ++checks;                                                         \
     } while (0)
 
 // A minimal install tree with two bundled shaders and a catalogue that ships
@@ -93,7 +94,7 @@ int main(int argc, char** argv) {
         expect(before.size() == 2);
         for (const auto& e : before) expect(e.bundledId.empty());
         expect(lib::read(legacy.root / legacy.auroraFolder / "wallpaper.hlsl", lib::maxSource) ==
-               lib::read(install.shaders / "aurora.hlsl", lib::maxSource));
+            lib::read(install.shaders / "aurora.hlsl", lib::maxSource));
     }
 
     // 2. Both copies are adoption candidates: same title, byte-identical payload.
@@ -108,7 +109,7 @@ int main(int argc, char** argv) {
     {
         auto edited = LegacyLibrary(root / "edited", install);
         lib::write(edited.root / edited.auroraFolder / "wallpaper.hlsl",
-                   "// @shaderwall param float speed .5 0 1 \"Speed\"\nvoid mainImage(out float4 c,float2 p){c=float4(0,1,0,1);}");
+            "// @shaderwall param float speed .5 0 1 \"Speed\"\nvoid mainImage(out float4 c,float2 p){c=float4(0,1,0,1);}");
         const auto candidates = lib::adoption_candidates(lib::scan(edited.root), catalog, install.root);
         expect(candidates.size() == 1);
         expect(candidates[0].folder == edited.root / edited.horizonFolder);
@@ -135,7 +136,7 @@ int main(int argc, char** argv) {
             expect(lib::fs::is_regular_file(retired));
             // The bytes are the ones the payload held before adoption moved it.
             expect(lib::read(retired, lib::maxSource) ==
-                   lib::read(install.shaders / (c.bundledId == "aurora" ? "aurora.hlsl" : "horizon.hlsl"), lib::maxSource));
+                lib::read(install.shaders / (c.bundledId == "aurora" ? "aurora.hlsl" : "horizon.hlsl"), lib::maxSource));
         }
         // Titles and modes survive adoption unchanged.
         for (const auto& e : after) expect(e.title == "Aurora" || e.title == "Horizon");
@@ -191,7 +192,7 @@ int main(int argc, char** argv) {
         const auto horizonPayload = horizonFolder / "wallpaper.hlsl";
         const auto changed = lib::current_stamp(horizonPayload);
         lib::write(horizonPayload,
-                   "// @shaderwall param float haze .5 0 1 \"Haze\"\nvoid mainImage(out float4 c,float2 p){c=float4(haze,0,0,1);}");
+            "// @shaderwall param float haze .5 0 1 \"Haze\"\nvoid mainImage(out float4 c,float2 p){c=float4(haze,0,0,1);}");
         lib::write(folder / lib::thumbnailStampName, lib::stamp_for(install.shaders / "aurora.hlsl"));
         // Aurora is untouched and stays current; Horizon moved and does not.
         expect(lib::thumbnail_current(folder));
@@ -203,7 +204,7 @@ int main(int argc, char** argv) {
     {
         // Earlier steps rewrote these payloads; restore the fixture's own shader.
         lib::write(install.shaders / "aurora.hlsl",
-                   "// @shaderwall param float speed .5 0 1 \"Speed\"\nvoid mainImage(out float4 c,float2 p){c=float4(speed,0,0,1);}");
+            "// @shaderwall param float speed .5 0 1 \"Speed\"\nvoid mainImage(out float4 c,float2 p){c=float4(speed,0,0,1);}");
         const auto saved = swparam::Overrides{{"speed", .75f}};
         auto schema = swparam::file_schema(install.shaders / "aurora.hlsl");
         expect(swparam::reconcile(schema, saved).values.size() == 1);

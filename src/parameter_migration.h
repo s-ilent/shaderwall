@@ -18,9 +18,9 @@ namespace swparam {
 // silently rewriting a user's settings.
 struct Reconciliation {
     Overrides values;
-    std::vector<std::string> dropped;   // parameters the shader no longer declares
-    std::vector<std::string> retyped;   // kept, but the declared type changed
-    std::vector<std::string> clamped;   // kept, moved into the new range
+    std::vector<std::string> dropped; // parameters the shader no longer declares
+    std::vector<std::string> retyped; // kept, but the declared type changed
+    std::vector<std::string> clamped; // kept, moved into the new range
     bool changed() const noexcept { return !dropped.empty() || !retyped.empty() || !clamped.empty(); }
 };
 

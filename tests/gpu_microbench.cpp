@@ -38,6 +38,11 @@ struct Options {
     UINT width = 1920, height = 1080;
     UINT frames = 120, draws = 1;
     double fps = 20.0;
+    double exposure = 0.0;
+    int encoding = 0; // DisplayInfo._encoding the host supplies at runtime.
+    int present = -1; // -1 generic helper, 0..3 compile-time constant.
+    bool readback = false;
+    bool disasm = false;
     bool debug = false;
 };
 
@@ -61,14 +66,41 @@ struct Stats {
     }
 };
 
+uint64_t fnv(uint64_t h, const void* data, size_t n) {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    for (size_t i = 0; i < n; ++i) h = (h ^ bytes[i]) * 1099511628211ull;
+    return h;
+}
+
+UINT g_disasmInstructions = 0;
+
 std::string readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("Cannot read shader: " + path);
     return {std::istreambuf_iterator<char>(f), {}};
 }
 
+// The production wrapper, with the dynamic presentation selector replaced by a host-owned helper.
+// The helper body is the only thing that changes: either it returns the runtime encoding, or a
+// compile-time constant. Every colour expression, the exposure gain and the shader ABI are
+// untouched, so the two variants differ only in whether the selector is a constant.
+std::string presentedSource(const std::string& raw, int specialised) {
+    auto wrapped = swnative::wrap(raw);
+    for (auto at = wrapped.find("iDisplay._encoding"); at != std::string::npos; at = wrapped.find("iDisplay._encoding", at))
+        wrapped.replace(at, std::strlen("iDisplay._encoding"), "swPresentationEncoding()");
+    const std::string helper = specialised < 0 ? "uint swPresentationEncoding() { return iDisplay._encoding; }\n"
+                                               : "uint swPresentationEncoding() { return " + std::to_string(specialised) + "u; }\n";
+    // Before every library function that may read the selector, including the HDR presenter.
+    const auto entry = wrapped.find("float swExposureGain()");
+    if (entry == std::string::npos) throw std::runtime_error("wrapper has no library preamble");
+    // After the constant buffer declarations, so the generic body can still read iDisplay.
+    wrapped.insert(entry, helper);
+    return wrapped;
+}
+
 // One HLSL header for every synthetic workload so the constant layout is identical across APIs.
 std::string source(Options& o) {
+    if (o.workload == "present") return presentedSource(readFile(o.shader), o.present);
     const std::string tail = "\nfloat4 main(float4 p: SV_Position) : SV_Target {\n";
     if (o.workload == "empty" || o.workload == "clear") return std::string(swnative::header) + "float4 main(float4 p: SV_Position) : SV_Target { return 0; }\n";
     if (o.workload == "triangle") return std::string(swnative::header) + "float4 main(float4 p: SV_Position) : SV_Target { return float4(1,0,1,1); }\n";
@@ -129,6 +161,48 @@ Bytecode compileDxc(const std::string& src, const char* profile = "ps_6_0") {
 #endif
 }
 
+// Counts instruction lines in the FXC disassembly. Labels, comments and closing braces are
+// excluded; the method is deliberately simple and reported as such.
+UINT countInstructions(const void* code, size_t size) {
+    ComPtr<ID3DBlob> text;
+    if (FAILED(D3DDisassemble(code, size, 0, nullptr, &text))) return 0;
+    const char* s = static_cast<const char*>(text->GetBufferPointer());
+    UINT count = 0;
+    for (const char* line = s; line && *line;) {
+        const char* end = std::strchr(line, '\n');
+        const char* stop = end ? end : line + std::strlen(line);
+        if (stop - line > 3 && line[0] == ' ' && line[1] == ' ' && line[2] != ' ' && line[2] != '/' && line[2] != '}') {
+            const char* colon = std::strchr(line, ':');
+            if (!colon || colon > stop) ++count;
+        }
+        line = end ? end + 1 : nullptr;
+    }
+    // Very small shaders disassemble to a body the line heuristic can miss entirely, so fall back
+    // to the number of non-comment, non-empty lines. The two agree in practice; reporting zero
+    // would look like missing data.
+    if (count == 0) {
+        for (const char* line = s; line && *line;) {
+            const char* end = std::strchr(line, '\n');
+            const char* stop = end ? end : line + std::strlen(line);
+            const char* first = line;
+            while (first < stop && *first == ' ') ++first;
+            if (first < stop && first[0] != '/' && first[0] != '}' && first[0] != '{') ++count;
+            line = end ? end + 1 : nullptr;
+        }
+    }
+    return count;
+}
+
+std::string extrasJson(uint64_t imageHash) {
+    std::string s = ",\"disasm_instructions\":" + std::to_string(g_disasmInstructions);
+    if (imageHash) {
+        char buf[32]{};
+        std::snprintf(buf, sizeof buf, "\"%016llx\"", (unsigned long long)imageHash);
+        s += ",\"image_hash\":" + std::string(buf);
+    }
+    return s;
+}
+
 struct Pixel {
     float whiteNits = 160, peakNits = 1000, headroom = 6.25f;
     UINT hdr = 0, preview = 0, encoding = 0, lutDomain = 0, exposureBits = 0;
@@ -183,6 +257,31 @@ int runD3D11(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     std::vector<Bound> cbs{{0, makeBuffer(32)}, {1, makeBuffer(16)}, {3, makeBuffer(256)}, {4, makeBuffer(16)}, {7, makeBuffer(32)}};
     auto* frameBuf = cbs[0].buf.Get();
     auto* pixelBuf = cbs[4].buf.Get();
+    // HDR-authored shaders sample the GT7 LUT at t8/s8. A stand-in volume keeps the maths intact
+    // and both variants sample the same texture, so parity is unaffected.
+    ComPtr<ID3D11ShaderResourceView> lutSrv;
+    ComPtr<ID3D11SamplerState> lutSampler;
+    if (o.workload == "present") {
+        D3D11_TEXTURE3D_DESC ld{};
+        ld.Width = ld.Height = ld.Depth = 2;
+        ld.MipLevels = 1;
+        ld.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        ld.Usage = D3D11_USAGE_DEFAULT;
+        ld.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        std::vector<uint16_t> zeros(2 * 2 * 2 * 4, 0);
+        D3D11_SUBRESOURCE_DATA init{};
+        init.pSysMem = zeros.data();
+        init.SysMemPitch = 2 * 4 * 2;
+        init.SysMemSlicePitch = 2 * 2 * 4 * 2;
+        ComPtr<ID3D11Texture3D> lut;
+        if (FAILED(dev->CreateTexture3D(&ld, &init, &lut))) throw std::runtime_error("lab lut");
+        if (FAILED(dev->CreateShaderResourceView(lut.Get(), nullptr, &lutSrv))) throw std::runtime_error("lab lut srv");
+        D3D11_SAMPLER_DESC sd{};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(dev->CreateSamplerState(&sd, &lutSampler))) throw std::runtime_error("lab lut sampler");
+    }
     D3D11_QUERY_DESC qd{};
     qd.Query = D3D11_QUERY_TIMESTAMP;
     // Each in-flight frame needs its own disjoint query; one shared object would be overwritten.
@@ -201,7 +300,9 @@ int runD3D11(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         }
         FrameData fd{float(o.width), float(o.height), 1, float(f) / float(o.fps > 0 ? o.fps : 60), 1.0f / float(o.fps > 0 ? o.fps : 60), f, {}};
         Pixel px{};
-        px.encoding = 0;
+        px.encoding = UINT(o.encoding);
+        const float gainDelta = float(std::pow(2.0, o.exposure) - 1.0);
+        std::memcpy(&px.exposureBits, &gainDelta, 4);
         ctx->UpdateSubresource(frameBuf, 0, nullptr, &fd, 0, 0);
         ctx->UpdateSubresource(pixelBuf, 0, nullptr, &px, 0, 0);
         ctx->IASetInputLayout(nullptr);
@@ -209,6 +310,8 @@ int runD3D11(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         ctx->VSSetShader(vsObj.Get(), nullptr, 0);
         ctx->PSSetShader(psObj.Get(), nullptr, 0);
         for (auto& b : cbs) ctx->PSSetConstantBuffers(b.reg, 1, b.buf.GetAddressOf());
+        if (lutSrv) ctx->PSSetShaderResources(8, 1, lutSrv.GetAddressOf());
+        if (lutSampler) ctx->PSSetSamplers(8, 1, lutSampler.GetAddressOf());
         ctx->RSSetViewports(1, &vp);
         ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
         Sample s;
@@ -250,8 +353,25 @@ int runD3D11(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         while (ctx->GetData(it.t1.Get(), &t[1], sizeof(t[1]), 0) == S_FALSE) Sleep(0);
         if (!dj.Disjoint && t[1] > t[0] && dj.Frequency) stats.gpuMs.push_back(double(t[1] - t[0]) * 1000.0 / double(dj.Frequency));
     }
-    printf("{\"api\":\"d3d11\",\"compiler\":\"fxc\",\"workload\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,\"draws\":%u,\"fps\":%.1f,\"vs_bytes\":%zu,\"ps_bytes\":%zu,\"ps_hash\":\"%016llx\",\"cpu_submit_us_mean\":%.3f,\"cpu_submit_us_p50\":%.3f,\"cpu_submit_us_p95\":%.3f,\"gpu_ms_mean\":%.4f,\"gpu_ms_p50\":%.4f,\"gpu_ms_p95\":%.4f,\"gpu_samples\":%zu}\n",
-        o.workload.c_str(), o.width, o.height, o.frames, o.draws, o.fps, vs.bytes.size(), ps.bytes.size(), (unsigned long long)ps.hash, Stats::mean(stats.cpuUs), Stats::median(stats.cpuUs), Stats::p95(stats.cpuUs), Stats::mean(stats.gpuMs), Stats::median(stats.gpuMs), Stats::p95(stats.gpuMs), stats.gpuMs.size());
+    uint64_t imageHash = 0;
+    if (o.readback) {
+        D3D11_TEXTURE2D_DESC sd = td;
+        sd.Usage = D3D11_USAGE_STAGING;
+        sd.BindFlags = 0;
+        sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> staging;
+        if (FAILED(dev->CreateTexture2D(&sd, nullptr, &staging))) throw std::runtime_error("staging texture");
+        ctx->CopyResource(staging.Get(), target.Get());
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) throw std::runtime_error("staging map");
+        imageHash = 1469598103934665603ull;
+        for (UINT y = 0; y < o.height; ++y)
+            imageHash = fnv(imageHash, static_cast<const unsigned char*>(map.pData) + SIZE_T(y) * map.RowPitch, SIZE_T(o.width) * 4);
+        ctx->Unmap(staging.Get(), 0);
+    }
+    const auto extras = extrasJson(imageHash);
+    printf("{\"api\":\"d3d11\",\"compiler\":\"fxc\",\"workload\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,\"draws\":%u,\"fps\":%.1f,\"vs_bytes\":%zu,\"ps_bytes\":%zu,\"ps_hash\":\"%016llx\",\"cpu_submit_us_mean\":%.3f,\"cpu_submit_us_p50\":%.3f,\"cpu_submit_us_p95\":%.3f,\"gpu_ms_mean\":%.4f,\"gpu_ms_p50\":%.4f,\"gpu_ms_p95\":%.4f,\"gpu_samples\":%zu%s}\n",
+        o.workload.c_str(), o.width, o.height, o.frames, o.draws, o.fps, vs.bytes.size(), ps.bytes.size(), (unsigned long long)ps.hash, Stats::mean(stats.cpuUs), Stats::median(stats.cpuUs), Stats::p95(stats.cpuUs), Stats::mean(stats.gpuMs), Stats::median(stats.gpuMs), Stats::p95(stats.gpuMs), stats.gpuMs.size(), extras.c_str());
     return 0;
 }
 
@@ -264,14 +384,31 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     // Every workload uses the same registers so the comparison is like for like.
     static constexpr UINT registers[5]{0, 1, 3, 4, 7};
     static constexpr UINT blockBytes = 256;
-    D3D12_ROOT_PARAMETER params[5]{};
+    // HDR-authored shaders sample the GT7 LUT at t8 with a sampler at s8.
+    D3D12_DESCRIPTOR_RANGE lutRange{};
+    lutRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    lutRange.NumDescriptors = 1;
+    lutRange.BaseShaderRegister = 8;
+    D3D12_ROOT_PARAMETER params[6]{};
     for (UINT i = 0; i < 5; ++i) {
         params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         params[i].Descriptor.ShaderRegister = registers[i];
     }
+    params[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[5].DescriptorTable.NumDescriptorRanges = 1;
+    params[5].DescriptorTable.pDescriptorRanges = &lutRange;
+    D3D12_STATIC_SAMPLER_DESC samp{};
+    samp.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    samp.AddressU = samp.AddressV = samp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samp.ShaderRegister = 8;
+    samp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    samp.MaxLOD = D3D12_FLOAT32_MAX;
     D3D12_ROOT_SIGNATURE_DESC rs{};
-    rs.NumParameters = 5;
+    rs.NumParameters = 6;
+    rs.NumStaticSamplers = 1;
+    rs.pStaticSamplers = &samp;
     rs.pParameters = params;
     ComPtr<ID3DBlob> blob, errors;
     if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors))) throw std::runtime_error("root serialization");
@@ -351,6 +488,71 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     rb.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> readback;
     if (FAILED(gpu.device->CreateCommittedResource(&rp, D3D12_HEAP_FLAG_NONE, &rb, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback)))) throw std::runtime_error("readback");
+    // A deterministic 2x2x2 stand-in volume for t8. Both variants sample the same texture, so the
+    // comparison is unaffected even though it is not a real GT7 LUT.
+    ComPtr<ID3D12Resource> lut;
+    ComPtr<ID3D12DescriptorHeap> lutHeap;
+    if (o.workload == "present") {
+        D3D12_HEAP_PROPERTIES lh{};
+        lh.Type = D3D12_HEAP_TYPE_DEFAULT;
+        lh.CreationNodeMask = lh.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC ld{};
+        ld.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+        ld.Width = 2;
+        ld.Height = 2;
+        ld.DepthOrArraySize = 2;
+        ld.MipLevels = 1;
+        ld.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        ld.SampleDesc.Count = 1;
+        if (FAILED(gpu.device->CreateCommittedResource(&lh, D3D12_HEAP_FLAG_NONE, &ld, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&lut))))
+            throw std::runtime_error("lab lut");
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
+        UINT64 total = 0;
+        gpu.device->GetCopyableFootprints(&ld, 0, 1, 0, &fp, nullptr, nullptr, &total);
+        const UINT64 uploadBytes = (total + 255) & ~UINT64(255);
+        D3D12_RESOURCE_DESC ub{};
+        ub.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        ub.Width = uploadBytes;
+        ub.Height = ub.DepthOrArraySize = ub.MipLevels = 1;
+        ub.SampleDesc.Count = 1;
+        ub.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        D3D12_HEAP_PROPERTIES uh{};
+        uh.Type = D3D12_HEAP_TYPE_UPLOAD;
+        uh.CreationNodeMask = uh.VisibleNodeMask = 1;
+        ComPtr<ID3D12Resource> up;
+        if (FAILED(gpu.device->CreateCommittedResource(&uh, D3D12_HEAP_FLAG_NONE, &ub, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&up))))
+            throw std::runtime_error("lab lut upload");
+        void* zeros = nullptr;
+        const D3D12_RANGE noRead{0, 0};
+        if (FAILED(up->Map(0, &noRead, &zeros))) throw std::runtime_error("lab lut map");
+        std::memset(zeros, 0, SIZE_T(uploadBytes));
+        sw12::Frame initFrame(gpu);
+        if (!initFrame.begin(gpu)) {
+            gpu.wait(initFrame.last);
+            if (!initFrame.begin(gpu)) throw std::runtime_error("lab lut frame");
+        }
+        D3D12_TEXTURE_COPY_LOCATION dst{};
+        dst.pResource = lut.Get();
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        D3D12_TEXTURE_COPY_LOCATION src{};
+        src.pResource = up.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = fp;
+        initFrame.list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        sw12::transition(initFrame.list.Get(), lut.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        gpu.wait(initFrame.submit(gpu));
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors = 1;
+        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (FAILED(gpu.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&lutHeap)))) throw std::runtime_error("lab lut heap");
+        D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+        sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sv.Texture3D.MipLevels = 1;
+        gpu.device->CreateShaderResourceView(lut.Get(), &sv, lutHeap->GetCPUDescriptorHandleForHeapStart());
+    }
     UINT64 freq = 0;
     if (FAILED(gpu.queue->GetTimestampFrequency(&freq)) || !freq) throw std::runtime_error("timestamp frequency");
     Stats stats;
@@ -393,6 +595,9 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         auto* list = frame.list.Get();
         FrameData fd{float(o.width), float(o.height), 1, float(f) / float(o.fps > 0 ? o.fps : 60), 1.0f / float(o.fps > 0 ? o.fps : 60), f, {}};
         Pixel px{};
+        px.encoding = UINT(o.encoding);
+        const float gainDelta = float(std::pow(2.0, o.exposure) - 1.0);
+        std::memcpy(&px.exposureBits, &gainDelta, 4);
         std::memset(mapped, 0, blockBytes * 5);
         std::memcpy(static_cast<unsigned char*>(mapped), &fd, 32);
         std::memcpy(static_cast<unsigned char*>(mapped) + blockBytes * 4, &px, 32);
@@ -405,6 +610,11 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         } else if (timed) {
             list->SetPipelineState(pso.Get());
             for (UINT i = 0; i < 5; ++i) list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + UINT64(i) * blockBytes);
+            if (lutHeap) {
+                ID3D12DescriptorHeap* heaps[]{lutHeap.Get()};
+                list->SetDescriptorHeaps(1, heaps);
+                list->SetGraphicsRootDescriptorTable(5, lutHeap->GetGPUDescriptorHandleForHeapStart());
+            }
             D3D12_VIEWPORT vp{0, 0, float(o.width), float(o.height), 0, 1};
             D3D12_RECT rect{0, 0, LONG(o.width), LONG(o.height)};
             list->RSSetViewports(1, &vp);
@@ -426,10 +636,51 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     }
     gpu.wait(gpu.signal());
     collect();
+    uint64_t imageHash = 0;
+    if (o.readback) {
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
+        UINT64 total = 0;
+        gpu.device->GetCopyableFootprints(&td, 0, 1, 0, &fp, nullptr, nullptr, &total);
+        D3D12_HEAP_PROPERTIES sp{};
+        sp.Type = D3D12_HEAP_TYPE_READBACK;
+        sp.CreationNodeMask = sp.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC sdesc{};
+        sdesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        sdesc.Width = total;
+        sdesc.Height = sdesc.DepthOrArraySize = sdesc.MipLevels = 1;
+        sdesc.SampleDesc.Count = 1;
+        sdesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        ComPtr<ID3D12Resource> staging;
+        if (FAILED(gpu.device->CreateCommittedResource(&sp, D3D12_HEAP_FLAG_NONE, &sdesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&staging))))
+            throw std::runtime_error("readback resource");
+        sw12::Frame rf(gpu);
+        if (!rf.begin(gpu)) {
+            gpu.wait(rf.last);
+            if (!rf.begin(gpu)) throw std::runtime_error("readback frame");
+        }
+        sw12::transition(rf.list.Get(), target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_TEXTURE_COPY_LOCATION from{}, to{};
+        from.pResource = target.Get();
+        from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        to.pResource = staging.Get();
+        to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        to.PlacedFootprint = fp;
+        rf.list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+        gpu.wait(rf.submit(gpu));
+        const D3D12_RANGE read{0, SIZE_T(total)};
+        void* mappedPixels = nullptr;
+        if (FAILED(staging->Map(0, &read, &mappedPixels))) throw std::runtime_error("readback map");
+        imageHash = 1469598103934665603ull;
+        for (UINT y = 0; y < o.height; ++y)
+            imageHash = fnv(imageHash, static_cast<const unsigned char*>(mappedPixels) + fp.Offset + SIZE_T(y) * fp.Footprint.RowPitch, SIZE_T(o.width) * 4);
+        const D3D12_RANGE noWrite{0, 0};
+        staging->Unmap(0, &noWrite);
+    }
+    const auto extras = extrasJson(imageHash);
     char adapter[256]{};
     WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
-    printf("{\"api\":\"d3d12\",\"compiler\":\"%s\",\"workload\":\"%s\",\"adapter\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,\"draws\":%u,\"fps\":%.1f,\"timestamp_hz\":%llu,\"vs_bytes\":%zu,\"ps_bytes\":%zu,\"ps_hash\":\"%016llx\",\"cpu_submit_us_mean\":%.3f,\"cpu_submit_us_p50\":%.3f,\"cpu_submit_us_p95\":%.3f,\"gpu_ms_mean\":%.4f,\"gpu_ms_p50\":%.4f,\"gpu_ms_p95\":%.4f,\"gpu_samples\":%zu}\n",
-        o.compiler.c_str(), o.workload.c_str(), adapter, o.width, o.height, o.frames, o.draws, o.fps, (unsigned long long)freq, vs.bytes.size(), ps.bytes.size(), (unsigned long long)ps.hash, Stats::mean(stats.cpuUs), Stats::median(stats.cpuUs), Stats::p95(stats.cpuUs), Stats::mean(stats.gpuMs), Stats::median(stats.gpuMs), Stats::p95(stats.gpuMs), stats.gpuMs.size());
+    printf("{\"api\":\"d3d12\",\"compiler\":\"%s\",\"workload\":\"%s\",\"adapter\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,\"draws\":%u,\"fps\":%.1f,\"timestamp_hz\":%llu,\"vs_bytes\":%zu,\"ps_bytes\":%zu,\"ps_hash\":\"%016llx\",\"cpu_submit_us_mean\":%.3f,\"cpu_submit_us_p50\":%.3f,\"cpu_submit_us_p95\":%.3f,\"gpu_ms_mean\":%.4f,\"gpu_ms_p50\":%.4f,\"gpu_ms_p95\":%.4f,\"gpu_samples\":%zu%s}\n",
+        o.compiler.c_str(), o.workload.c_str(), adapter, o.width, o.height, o.frames, o.draws, o.fps, (unsigned long long)freq, vs.bytes.size(), ps.bytes.size(), (unsigned long long)ps.hash, Stats::mean(stats.cpuUs), Stats::median(stats.cpuUs), Stats::p95(stats.cpuUs), Stats::mean(stats.gpuMs), Stats::median(stats.gpuMs), Stats::p95(stats.gpuMs), stats.gpuMs.size(), extras.c_str());
     return 0;
 }
 
@@ -461,6 +712,17 @@ int main(int argc, char** argv) {
                 o.fps = std::stod(value());
             else if (a == "--unpaced")
                 o.fps = 0;
+            else if (a == "--exposure")
+                o.exposure = std::stod(value());
+            else if (a == "--encoding")
+                o.encoding = std::stoi(value());
+            else if (a == "--present") {
+                const auto v = value();
+                o.present = v == "generic" ? -1 : std::stoi(v);
+            } else if (a == "--readback")
+                o.readback = true;
+            else if (a == "--disasm")
+                o.disasm = true;
             else if (a == "--debug")
                 o.debug = true;
             else
@@ -474,6 +736,7 @@ int main(int argc, char** argv) {
         // vertex shader is compiled with the same compiler as the pixel shader.
         const auto vs = o.compiler == "dxc" ? compileDxc(swnative::vertexSource, "vs_6_0") : compileFxc(swnative::vertexSource, "vs_5_0");
         const auto ps = o.compiler == "dxc" ? compileDxc(src) : compileFxc(src);
+        if (o.disasm) g_disasmInstructions = countInstructions(ps.bytes.data(), ps.bytes.size());
         return o.api == "d3d11" ? runD3D11(o, vs, ps) : runD3D12(o, vs, ps);
     } catch (const std::exception& e) {
         std::cerr << "gpu_microbench: " << e.what() << '\n';

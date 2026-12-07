@@ -204,10 +204,7 @@ struct Renderer {
         if (swcolor::same_info(displayInfo, next)) return;
         displayInfo = next;
         if (swbench::active) {
-            char adapter[256]{};
-            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
-            swbench::record("adapter.txt", adapter);
-            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            record_identity();
             swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
         }
         if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
@@ -547,18 +544,22 @@ struct Renderer {
             if (slot) timing->end(ctx.Get(), slot);
         }
     }
+    // A resident phase never draws, so the identity set is written whenever the phase scope
+    // changes rather than only on the first draw.
+    void record_identity() {
+        if (!swbench::active) return;
+        // Rewriting identical bytes is accepted, so calling this before and after a load is safe
+        // and avoids recording an empty shader for the phase.
+        identityScope = swbench::active;
+        char adapter[256]{};
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+        swbench::record("adapter.txt", adapter);
+        swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+        swbench::record("vertex.bin", vertexBytes);
+        if (!pixelBytes.empty()) swbench::record("pass-4.bin", pixelBytes);
+    }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
-        // Every non-idle phase must carry the full identity set, so write it once at first draw
-        // rather than only in phases that reload a shader.
-        if (swbench::active && identityScope != swbench::active) {
-            identityScope = swbench::active;
-            char adapter[256]{};
-            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
-            swbench::record("adapter.txt", adapter);
-            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
-            swbench::record("vertex.bin", vertexBytes);
-            if (!pixelBytes.empty()) swbench::record("pass-4.bin", pixelBytes);
-        }
+        record_identity();
         auto start = submit ? Clock::now() : Clock::time_point{};
         render(data, phase);
         auto before = (submit || present) ? Clock::now() : Clock::time_point{};

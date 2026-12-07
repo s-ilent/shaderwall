@@ -361,6 +361,7 @@ struct SingleRenderer {
         // Print once per transport change. This is the only place the requested versus effective
         // surface, retained format, configured colour space and luminance level are all known.
         surfaceLogged = true;
+        record_identity();
         std::cout << "D3D12 surface: " << chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits) << '\n';
         // Identity context the comparison tool needs to attribute a run to a device, output and
         // display state rather than only to a bytecode hash.
@@ -605,24 +606,27 @@ struct SingleRenderer {
     void poll_timing(F f) {
         timing->poll(gpu, f, [](int, uint64_t, unsigned, double) {});
     }
+    // The comparison tool expects the whole bytecode identity set in every non-idle phase, and a
+    // resident phase never draws, so the set is written whenever the scope changes rather than
+    // only on the first draw.
+    void record_identity() {
+        if (!swbench::active) return;
+        // Rewriting identical bytes is accepted by the recorder, so this is safe to call before
+        // and after a shader load; marking the scope once would record an empty shader.
+        identityScope = swbench::active;
+        char adapter[256]{};
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+        swbench::record("adapter.txt", adapter);
+        swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+        swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+        // A graph records its own per-pass sources and passes; writing an empty single-pass
+        // fallback here would conflict with them.
+        if (!wrappedPixel.empty()) swbench::record("wrapped-4.hlsl", wrappedPixel);
+        swbench::record("vertex.bin", vertex);
+        if (!pixel.empty()) swbench::record("pass-4.bin", pixel);
+    }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
-        // The comparison tool expects the whole bytecode identity set in every non-idle phase, not
-        // only in the phases that reload a shader, so the set is written once at first draw.
-        if (swbench::active && identityScope != swbench::active) {
-            identityScope = swbench::active;
-            char adapter[256]{};
-            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
-            swbench::record("adapter.txt", adapter);
-            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
-            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
-            // A graph records its own per-pass sources; only the single-pass path has a wrapped
-            // pixel source here, and writing an empty one would conflict with it.
-            if (!wrappedPixel.empty()) swbench::record("wrapped-4.hlsl", wrappedPixel);
-            swbench::record("vertex.bin", vertex);
-            // A graph has no single pixel program: its passes are recorded individually by the
-            // graph recorder, so an empty fallback here would conflict with pass-4.bin.
-            if (!pixel.empty()) swbench::record("pass-4.bin", pixel);
-        }
+        record_identity();
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();
         if (offscreen && unread) throw std::runtime_error("Offscreen result not consumed");
@@ -641,8 +645,9 @@ struct SingleRenderer {
         if (bake) baker->record(list, *lut);
         transition(list, back, resting, D3D12_RESOURCE_STATE_RENDER_TARGET);
         if (graph) graph->initialize(list);
-        const int slot = timing && phase >= 0 ? timing->start(list) : -1;
+        int slot = -1;
         if (graph) {
+            slot = timing && phase >= 0 ? timing->start(list) : -1;
             const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
             graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
         } else {
@@ -668,9 +673,13 @@ struct SingleRenderer {
             list->RSSetScissorRects(1, &rect);
             list->OMSetRenderTargets(1, &view, FALSE, nullptr);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            // Bracket only the draw, which is the span the D3D11 path measures. Bracketing state
+            // setup as well would make a single-pass GPU time mean two different things across
+            // backends. The graph path above keeps its aggregate span deliberately.
+            slot = timing && phase >= 0 ? timing->start(list) : -1;
             list->DrawInstanced(3, 1, 0, 0);
+            if (timing) timing->end(list, slot);
         }
-        if (timing) timing->end(list, slot);
         transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, resting);
         if (offscreen && !offscreen->sampleOnly) offscreen->copy(list);
         submittedWork = true;

@@ -60,6 +60,7 @@ static void check(HRESULT hr, const char* message) {
 #include "parameter_controls.h"
 #include "saver_policy.h"
 #include "saver_preview_win.h"
+#include "saver_registration_win.h"
 #include "defaults_config.h"
 #include "editor_scope.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -1367,6 +1368,20 @@ struct Editor {
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
         swui::row({swui::button("Preview", [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, "Could not preview wallpaper."); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button("Restore defaults", [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        // Registration is explicit because Windows owns it: the saver only runs
+        // when SCRNSAVE.EXE names it, and Screen Saver Settings lists only the
+        // copies in System32. A rebuild that replaces the registered file clears
+        // the selection, so the current state is shown rather than assumed.
+        {
+            const auto saver = dir / L"ShaderWall.scr";
+            const bool selected = swsaverreg::is_selected(saver);
+            const bool listed = swsaverreg::listed(saver);
+            swui::row({swui::button(selected ? "Registered" : "Use as Windows screensaver", [&] { action([&] { swsaverreg::select(saver); }, "Could not register the screensaver."); }, !fixtureMode && !selected, nullptr, "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed."), swui::button(listed ? "Listed in Settings" : "Add to Screen Saver list", [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, "Could not add the screensaver to the Windows list."); }, !fixtureMode && !listed, nullptr, "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation.")});
+            if (!selected)
+                swui::caption("Windows is not launching ShaderWall as the screen saver.");
+            else if (!listed)
+                swui::caption("Registered and working. Add it to the Screen Saver list to select it from Windows Settings.");
+        }
     }
     void general_page() {
         general();

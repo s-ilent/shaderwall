@@ -14,5 +14,8 @@ rem Every gate that accepts a shader payload must agree with shader_formats.h, s
 rem a new format cannot be honoured by some gates and refused by others.
 build\validation\format_registry_test.exe shaders || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_settings_cli.py || exit /b 1
+rem Console text must survive non-BMP characters on both streams, whether the
+rem destination is a real console or a redirect.
+build\validation\console_unicode_test.exe || exit /b 1
 build\validation\recovery_win_test.exe || exit /b 1
 echo Settings validation complete. No wallpaper, foreground manipulation, or desktop capture.

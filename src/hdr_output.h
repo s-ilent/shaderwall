@@ -4,7 +4,10 @@
 #include <wrl/client.h>
 #include <string>
 #include <stdexcept>
+#include "console_output.h"
+#include "utf8_path.h"
 #include <iostream>
+#include <print>
 #include <utility>
 #include <optional>
 #include <vector>
@@ -159,7 +162,7 @@ class MonitorProbe {
         if (!d.AttachedToDesktop || name != d.DeviceName) throw std::runtime_error("Selected HDR output changed; restart ShaderWall");
         return d;
     }
-    static void print(const DXGI_OUTPUT_DESC1& d) { std::wcout << L"Output " << d.DeviceName << L": HDR active=" << (hdr_active(d.ColorSpace) ? L"yes" : L"no") << L", DXGI color space=" << unsigned(d.ColorSpace) << L", bits/channel=" << d.BitsPerColor << L", reported min/max/full-frame nits=" << d.MinLuminance << L"/" << d.MaxLuminance << L"/" << d.MaxFullFrameLuminance << L'\n'; }
+    static void print(const DXGI_OUTPUT_DESC1& d) { std::print("Output {}: HDR active={}, DXGI color space={}, bits/channel={}, reported min/max/full-frame nits={}/{}/{}\n", swcon::narrow(d.DeviceName), hdr_active(d.ColorSpace) ? "yes" : "no", unsigned(d.ColorSpace), d.BitsPerColor, d.MinLuminance, d.MaxLuminance, d.MaxFullFrameLuminance); }
     swcolor::DisplayDescription read_color() { return swcolor::describe(color_report(read(), name)); }
     swcolor::DisplayDescription read_target(bool hdrOutput) {
         DXGI_OUTPUT_DESC1 raw{};
@@ -183,13 +186,13 @@ class MonitorProbe {
         print(raw);
         const auto d = swcolor::describe(color_report(raw, name));
         const auto info = swcolor::shader_info(d);
-        std::wcout << L"Display mode: " << swcolor::mode_name(d.mode)
-                   << L", reference white: " << info.whiteNits << L" nits" << ((d.validFields & swcolor::WhiteKnown) ? L" (OS)" : L" (nominal/fallback)")
-                   << L", effective peak: " << info.peakNits << L" nits, headroom: " << info.headroom << L"x"
-                   << L", valid metadata mask: " << d.validFields << L'\n';
+        std::print("Display mode: {}, reference white: {} nits{}, effective peak: {} nits, headroom: {}x, valid metadata mask: {}\n",
+            swcon::narrow(swcolor::mode_name(d.mode)), info.whiteNits, (d.validFields & swcolor::WhiteKnown) ? " (OS)" : " (nominal/fallback)",
+            info.peakNits, info.headroom, d.validFields);
         const auto& p = d.primaries;
-        std::wcout << L"Primaries xy R(" << p.red.x << L"," << p.red.y << L") G(" << p.green.x << L"," << p.green.y << L") B(" << p.blue.x << L"," << p.blue.y << L") W(" << p.white.x << L"," << p.white.y << L")"
-                   << ((d.validFields & swcolor::PrimariesKnown) ? L" (OS)" : L" (Rec.709 fallback)") << L'\n';
+        std::print("Primaries xy R({},{}) G({},{}) B({},{}) W({},{}){}\n",
+            p.red.x, p.red.y, p.green.x, p.green.y, p.blue.x, p.blue.y, p.white.x, p.white.y,
+            (d.validFields & swcolor::PrimariesKnown) ? " (OS)" : " (Rec.709 fallback)");
     }
     void verify(bool verbose = false) {
         auto d = read();

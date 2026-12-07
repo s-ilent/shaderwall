@@ -231,6 +231,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "ui_layout_test", .wide = false },
         .{ .name = "visibility_test", .wide = false },
         .{ .name = "visibility_win_test", .wide = true },
+        .{ .name = "console_unicode_test", .wide = false },
         .{ .name = "corpus_probe", .wide = true },
     };
     for (plain_tests) |t| {

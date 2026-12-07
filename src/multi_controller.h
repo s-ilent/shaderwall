@@ -1,6 +1,8 @@
 #pragma once
 #include "cli.h"
+#include "console_output.h"
 #include "utf8_path.h"
+#include <print>
 #include "win_handle.h"
 #include "defaults_config.h"
 #include "display_name_win.h"
@@ -67,7 +69,7 @@ struct GpuPool {
                     if (old && SUCCEEDED(old->dev->GetDeviceRemovedReason())) return old;
                     auto gpu = std::make_shared<SharedGpu>(adapter.Get());
                     devices[key] = gpu;
-                    std::wcout << L"Shared adapter device: " << info.Description << L'\n';
+                    std::print("Shared adapter device: {}\n", swcon::narrow(info.Description));
                     return gpu;
                 }
             }
@@ -133,12 +135,12 @@ struct Output {
                 }
             }
             if (!renderer->timing || !renderer->timing->valid)
-                std::wcerr << label << L": GPU budget enabled but timestamps unavailable\n";
+                std::print(stderr, "{}: GPU budget enabled but timestamps unavailable\n", swcon::narrow(label));
             else
-                std::wcout << label << L": GPU budget timing enabled\n";
+                std::print("{}: GPU budget timing enabled\n", swcon::narrow(label));
         } else {
             if (!diagActive && !renderer->instrumented) renderer->timing.reset();
-            std::wcout << label << L": GPU budget timing disabled\n";
+            std::print("{}: GPU budget timing disabled\n", swcon::narrow(label));
         }
     }
     Monitor monitor{};
@@ -307,7 +309,7 @@ struct Output {
         resolution.reset(settings.scale, attached);
         paused = true;
         reserved = false;
-        std::wcout << L"Attached " << label << L" (" << monitor.name << L", " << (swcolor::hdr_surface(renderer->surface) ? L"HDR" : L"SDR") << L")\n";
+        std::print("Attached {} ({}, {})\n", swcon::narrow(label), swcon::narrow(monitor.name), swcolor::hdr_surface(renderer->surface) ? "HDR" : "SDR");
     }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
@@ -389,7 +391,7 @@ inline void override_settings(swsettings::Settings& s, const std::vector<std::pa
     swsettings::validate(s);
 }
 inline void describe(const std::vector<Monitor>& ds) {
-    for (size_t i = 0; i < ds.size(); ++i) std::wcout << i << L": " << ds[i].name << L" " << ds[i].area.right - ds[i].area.left << L"x" << ds[i].area.bottom - ds[i].area.top << (ds[i].primary ? L" (primary)" : L"") << L"\n  device=" << (ds[i].id.empty() ? L"(ambiguous/unavailable)" : ds[i].id) << L'\n';
+    for (size_t i = 0; i < ds.size(); ++i) std::print("{}: {} {}x{}{}\n  device={}\n", i, swcon::narrow(ds[i].name), ds[i].area.right - ds[i].area.left, ds[i].area.bottom - ds[i].area.top, ds[i].primary ? " (primary)" : "", ds[i].id.empty() ? "(ambiguous/unavailable)" : swcon::narrow(ds[i].id));
 }
 struct Runtime {
     Handle stop, timer;
@@ -523,13 +525,13 @@ inline int run(swmulti::Config config, const Options& opts) {
                 const auto& m = ds[i];
                 if (claimed.count(static_cast<int>(i))) continue;
                 if (m.id.empty() || select_monitor(ds, m.id) != static_cast<int>(i)) {
-                    if (warned.insert(m.name).second) std::wcerr << L"Skipping ambiguous monitor " << m.name << L'\n';
+                    if (warned.insert(m.name).second) std::print(stderr, "Skipping ambiguous monitor {}\n", swcon::narrow(m.name));
                     continue;
                 }
                 bool found = std::any_of(outputs.begin(), outputs.end(), [&](const auto& p) { return CompareStringOrdinal(p->key.c_str(), -1, m.id.c_str(), -1, TRUE) == CSTR_EQUAL; });
                 if (!found) {
                     if (outputs.size() >= swmulti::maxOutputs) {
-                        if (warned.insert(m.name).second) std::wcerr << L"Monitor profile capacity reached; skipping " << m.name << L'\n';
+                        if (warned.insert(m.name).second) std::print(stderr, "Monitor profile capacity reached; skipping {}\n", swcon::narrow(m.name));
                         continue;
                     }
                     auto settings = config.defaults;
@@ -546,7 +548,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     p->available = false;
                     p->defer(now, false);
                     if (!p->settings.recovery) p->terminal = true;
-                    std::wcout << L"Unavailable " << p->label << L'\n';
+                    std::print("Unavailable {}\n", swcon::narrow(p->label));
                 }
                 continue;
             }
@@ -783,7 +785,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 auto shares = swperf::share_budget(config.adapterBudget, local);
                 for (size_t i = 0; i < shares.size(); ++i) {
                     auto* p = group.second[i];
-                    if (p->budget.limit != shares[i]) std::wcout << p->label << L": adapter share " << shares[i] << L" ms/s\n";
+                    if (p->budget.limit != shares[i]) std::print("{}: adapter share {} ms/s\n", swcon::narrow(p->label), shares[i]);
                     if (p->budget.retarget(shares[i])) {
                         p->period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / p->budget.rate));
                         p->due = std::max(now, p->last + p->period);
@@ -823,7 +825,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR, false, p->settings.packedHDR);
                     if (p->renderer->apply_presentation(target, static_cast<UINT>(p->monitor.area.right - p->monitor.area.left), static_cast<UINT>(p->monitor.area.bottom - p->monitor.area.top))) {
                         p->reset_timing_after_surface();
-                        std::wcout << p->label << L": presentation changed to " << (swcolor::hdr_surface(p->renderer->surface) ? L"HDR" : L"SDR") << L'\n';
+                        std::print("{}: presentation changed to {}\n", swcon::narrow(p->label), swcolor::hdr_surface(p->renderer->surface) ? "HDR" : "SDR");
                     }
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
@@ -844,8 +846,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                             p->retry.recovered();
                             p->terminal = false;
                         } catch (const std::exception& e) {
-                            std::wcerr << p->label << L": ";
-                            std::cerr << e.what() << '\n';
+                            std::print(stderr, "{}: {}\n", swcon::narrow(p->label), e.what());
                             p->defer(Clock::now());
                             if (!p->settings.recovery) p->terminal = true;
                         }
@@ -858,7 +859,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (p->pendingPath && !global && !locked && displayOn && !allPaused && !p->manualPause) {
                 try {
                     p->switch_shader();
-                    std::wcout << L"Switched wallpaper " << p->label << L'\n';
+                    std::print("Switched wallpaper {}\n", swcon::narrow(p->label));
                 } catch (const Renderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
@@ -877,7 +878,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     p->stamp = stamp;
                     try {
                         p->reload();
-                        std::wcout << L"Reloaded " << p->label << L'\n';
+                        std::print("Reloaded {}\n", swcon::narrow(p->label));
                     } catch (const std::exception& e) {
                         std::cerr << e.what() << " (previous shader retained)\n";
                     }
@@ -902,12 +903,12 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
             if ((p->budget.enabled() || collect) && p->renderer->timing) {
-                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
+                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::print("{}: adaptive FPS {}{}\n", swcon::narrow(p->label), p->budget.rate, p->budget.floor_limited() ? " [floor; budget exceeded]" : "");} });
             }
             if (resize) {
                 try {
                     p->adaptive_resize(*resize);
-                    std::wcout << p->label << L": adaptive scale " << *resize << L'\n';
+                    std::print("{}: adaptive scale {}\n", swcon::narrow(p->label), *resize);
                 } catch (const Renderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
@@ -978,7 +979,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             double elapsed = std::chrono::duration<double>(now - report).count();
             if (!opts.quiet) {
                 std::cout << "Multi-output presents/s: " << double(totalPresents) / elapsed << " (all outputs)\n";
-                for (auto& p : outputs) std::wcout << L"  " << p->label << L": " << double(p->intervalPresents) / elapsed << L" presents/s\n";
+                for (auto& p : outputs) std::print("  {}: {} presents/s\n", swcon::narrow(p->label), double(p->intervalPresents) / elapsed);
             }
             for (auto& p : outputs) p->intervalPresents = 0;
             totalPresents = 0;
@@ -1092,7 +1093,7 @@ inline int entry(int argc, wchar_t** argv) {
         }
         if (a == L"--autostart-status") {
             auto s = swtray::registered_command();
-            std::wcout << (s.empty() ? L"Not registered" : s) << L'\n';
+            std::print("{}\n", s.empty() ? std::string("Not registered") : swcon::narrow(s));
             return 0;
         }
     }
@@ -1146,7 +1147,6 @@ inline int entry(int argc, wchar_t** argv) {
         fs::create_directories(log.parent_path());
         swlog::redirect(log);
         std::cout << std::unitbuf;
-        std::wcout << std::unitbuf;
         FreeConsole();
     }
     swmulti::Config config;
@@ -1200,7 +1200,7 @@ inline int entry(int argc, wchar_t** argv) {
         auto data = swmulti::serialize(config);
         if (o.save) {
             swsettings::atomic_save_bytes(o.config, data);
-            std::wcout << L"Profile saved: " << o.config.wstring() << L'\n';
+            std::print("Profile saved: {}\n", swutf8::path(o.config));
         } else
             std::cout << data;
         return 0;

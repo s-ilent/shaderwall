@@ -128,10 +128,33 @@ tests that macro on MSVC and `__cplusplus` everywhere else. ShaderWall does not
 pass `/Zc:__cplusplus`, so any new code that branches on `__cplusplus` sees
 199711 under MSVC.
 
-`std::expected`, `std::span`, `std::bit_cast`, `std::byteswap`, `std::jthread`
-and `std::format` are available on both toolchains, so no feature-test fallback
-is required for them. `std::print` and `std::flat_map` are not portable between
-the two toolchains yet.
+`std::expected`, `std::span`, `std::bit_cast`, `std::byteswap`, `std::jthread`,
+`std::format` and `std::print` are available on both toolchains, so no
+feature-test fallback is required for them. `std::flat_map` is not portable
+between the two toolchains yet.
+
+### Console output
+
+`std::print` carries console output and was verified by execution, not only by
+the feature macro. On both toolchains it writes a real console through
+`WriteConsoleW` and writes a redirected handle, pipe or file as UTF-8 bytes.
+Neither path depends on the console code page or the process locale, and a
+supplementary-plane code point does not end the text that follows it.
+
+`std::wcout` must not be used for console output. It routes text through a narrow
+stream buffer, so a code point the active code page cannot represent ends the
+line; with code page 437 that includes U+2B50, well below the supplementary
+plane. Testing U+2B50 alone can therefore look like a supplementary-plane
+failure when the real limit is the code page.
+
+A braced universal character name such as `\u{1F30C}` must not appear in a
+`std::print` format string. MSVC 19.44 rejects that spelling (`C7595`, a
+non-constant immediate call) while libc++ accepts it; `\u2B50` and
+`\U0001F30C` work on both.
+
+`src/console_output.h` holds `swcon::narrow` for the UTF-16 strings a Win32 API
+returns. It stays separate from `utf8_path.h` because including `<windows.h>`
+there would impose its `min`/`max` macros on every unit that touches a path.
 
 Nothing here is used by the resident engine merely because it is available. A
 library feature becomes a dependency only when a change needs it.

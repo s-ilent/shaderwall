@@ -16,14 +16,14 @@ inline double rational(std::uint32_t numerator, std::uint32_t denominator) noexc
     const double hz = denominator ? double(numerator) / double(denominator) : 0.;
     return known(hz) ? hz : 0.;
 }
-inline double sanitize(double hz) noexcept { return known(hz) ? std::min(hz, maxFps) : fallbackHz; }
+inline double sanitize(double hz) noexcept { return known(hz) ? (std::min)(hz, maxFps) : fallbackHz; }
 inline double effective(double requested, double hz) noexcept {
-    return std::min(valid_fps(requested) ? requested : fallbackHz, sanitize(hz));
+    return (std::min)(valid_fps(requested) ? requested : fallbackHz, sanitize(hz));
 }
 // Cloned targets share a source. Respect the slowest known refresh rate.
 inline double merge(double a, double b) noexcept {
     if (!known(a)) return known(b) ? b : 0.;
-    return known(b) ? std::min(a, b) : a;
+    return known(b) ? (std::min)(a, b) : a;
 }
 inline std::string suffix(double hz) {
     if (!known(hz)) return {};

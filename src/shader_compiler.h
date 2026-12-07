@@ -35,7 +35,7 @@ struct Api {
     decltype(&::D3DReflect) reflect = nullptr;
     decltype(&::D3DStripShader) strip = nullptr;
     HMODULE module = nullptr;
-    bool pinned = false;  // true when the copy beside the executable was loaded
+    bool pinned = false; // true when the copy beside the executable was loaded
 };
 
 inline std::string narrow(const std::wstring& text) {

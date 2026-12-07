@@ -22,7 +22,8 @@ void usage() {
         "  --strip-reflection   Remove reflection data from the output\n"
         "  --check              Compile without writing the output\n"
         "  --compiler           Print the loaded compiler and exit\n"
-        "  --version            Print the version and exit\n", swcompile::defaultProfile);
+        "  --version            Print the version and exit\n",
+        swcompile::defaultProfile);
 }
 
 bool read_file(const wchar_t* path, std::vector<char>& bytes, std::string& error) {

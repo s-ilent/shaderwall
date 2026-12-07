@@ -422,6 +422,7 @@ pub fn build(b: *std.Build) void {
                 .gui = true,
                 .wide_entry = true,
                 .imgui = true,
+                .intl = true,
                 .extra_libs = &.{"d3d12"},
             });
         }
@@ -435,7 +436,7 @@ pub fn build(b: *std.Build) void {
                 .sources = native_sources,
                 .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"},
                 .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
-                .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+                .gui = true, .wide_entry = true, .imgui = true, .intl = true, .extra_libs = &.{"d3d12"},
             });
             if (dxc_experiment) {
                 product(b, target, optimize, .{
@@ -443,7 +444,7 @@ pub fn build(b: *std.Build) void {
                     .sources = native_sources,
                     .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"},
                     .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
-                    .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+                    .gui = true, .wide_entry = true, .imgui = true, .intl = true, .extra_libs = &.{"d3d12"},
                 });
             }
         }

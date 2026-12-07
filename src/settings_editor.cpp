@@ -418,7 +418,8 @@ struct Editor {
     std::optional<swlog::Tail> sessionLog;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
-    ID3D11ShaderResourceView* headerMark = nullptr;
+    // ImGui 1.92 textures are opaque handles; the D3D12 editor supplies its own.
+    ImTextureID headerMark = ImTextureID_Invalid;
     bool seedLibrary = false;
     std::vector<fs::path> thumbnailQueue;
     Clock::time_point thumbnailNext{};
@@ -735,7 +736,7 @@ struct Editor {
         try {
             if (!preview || previewPath != path) {
                 if (!prepare_hover(path)) return thumbnail;
-                if (!preview) preview = std::make_unique<swpreview::Preview>(device, context);
+                if (!preview) preview = std::make_unique<LivePreview>(device, context);
                 // A reused surface keeps the exposure it already holds, so loading
                 // alone is not enough; a fresh one starts at 0 EV. Apply first and
                 // only then publish the value the next frame compares against.
@@ -2040,7 +2041,7 @@ struct Editor {
         swui::Chrome chrome;
         chrome.appName = "ShaderWall";
         chrome.version = SW_VERSION_LABEL;
-        chrome.mark = reinterpret_cast<ImTextureID>(headerMark);
+        chrome.mark = headerMark;
         chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) {
             if (page.groupId == "group-displays") return swui::icon::monitor(pos, size, color);
             if (page.id == "library") return swui::icon::gallery(pos, size, color);

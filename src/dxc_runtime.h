@@ -56,11 +56,11 @@ inline std::filesystem::path module_path(HMODULE module) {
 struct Module {
     HMODULE value = nullptr;
     explicit Module(const std::filesystem::path& path) {
-        if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Pinned DXC DLL missing beside executable: " + path.u8string());
+        if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Pinned DXC DLL missing beside executable: " + path.string());
         if (auto loaded = GetModuleHandleW(path.filename().c_str()))
             if (!std::filesystem::equivalent(module_path(loaded), path)) throw std::runtime_error("Conflicting DXC DLL already loaded");
         value = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!value) throw std::runtime_error("Cannot load pinned DXC DLL: " + path.u8string() + " Win32 " + std::to_string(GetLastError()));
+        if (!value) throw std::runtime_error("Cannot load pinned DXC DLL: " + path.string() + " Win32 " + std::to_string(GetLastError()));
         try {
             if (!std::filesystem::equivalent(module_path(value), path)) throw std::runtime_error("DXC module resolved outside pinned directory");
         } catch (...) {

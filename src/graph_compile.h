@@ -133,22 +133,20 @@ float swExposureGain() {
     return 1.0 + asfloat(iDisplay._wallpaperExposureBits);
 }
 )";
-    // The SWP converter baked the SDR encode into the Image pass, and the graph
-    // executor presents whatever that pass returns. Provide the same encode here
-    // so a converted Image pass keeps its output identical; buffer passes never
-    // call it.
+    // The SWP converter baked the SDR encode into the Image pass, and the graph executor presents
+    // whatever that pass returns. Delegate to the native wrapper's presentation so a converted
+    // Image pass, and a graph that calls this from a converted body, cannot diverge from the
+    // single-pass result. The local copy this replaces had no PQ branch, so an SDR-authored graph
+    // on a PQ surface received the sRGB encode instead of ST2084.
+    s += swcolor::pqLibrary;
+    s += swnative::linearPresentLibrary;
     s += R"(
-float3 swPresentSDRLinearLook(float3 rgb) {
-    float3 exposed = saturate(saturate(rgb) * swExposureGain());
-    // An SDR-authored graph is presented through the SDR/relative-white paths.
-    return iDisplay._encoding == 2u ? exposed * (iDisplay.whiteNits / 80.0) : (iDisplay._encoding == 1u ? exposed : swLinearToSRGB(exposed));
-}
+float3 swPresentSDRLinearLook(float3 rgb) { return swPresentLinearSDR(rgb); }
 )";
-    // An HDR-authored graph's Image pass applied the LUT presentation itself, and
-    // the graph executor presents the raw Image result. Reuse the same LUT library
-    // the single-pass HDR wrapper builds so the two agree exactly.
+    // An HDR-authored graph's Image pass applied the LUT presentation itself, and the graph
+    // executor presents the raw Image result. Reuse the same LUT library the single-pass HDR
+    // wrapper builds so the two agree exactly.
     if (hdrAuthored) {
-        s += swcolor::pqLibrary;
         s += swnative::lut_library(swcolor::Gamut::Rec709);
     }
     // The graph ABI packs parameters into uint4 slots that reflection validates.

@@ -188,10 +188,11 @@ struct Output {
 };
 fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.toml"; }
 // The shipped catalogue sits beside the executable, not in the user profile.
-// Windows only offers a screensaver from System32, and the install tree is not
-// there, so a saver registered that way would find no catalogue and could not
-// resolve a bundled: assignment. Fall back to the per-user install, which always
-// holds the catalogue and its shaders.
+// Screen Saver Settings lists only the .scr files in System32, so a user who wants
+// the saver in that list copies it there, where the install tree does not exist.
+// Running it does not require System32: SCRNSAVE.EXE may name any path and Windows
+// launches that path on idle. Either way the catalogue must be found, so prefer the
+// directory beside the executable and otherwise the per-user install.
 fs::path install_root() {
     auto beside = shader_source::executable_dir();
     std::error_code ec;

@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <iostream>
 #include "version.h"
+#include "native_text_win.h"
 namespace swtray {
 inline constexpr UINT callback = WM_APP + 17;
 inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, first_monitor = 100;
@@ -39,7 +40,7 @@ class Tray {
         icon.uCallbackMessage = callback;
         icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(SW_ICON_TRAY_ID));
         if (!icon.hIcon) icon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-        wcscpy_s(icon.szTip, L"ShaderWall");
+        wcscpy_s(icon.szTip, swnative::text(swnative::IDS_TRAY_TOOLTIP).c_str());
     }
     ~Tray() {
         if (added) Shell_NotifyIconW(NIM_DELETE, &icon);
@@ -58,7 +59,7 @@ class Tray {
     HMENU create_menu() const {
         HMENU m = CreatePopupMenu();
         if (!m) return nullptr;
-        AppendMenuW(m, MF_STRING | (allPaused ? MF_CHECKED : 0), pause_all, L"Pause all wallpapers");
+        AppendMenuW(m, MF_STRING | (allPaused ? MF_CHECKED : 0), pause_all, swnative::text(swnative::IDS_TRAY_PAUSE_ALL).c_str());
         if (!items.empty()) {
             HMENU sub = CreatePopupMenu();
             if (sub) {
@@ -71,19 +72,19 @@ class Tray {
                     }
                     AppendMenuW(sub, MF_STRING | (items[i].paused ? MF_CHECKED : 0), first_monitor + static_cast<UINT>(i), label.c_str());
                 }
-                if (!AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Pause individual display")) DestroyMenu(sub);
+                if (!AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), swnative::text(swnative::IDS_TRAY_PAUSE_DISPLAY).c_str())) DestroyMenu(sub);
             }
         }
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, reload, L"Reload shaders");
-        AppendMenuW(m, MF_STRING | (canRetry ? 0 : MF_GRAYED), retry, L"Retry unavailable displays");
+        AppendMenuW(m, MF_STRING, reload, swnative::text(swnative::IDS_TRAY_RELOAD).c_str());
+        AppendMenuW(m, MF_STRING | (canRetry ? 0 : MF_GRAYED), retry, swnative::text(swnative::IDS_TRAY_RETRY).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING | (canStartup ? 0 : MF_GRAYED) | (startupEnabled ? MF_CHECKED : 0), startup, L"Start at sign-in");
+        AppendMenuW(m, MF_STRING | (canStartup ? 0 : MF_GRAYED) | (startupEnabled ? MF_CHECKED : 0), startup, swnative::text(swnative::IDS_TRAY_STARTUP).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING | (canEdit ? 0 : MF_GRAYED), edit, L"Settings...");
+        AppendMenuW(m, MF_STRING | (canEdit ? 0 : MF_GRAYED), edit, swnative::text(swnative::IDS_TRAY_SETTINGS).c_str());
         SetMenuDefaultItem(m, edit, FALSE);
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, quit, L"Exit ShaderWall");
+        AppendMenuW(m, MF_STRING, quit, swnative::text(swnative::IDS_TRAY_EXIT).c_str());
         return m;
     }
     void menu(LPARAM lp) {

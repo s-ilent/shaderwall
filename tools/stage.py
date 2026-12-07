@@ -7,6 +7,7 @@ dist/ShaderWall-<version>-win-x64[-import]/. No downloads or code signing.
 import argparse
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 import release_pack as rp
@@ -51,6 +52,21 @@ def stage(variant, build, out):
     # than a hard-coded pair of default shader files.
     copy(rp.ROOT / rp.CATALOG_SOURCE, target / rp.CATALOG)
     copy(rp.ROOT / rp.HISTORY_SOURCE, target / rp.HISTORY)
+    # Catalogues ship compiled from the authoritative PO sources. A .mo left in
+    # the tree is never trusted, because it may not match its source.
+    sources = sorted((rp.ROOT / 'locales').glob('*.po'))
+    if sources:
+        msgfmt = shutil.which('msgfmt')
+        if not msgfmt:
+            raise ValueError('locales contains PO sources but msgfmt is not installed')
+        catalogues = target / 'locales'
+        catalogues.mkdir(parents=True, exist_ok=True)
+        for po in sources:
+            compiled = catalogues / (po.stem + '.mo')
+            proc = subprocess.run([msgfmt, '--check', '--check-format', '-o', str(compiled), str(po)],
+                                  capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise ValueError(f'msgfmt rejected {po.name}: {(proc.stderr or proc.stdout).strip()}')
     catalog = rp.read_catalog(rp.ROOT / rp.CATALOG_SOURCE)
     for required in catalog['files']:
         if not (target / 'shaders' / required).is_file():

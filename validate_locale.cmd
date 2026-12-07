@@ -18,6 +18,9 @@ build\validation\locale_test.exe "%SCRATCH%" || exit /b 1
 rem Preference persistence, manifest discovery and resolution rules. No window,
 rem no desktop interaction and no global locale change.
 build\validation\language_model_test.exe "%SCRATCH%\work" tests\locale || exit /b 1
+rem The native string table is a compiled resource, not source: this renders the
+rem tray and dialog text and proves English is always present in a binary.
+build\validation\native_strings_test.exe || exit /b 1
 rem Every catalogue must load through the runtime that will read it, and must
 rem keep its .po source so a reviewer can reproduce and diff it. The fixtures
 rem always run; locales\ is checked only once product translations exist, so

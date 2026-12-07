@@ -75,6 +75,31 @@ fn withIntl(b: *std.Build, sources: []const []const u8) []const []const u8 {
     return all;
 }
 
+fn resourceFrom(b: *std.Build, define: ?[]const u8, script: std.Build.LazyPath) std.Build.LazyPath {
+    const run = b.addSystemCommand(&.{ "zig", "rc" });
+    if (define) |d| {
+        run.addArg("/d");
+        run.addArg(d);
+    }
+    run.addArg("/fo");
+    const out = run.addOutputFileArg("resource.res");
+    run.addFileArg(script);
+    return out;
+}
+
+// Native surfaces outside the ImGui layer take their text from a compiled
+// STRINGTABLE, so the renderer and the screensaver need no gettext runtime. The
+// generator reads the official catalogues and writes one block per language; the
+// locales directory is a declared dependency, so a changed catalogue rebuilds it.
+fn nativeStrings(b: *std.Build) std.Build.LazyPath {
+    const run = b.addSystemCommand(&.{ "python", "tools/native_strings.py", "--mode", "rc", "--header" });
+    run.addFileArg(b.path("src/native_strings.h"));
+    run.addArg("--catalogues");
+    run.addDirectoryArg(b.path("locales"));
+    run.addArg("--out");
+    return run.addOutputFileArg("native_strings.rc");
+}
+
 fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
     const mod = b.createModule(.{
         .target = target,
@@ -130,11 +155,14 @@ pub fn build(b: *std.Build) void {
     const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
     const developer_ui = b.option(bool, "developer-ui", "Enable the settings editor Appearance page") orelse false;
 
+    // One generated resource serves every native surface: the tray menu in the
+    // engine and the screensaver dialog read the same ids from the same table.
+    const nativeResource = resourceFrom(b, null, nativeStrings(b));
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",
         .sources = &.{"src/main.cpp"},
-        .resources = &.{resource(b, null, "src/version.rc")},
+        .resources = &.{ resource(b, null, "src/version.rc"), nativeResource },
         .wide_entry = true,
     });
     product(b, target, optimize, .{
@@ -155,7 +183,7 @@ pub fn build(b: *std.Build) void {
         .name = "ShaderWallSaver",
         .out_name = "ShaderWall.scr",
         .sources = &.{"src/saver.cpp"},
-        .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+        .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc"), nativeResource },
         .gui = true,
         .wide_entry = true,
     });
@@ -281,6 +309,15 @@ pub fn build(b: *std.Build) void {
         .out_name = "language_model_test.exe",
         .sources = &.{"tests/language_model_test.cpp"},
         .intl = true,
+    });
+    // The native string table is a resource, not source: this proves the ids
+    // resolve, that English is always present and that an absent language falls
+    // back instead of rendering nothing.
+    testProgram(b, target, optimize, .{
+        .name = "native_strings_test",
+        .out_name = "native_strings_test.exe",
+        .sources = &.{"tests/native_strings_test.cpp"},
+        .resources = &.{nativeResource},
     });
     // Catalogue preflight: every shipped catalogue must load through the parser
     // that reads it, which needs no authoring tool on the build machine.

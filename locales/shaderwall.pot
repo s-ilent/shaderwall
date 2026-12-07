@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 08:17+1030\n"
+"POT-Creation-Date: 2026-12-08 08:35+1030\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -37,7 +37,7 @@ msgstr ""
 msgid "The ShaderWall startup launcher is missing."
 msgstr ""
 
-#: src/settings_editor.cpp:1622
+#: src/settings_editor.cpp:1622 build/locale-extract/native_strings.cpp:11
 msgid "Start at sign-in"
 msgstr ""
 
@@ -183,4 +183,84 @@ msgstr ""
 
 #: src/settings_editor.cpp:1967
 msgid "Save the current appearance settings."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:6
+msgid "ShaderWall"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:7
+msgid "Pause all wallpapers"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:8
+msgid "Pause individual display"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:9
+msgid "Reload shaders"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:10
+msgid "Retry unavailable displays"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:12
+msgid "Settings..."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:13
+msgid "Exit ShaderWall"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:14
+msgid "ShaderWall screensaver"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:15
+msgid "Shader (blank = built-in):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:16
+msgid "Browse..."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:17
+msgid "Allow HDR when Windows HDR is active"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:18
+msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:19
+msgid "FPS (1-60):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:20
+msgid "Scale (0.1-1):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:21
+msgid "All monitors. Preview uses SDR. Use trusted HLSL, DXBC or SWP files."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:22
+msgid "Defaults"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:23
+msgid "OK"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:24
+msgid "Cancel"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:25
+msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:26
+msgid "All files"
 msgstr ""

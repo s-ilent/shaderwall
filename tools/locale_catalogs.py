@@ -1,24 +1,28 @@
-#!/ usr / bin / env python3
-""
-    "Run standard GNU gettext tools; no application-specific PO/MO parser.
+#!/usr/bin/env python3
+"""Run standard GNU gettext tools; no application-specific PO/MO parser.
 
-    Usage after copying into the ShaderWall repository : python tools /
-                                                         locale_catalogs.py extract
-                                                             python tools /
-                                                         locale_catalogs.py compile-- out build / locales python tools / locale_catalogs.py merge
+Usage after copying into the ShaderWall repository:
+  python tools/locale_catalogs.py extract
+  python tools/locale_catalogs.py compile --out build/locales
+  python tools/locale_catalogs.py merge
 
-                                                                                                                             Merge writes PO files only when requested explicitly.Compile
-                                                                                                                             requires an
-                                                                                                                         explicit staging directory; generated MO files are not committed.
+Merge writes PO files only when requested explicitly. Compile requires an
+explicit staging directory; generated MO files are not committed.
 """
 import argparse
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-KEYWORDS = ('tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2')
+KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
+
+
+def prime(args):
+    """Run the native string generator inside this repository."""
+    subprocess.run([sys.executable, str(ROOT / "tools" / "native_strings.py"), *args], cwd=ROOT, check=True)
 
 
 def run(args):
@@ -45,7 +49,13 @@ def main():
     pot = folder / 'shaderwall.pot'
     if args.command == 'extract':
         folder.mkdir(exist_ok=True)
+        # Native surfaces are plain Win32 and cannot call the adapter, so their
+        # msgids are emitted as gettext() calls for the extractor alone. Without
+        # this the tray and the screensaver would never appear in a catalogue.
+        fragment = ROOT / 'build' / 'locale-extract' / 'native_strings.cpp'
+        prime(['--mode', 'pot', '--out', fragment])
         paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
+        paths.append(fragment.relative_to(ROOT).as_posix())
         run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--add-comments=TRANSLATORS:',
              '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
              '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS] + paths)

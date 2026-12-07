@@ -129,3 +129,14 @@ against the pinned remote files. Generator tests construct focused literal
 anchor fixtures; no full Windows checkout or GPU is available here. Native
 compilation, visual checks and actual performance are outstanding. Do not
 promote based on this document or the portable counts alone.
+
+## Measurement record (indicative only)
+
+culture.swg in preview at 20 FPS, replay off against on, medians of two rounds.
+Replay off costs about 182 us of submission per frame. Replay on records three
+frames, reuses 157 and falls back once, at about 92.5 us per hit, a reduction of
+roughly 49 percent. That matches the single-pass result and confirms the
+mechanism carries to the multipass path without changing feedback behaviour.
+
+Counter balance, per-call cost and desktop hit rate on two outputs still need the
+idle-GPU wallpaper run.

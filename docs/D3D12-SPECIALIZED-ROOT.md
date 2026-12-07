@@ -124,3 +124,17 @@ passed, including fail-closed behavior and the previously supplied Root 1.1
 converter. Live anchor checks were made against b56b2b6; a complete checkout and
 Windows-native build were not available. No native correctness or performance
 results are claimed.
+
+## Measurement record (indicative only)
+
+Replay enabled, per-hit submission: baseline 80.6 us, specialized root 83.1 us,
+both stages 85.2 us. Replay removes recording, so a compact root has nothing to
+save there.
+
+Recording path, replay disabled: specialized 171 us against a baseline of
+187 us, with the baseline itself varying from 171 to 202 us between rounds. The
+difference is smaller than the measurement spread, so it establishes nothing.
+
+The compact layout is functionally correct and costs nothing measurable, but its
+benefit is unproven and must not be claimed until the idle-GPU wallpaper
+measurement resolves it.

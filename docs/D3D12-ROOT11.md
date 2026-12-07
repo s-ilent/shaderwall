@@ -61,3 +61,20 @@ Additionally rerun the existing replay, graph feedback/mip, LUT, preview, native
 Do not benchmark with debug/GBV enabled. Use the same build, shader bytecode, target format, resolution, cadence and GPU environment. First compare root11=0/1 with replay off, then with replay on. Keep dirty uploads fixed within each pair. Run Aurora, constant colour, HDR LUT and multipass graph, with counterbalanced order. Record total CPU, ExecuteCommandLists, GPU draw times, presentation times, WS/private memory, VRAM, resident cost and bracketed power. Root 1.1 may improve driver-side binding optimization, may do nothing, or may regress. Do not enable by default on that assumption alone. Unsupported adapters belong to the reference group, not the 1.1 group.
 
 Local checks: 12 portable policy assertions (ASan/UBSan with warnings as errors), 2 generator fixture tests and patch round-trip. No Windows compiler/device available here. No remote commit.
+
+## Measurement record (indicative only)
+
+Replay enabled, per-hit submission in preview at 20 FPS, medians of two
+counterbalanced rounds: baseline 80.6 us, Root Signature 1.1 86.5 us,
+specialized root 83.1 us, both 85.2 us. No benefit, which is expected: a
+replayed list records nothing, so root layout cannot reduce recording work and
+the only possible gain would be driver per-execute cost, which did not appear.
+
+Recording path, replay disabled, same conditions: baseline median 187 us,
+specialized 171 us, Root Signature 1.1 178 us, both 195 us. The baseline alone
+moved from 171 to 202 us between rounds, an 18% spread, so the apparent 5 to 9%
+differences are inside the noise floor. These numbers cannot resolve either
+stage and must not be used to accept or reject them.
+
+Neither stage is accepted or rejected on this evidence. The deciding run is the
+wallpaper-mode matrix on an idle GPU.

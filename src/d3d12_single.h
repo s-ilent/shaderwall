@@ -235,6 +235,7 @@ struct SingleRenderer {
         std::wcout << L"D3D12 experimental adapter: " << desc.Description << L'\n';
     }
     ~SingleRenderer() {
+        profile.report();
         try {
             if (submittedWork) gpu.wait(gpu.signal());
         } catch (const std::exception& e) {
@@ -609,6 +610,8 @@ struct SingleRenderer {
     // The comparison tool expects the whole bytecode identity set in every non-idle phase, and a
     // resident phase never draws, so the set is written whenever the scope changes rather than
     // only on the first draw.
+    // Opt-in CPU stage profile for the submission path, reported at teardown.
+    Profile profile;
     void record_identity() {
         if (!swbench::active) return;
         // Rewriting identical bytes is accepted by the recorder, so this is safe to call before
@@ -632,7 +635,10 @@ struct SingleRenderer {
         if (offscreen && unread) throw std::runtime_error("Offscreen result not consumed");
         const UINT index = frame_index();
         auto& frame = *frames[index];
+        const auto beginStart = Profile::now();
         if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
+        const auto recordStart = Profile::now();
+        if (profile.on) profile.beginUs += double(recordStart - beginStart) / 1000.;
         collect_completed();
         auto* list = frame.list.Get();
         auto* back = offscreen ? offscreen->texture.Get() : chain->buffers[index].Get();
@@ -684,7 +690,8 @@ struct SingleRenderer {
         if (offscreen && !offscreen->sampleOnly) offscreen->copy(list);
         submittedWork = true;
         try {
-            last = frame.submit(gpu);
+            if (profile.on) profile.recordUs += double(Profile::now() - recordStart) / 1000.;
+            last = frame.submit(gpu, &profile);
         } catch (...) {
             shared->poisoned = true;
             throw;
@@ -696,6 +703,7 @@ struct SingleRenderer {
             ++lutBakes;
         }
         if (timing) timing->submitted(slot, last, data.frame, phase);
+        if (profile.on) ++profile.frames;
         const auto before = Clock::now();
         if (offscreen) {
             unread = !offscreen->sampleOnly;

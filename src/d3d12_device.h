@@ -5,7 +5,9 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include "hdr_output.h"
+#include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 
@@ -97,6 +99,23 @@ struct Device {
         if (completed() < value) throw std::runtime_error("D3D12 fence did not complete");
     }
 };
+// Opt-in CPU stage profiling for the submission path. Off unless SHADERWALL_CPU_PROFILE=1, and it
+// only accumulates counters, so it cannot change submission behaviour.
+struct Profile {
+    bool on = false;
+    uint64_t frames = 0;
+    double beginUs = 0, recordUs = 0, closeUs = 0, execUs = 0, signalUs = 0;
+    Profile() {
+        wchar_t v[2]{};
+        on = GetEnvironmentVariableW(L"SHADERWALL_CPU_PROFILE", v, 2) == 1 && v[0] == L'1';
+    }
+    static uint64_t now() { return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
+    void report() const {
+        if (!on || !frames) return;
+        const auto per = [&](double v) { return v / double(frames); };
+        std::cout << "CPU profile over " << frames << " frames (us/frame): begin=" << per(beginUs) << " record=" << per(recordUs) << " close=" << per(closeUs) << " execute=" << per(execUs) << " signal=" << per(signalUs) << '\n';
+    }
+};
 // A frame slot owns one allocator and one list. The list must be closed before the allocator is
 // reset, so the slot records whether it is recording and whether a submit failed after the list
 // reached the queue: a stale 'last' would otherwise let begin() reset an allocator the GPU is
@@ -122,17 +141,26 @@ struct Frame {
         recording = true;
         return true;
     }
-    uint64_t submit(Device& gpu) {
+    uint64_t submit(Device& gpu, Profile* profile = nullptr) {
         if (!recording) throw std::runtime_error("D3D12 frame is not recording");
+        const auto closeStart = Profile::now();
         require(list->Close(), "D3D12 list close");
+        const auto execStart = Profile::now();
         ID3D12CommandList* lists[]{list.Get()};
         gpu.queue->ExecuteCommandLists(1, lists);
+        const auto signalStart = Profile::now();
         recording = false;
         try {
             last = gpu.signal();
         } catch (...) {
             dead = true;
             throw;
+        }
+        if (profile && profile->on) {
+            const auto end = Profile::now();
+            profile->closeUs += double(execStart - closeStart) / 1000.;
+            profile->execUs += double(signalStart - execStart) / 1000.;
+            profile->signalUs += double(end - signalStart) / 1000.;
         }
         return last;
     }

@@ -78,13 +78,13 @@ def lut_library(gamut="rec709"):
     source = (Path(__file__).resolve().parents[1] / 'src/gt7_shader.h').read_text(encoding='utf-8')
     common = source.split('R"SWCOMMON(', 1)[1].split(')SWCOMMON"', 1)[0]
     size = lut_size()
-    slot = 8 if gamut == 'rec709' else 9
+    slot = 10 if gamut == 'rec709' else 11
     convert = 'swP3LutInput(c,10000.0/w)' if gamut == 'display-p3' else 'c'
     return '\n#define SW_LUT_SIZE ' + str(size) + '\n#define float3 vec3\n' + common + '\n#undef float3\n' + f'\n#define SW_LUT_INPUT(c,w) {convert}\nlayout(set=0, binding={slot}) uniform sampler3D swColorLut;\n' + r'''
 vec3 swPresentHDR(vec3 c) {
     float white=swLutWhite(), peak=swLutPeak();
     c=SW_LUT_INPUT(c,white);
-    vec3 q=vec3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
+    vec3 q=vec3(swLutShapeQuartic(c.r,white),swLutShapeQuartic(c.g,white),swLutShapeQuartic(c.b,white));
     q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
     return swGT7Encode(swGT7Finish(textureLod(swColorLut,q,0.0).rgb*peak,white,peak));
 }

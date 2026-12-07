@@ -65,7 +65,7 @@ inline Binding inspect(const swp::Pass& p, const swparam::Schema& schema = {}) {
             b.display |= d.BindPoint == 7;
             if (d.BindPoint == 7 && p.id == 4) b.exposure = swexposure::reflected(reflected, cb);
         } else if (d.Type == D3D_SIT_TEXTURE || d.Type == D3D_SIT_SAMPLER) {
-            if (p.id == 4 && (d.BindPoint == 8 || d.BindPoint == 9)) {
+            if (p.id == 4 && (d.BindPoint >= 8 && d.BindPoint <= 11)) {
                 if (d.Type == D3D_SIT_SAMPLER && !lutSampler) {
                     lutSampler = d.BindPoint;
                     continue;

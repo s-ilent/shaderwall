@@ -52,13 +52,13 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut, unsigne
     }
     D3D12_DESCRIPTOR_RANGE range{};
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    range.NumDescriptors = 2;
+    range.NumDescriptors = 4;
     range.BaseShaderRegister = 8;
     p[layout.count].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     p[layout.count].DescriptorTable = {1, &range};
     p[layout.count].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    D3D12_STATIC_SAMPLER_DESC samplers[2]{};
-    for (UINT i = 0; i < 2; ++i) {
+    D3D12_STATIC_SAMPLER_DESC samplers[4]{};
+    for (UINT i = 0; i < 4; ++i) {
         auto& sampler = samplers[i];
         sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
         sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -72,7 +72,7 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut, unsigne
     D3D12_ROOT_SIGNATURE_DESC desc{};
     desc.NumParameters = layout.parameters();
     desc.pParameters = desc.NumParameters ? p : nullptr;
-    desc.NumStaticSamplers = useLut ? 2u : 0u;
+    desc.NumStaticSamplers = useLut ? 4u : 0u;
     desc.pStaticSamplers = useLut ? samplers : nullptr;
     ComPtr<ID3D12RootSignature> upgraded;
     if (try_wallpaper_root11(gpu, desc, WallpaperRoot::Single, upgraded)) return upgraded;

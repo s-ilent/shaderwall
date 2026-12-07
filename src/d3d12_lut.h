@@ -17,9 +17,10 @@ inline ComPtr<ID3D12RootSignature> make_root(Device& gpu, const D3D12_ROOT_SIGNA
     require(gpu.device->CreateRootSignature(0, code->GetBufferPointer(), code->GetBufferSize(), IID_PPV_ARGS(&result)), "D3D12 root signature");
     return result;
 }
-// The three descriptors never change after construction. The two graphics
-// slots match the native ABI; the compute slot points at the same texture.
-// Both SRV slots may point at it: reflection chooses exactly one LUT domain.
+// The five descriptors never change after construction. The four graphics
+// slots match the native ABI, legacy log shaper at 8/9 and quartic at 10/11;
+// the compute slot points at the same texture. Every SRV slot may point at it
+// because reflection chooses exactly one LUT domain.
 struct Lut {
     swcolor::DisplayInfo key;
     ComPtr<ID3D12Resource> texture;
@@ -47,7 +48,7 @@ struct Lut {
         require(gpu.device->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&texture)), "D3D12 LUT texture");
         D3D12_DESCRIPTOR_HEAP_DESC hd{};
         hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = 3;
+        hd.NumDescriptors = 5;
         hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         require(gpu.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)), "D3D12 LUT descriptors");
         stride = gpu.device->GetDescriptorHandleIncrementSize(hd.Type);
@@ -58,11 +59,13 @@ struct Lut {
         srv.Texture3D.MipLevels = 1;
         gpu.device->CreateShaderResourceView(texture.Get(), &srv, cpu(0));
         gpu.device->CreateShaderResourceView(texture.Get(), &srv, cpu(1));
+        gpu.device->CreateShaderResourceView(texture.Get(), &srv, cpu(2));
+        gpu.device->CreateShaderResourceView(texture.Get(), &srv, cpu(3));
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
         uav.Format = desc.Format;
         uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
         uav.Texture3D.WSize = swcolor::lutSize;
-        gpu.device->CreateUnorderedAccessView(texture.Get(), nullptr, &uav, cpu(2));
+        gpu.device->CreateUnorderedAccessView(texture.Get(), nullptr, &uav, cpu(4));
     }
     D3D12_CPU_DESCRIPTOR_HANDLE cpu(UINT i) const {
         auto h = heap->GetCPUDescriptorHandleForHeapStart();
@@ -113,7 +116,7 @@ struct LutBaker {
         list->SetComputeRootSignature(root.Get());
         list->SetPipelineState(pipeline.Get());
         list->SetComputeRoot32BitConstants(0, 8, &lut.key, 0);
-        list->SetComputeRootDescriptorTable(1, lut.gpu_handle(2));
+        list->SetComputeRootDescriptorTable(1, lut.gpu_handle(4));
         constexpr UINT groups = (swcolor::lutSize + 3) / 4;
         list->Dispatch(groups, groups, groups);
         // The transition orders UAV writes before the subsequent pixel reads.
@@ -132,7 +135,7 @@ struct LutCache {
         return next;
     }
     std::shared_ptr<Lut> acquire(Device& gpu, const swcolor::DisplayInfo& display, unsigned slot) {
-        if (slot != 8 && slot != 9) throw std::runtime_error("Invalid D3D12 colour LUT slot");
+        if (slot < 8 || slot > 11) throw std::runtime_error("Invalid D3D12 colour LUT slot");
         const auto key = swcolor::lut_bake_target(display, slot);
         return textures.get(swcolor::lut_cache_key(key), [&] { return Lut(gpu, key); });
     }

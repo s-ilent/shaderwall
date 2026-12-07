@@ -92,7 +92,8 @@ inline Inspection inspect(std::string_view code, const swparam::Schema* schema =
         if (r.BindCount != 1 || r.Space != 0 || !r.Name) throw std::runtime_error("DXIL resource arrays and nonzero register spaces unsupported");
         const auto slot = r.BindPoint;
         if (r.Type == D3D_SIT_TEXTURE || r.Type == D3D_SIT_SAMPLER) {
-            if ((!pass || pass->id == 4) && (slot == 8 || slot == 9)) {
+            // Slots 8/9 are the legacy logarithmic LUTs; 10/11 are the quartic shaper.
+            if ((!pass || pass->id == 4) && slot >= 8 && slot <= 11) {
                 if (r.Type == D3D_SIT_TEXTURE && r.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
                     lutTexture = slot;
                     continue;

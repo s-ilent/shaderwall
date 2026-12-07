@@ -105,13 +105,13 @@ class DisplayLut {
         bakes = 0;
     }
     static void unbind(ID3D11DeviceContext* ctx) {
-        ID3D11ShaderResourceView* v[2]{};
-        ID3D11SamplerState* s[2]{};
-        ctx->PSSetShaderResources(8, 2, v);
-        ctx->PSSetSamplers(8, 2, s);
+        ID3D11ShaderResourceView* v[4]{};
+        ID3D11SamplerState* s[4]{};
+        ctx->PSSetShaderResources(8, 4, v);
+        ctx->PSSetSamplers(8, 4, s);
     }
     void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display, unsigned slot = 8, SharedLuts* shared = nullptr) {
-        if (slot != 8 && slot != 9) throw std::runtime_error("Invalid colour LUT slot");
+        if (slot < 8 || slot > 11) throw std::runtime_error("Invalid colour LUT slot");
         if (shared != cache) {
             reset();
             cache = shared;

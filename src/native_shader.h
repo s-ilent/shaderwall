@@ -33,14 +33,14 @@ float3 swLinearToSRGB(float3 c) {
 // The lookup stores the pre-gamut Rec.2020 transform, normalized by peak.
 inline std::string lut_library(swcolor::Gamut gamut = swcolor::Gamut::Rec709) {
     return "\n#define SW_LUT_SIZE " + std::to_string(swcolor::lutSize) + "\n" + swcolor::gt7Common +
-        (gamut == swcolor::Gamut::Rec709 ? "\n#define SW_LUT_TEXTURE t8\n#define SW_LUT_SAMPLER s8\n" : "\n#define SW_LUT_TEXTURE t9\n#define SW_LUT_SAMPLER s9\n") +
+        (gamut == swcolor::Gamut::Rec709 ? "\n#define SW_LUT_TEXTURE t10\n#define SW_LUT_SAMPLER s10\n" : "\n#define SW_LUT_TEXTURE t11\n#define SW_LUT_SAMPLER s11\n") +
         (gamut == swcolor::Gamut::DisplayP3 ? "\n#define SW_LUT_INPUT(c,w) swP3LutInput(c,10000.0/w)\n" : "\n#define SW_LUT_INPUT(c,w) c\n") + R"(
 Texture3D<float4> swColorLut : register(SW_LUT_TEXTURE);
 SamplerState swColorLutSampler : register(SW_LUT_SAMPLER);
 float3 swPresentHDR(float3 c) {
     float white=swLutWhite(), peak=swLutPeak();
     c=SW_LUT_INPUT(c,white);
-    float3 q=float3(swLutShape(c.r,white),swLutShape(c.g,white),swLutShape(c.b,white));
+    float3 q=float3(swLutShapeQuartic(c.r,white),swLutShapeQuartic(c.g,white),swLutShapeQuartic(c.b,white));
     q=(q*(SW_LUT_SIZE-1)+0.5)/SW_LUT_SIZE;
     return swGT7Encode(swGT7Finish(swColorLut.SampleLevel(swColorLutSampler,q,0).rgb*peak,white,peak));
 }

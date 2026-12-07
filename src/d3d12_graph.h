@@ -18,14 +18,14 @@ inline ComPtr<ID3D12RootSignature> graph_root(Device& gpu) {
     }
     D3D12_DESCRIPTOR_RANGE r[3]{};
     r[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 3, 0, 0};
-    r[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 8, 0, 4};
+    r[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 8, 0, 4};
     r[2] = {D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 4, 3, 0, 0};
     p[6].ParameterType = p[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     p[6].DescriptorTable = {2, r};
     p[7].DescriptorTable = {1, r + 2};
     p[6].ShaderVisibility = p[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    D3D12_STATIC_SAMPLER_DESC s[2]{};
-    for (UINT i = 0; i < 2; ++i) {
+    D3D12_STATIC_SAMPLER_DESC s[4]{};
+    for (UINT i = 0; i < 4; ++i) {
         s[i].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
         s[i].AddressU = s[i].AddressV = s[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         s[i].MaxAnisotropy = 1;
@@ -37,7 +37,7 @@ inline ComPtr<ID3D12RootSignature> graph_root(Device& gpu) {
     D3D12_ROOT_SIGNATURE_DESC d{};
     d.NumParameters = 8;
     d.pParameters = p;
-    d.NumStaticSamplers = 2;
+    d.NumStaticSamplers = 4;
     d.pStaticSamplers = s;
     ComPtr<ID3D12RootSignature> upgraded;
     if (try_wallpaper_root11(gpu, d, WallpaperRoot::Graph, upgraded)) return upgraded;
@@ -250,7 +250,7 @@ class Graph12 {
                     prepare_mips(*assets[i], vs);
                 }
         }
-        descriptors = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, GraphLayout::frames * GraphLayout::passes * 6, true);
+        descriptors = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, GraphLayout::frames * GraphLayout::passes * 8, true);
         samplers = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, GraphLayout::passes * 4, true);
         for (const auto& p : passes)
             for (UINT i = 0; i < 4; ++i) {
@@ -350,7 +350,7 @@ class Graph12 {
                 y = dest->h;
                 target = dest->rtv.cpu(0);
             }
-            const UINT base = (slot * GraphLayout::passes + p.id) * 6;
+            const UINT base = (slot * GraphLayout::passes + p.id) * 8;
             swgraph::Channels channels{};
             for (UINT i = 0; i < 4; ++i) {
                 const auto& c = p.channels[i];
@@ -370,7 +370,7 @@ class Graph12 {
                 } else if (list)
                     null_srv(base + i);
             }
-            for (UINT i = 0; list && i < 2; ++i) {
+            for (UINT i = 0; list && i < 4; ++i) {
                 if (p.binding.lut && lut && p.binding.lutSlot == 8 + i) {
                     D3D12_SHADER_RESOURCE_VIEW_DESC d{};
                     d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;

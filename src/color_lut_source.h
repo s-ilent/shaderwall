@@ -11,8 +11,13 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (any(id >= SW_LUT_SIZE)) return;
     float white=swLutWhite(), peak=swLutPeak();
     float3 q=float3(id)/(SW_LUT_SIZE-1);
-    float3 c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
-    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._lutDomain != 0u)/peak,1.0);
+    // Compute-only domain word: bit 0 selects the wide gamut, bit 1 the quartic shaper.
+    float3 c;
+    if ((iDisplay._lutDomain & 2u) != 0u)
+        c=float3(swLutUnshapeQuartic(q.r,white),swLutUnshapeQuartic(q.g,white),swLutUnshapeQuartic(q.b,white));
+    else
+        c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
+    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,(iDisplay._lutDomain & 1u) != 0u)/peak,1.0);
 }
 )";
 }

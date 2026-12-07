@@ -152,6 +152,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "catalogue_render_test", .wide = false },
         .{ .name = "colour_contract_test", .wide = false },
         .{ .name = "library_seed_test", .wide = false },
+        .{ .name = "format_registry_test", .wide = false },
         .{ .name = "graph_inputs_policy_test", .wide = false },
         .{ .name = "graph_inputs_abi_test", .wide = true },
         .{ .name = "culture_abi_test", .wide = true },

@@ -17,11 +17,9 @@ inline std::string extension(const fs::path& p) {
     return s;
 }
 inline std::string output_extension(const fs::path& p) {
-    auto e = extension(p);
-    if (e == ".glsl") return ".swp";
-    if (e == ".json") return ".swp";
-    if (e == ".hlsl" || e == ".dxbc" || e == ".swp" || e == ".swg") return e;
-    throw std::runtime_error("Unsupported library input extension");
+    const auto e = extension(p);
+    if (!swformat::has(e, swformat::Import)) throw std::runtime_error("Unsupported library input extension");
+    return swformat::output_extension(e);
 }
 inline bool ordinary(const fs::path& p) {
     std::error_code ec;
@@ -56,14 +54,25 @@ inline void validate_title(const std::string& s) {
 // the single-pass reader rejects it; dispatch on the format instead so every
 // consumer of the library sees one answer.
 inline swcolor::AuthoredColor authored_color_of(const std::string& data, const std::string& ext) {
-    if (ext == ".swg") return swg::parse_source(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
-    if (ext == ".swp") return swp::parse(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
-    return swcolor::authored_metadata(data).description.color;
+    const auto* f = swformat::find(ext);
+    if (!f) throw std::runtime_error("Unsupported payload");
+    switch (f->kind) {
+    case swformat::Kind::Graph:
+        return swg::parse_source(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
+    case swformat::Kind::Package:
+        return swp::parse(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
+    default:
+        return swcolor::authored_metadata(data).description.color;
+    }
 }
 inline swparam::Schema schema_of(const std::string& data, const std::string& ext) {
-    if (ext == ".swg") return swg::parse_source(data).schema;
-    if (ext == ".swp") return swp::parse(data).schema;
-    return swcolor::authored_metadata(data).schema;
+    const auto* f = swformat::find(ext);
+    if (!f) return {};
+    switch (f->kind) {
+    case swformat::Kind::Graph: return swg::parse_source(data).schema;
+    case swformat::Kind::Package: return swp::parse(data).schema;
+    default: return swcolor::authored_metadata(data).schema;
+    }
 }
 // These six exact titles were shipped as bundled native HLSL entries.
 // Keep the stored title and payload intact; normalize only the displayed name.
@@ -92,14 +101,7 @@ inline bool already_offered(const swdefaults::Entry& seed, const std::vector<Ent
 // Inspector-only, read on selection or explicit library refresh. A package
 // header describes counts and schema without loading compiled code or textures.
 using InspectorRows = std::vector<std::pair<std::string, std::string>>;
-inline const char* inspector_source(const fs::path& payload) {
-    const auto ext = extension(payload);
-    if (ext == ".hlsl") return "HLSL";
-    if (ext == ".dxbc") return "DXBC";
-    if (ext == ".swp") return "SWP";
-    if (ext == ".swg") return "Graph source";
-    return "Unknown";
-}
+inline const char* inspector_source(const fs::path& payload) { return swformat::label(extension(payload)); }
 inline InspectorRows inspector_metadata(const Entry& e) {
     InspectorRows rows;
     const auto append_schema = [&](const swparam::Schema& schema) {
@@ -174,6 +176,19 @@ inline bool linked_id(const fs::path& folder, std::string& id) {
     if (!swsettings::bundled_id_valid(id)) throw std::runtime_error("Invalid linked wallpaper id");
     return true;
 }
+// A local entry stores its payload as wallpaper.<ext>. Which extensions can
+// appear comes from the registry, so a new format needs no edit here.
+inline fs::path local_payload(const fs::path& folder) {
+    fs::path payload;
+    swformat::each(swformat::Import, [&](const swformat::Format& f) {
+        auto p = folder / (std::string("wallpaper") + std::string(f.extension));
+        if (!ordinary(p)) return;
+        if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
+        payload = p;
+    });
+    if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
+    return payload;
+}
 inline Entry entry(const fs::path& folder) {
     auto mode = read(folder / "mode.txt", 4);
     if (mode != "hdr" && mode != "sdr") throw std::runtime_error("Invalid library output mode");
@@ -184,15 +199,7 @@ inline Entry entry(const fs::path& folder) {
         // The caller resolves the id; without a catalogue it is not an entry.
         throw std::runtime_error("Linked wallpaper requires a catalogue");
     }
-    fs::path payload;
-    for (const auto* e : {".hlsl", ".dxbc", ".swp", ".swg"}) {
-        auto p = folder / (std::string("wallpaper") + e);
-        if (ordinary(p)) {
-            if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
-            payload = p;
-        }
-    }
-    if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
+    const auto payload = local_payload(folder);
     return {folder, payload, display_title(title, payload), mode == "hdr", {}};
 }
 inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, const fs::path& exe) {
@@ -202,15 +209,7 @@ inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, co
     validate_title(title);
     std::string id;
     if (!linked_id(folder, id)) {
-        fs::path payload;
-        for (const auto* e : {".hlsl", ".dxbc", ".swp", ".swg"}) {
-            auto p = folder / (std::string("wallpaper") + e);
-            if (ordinary(p)) {
-                if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
-                payload = p;
-            }
-        }
-        if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
+        const auto payload = local_payload(folder);
         return {folder, payload, display_title(title, payload), mode == "hdr", {}};
     }
     const auto* e = catalog.find(id);
@@ -261,19 +260,30 @@ inline std::vector<Entry> scan(const fs::path& root) {
 }
 inline void validate_payload(const fs::path& p, bool hdr) {
     auto e = extension(p);
+    const auto* format = swformat::find(e);
+    if (!format) throw std::runtime_error("Unsupported payload");
     auto data = read(p, e == ".swp" ? swp::MaxPackage : maxSource);
     if (data.empty()) throw std::runtime_error("Empty wallpaper");
-    if (e == ".swp")
+    switch (format->kind) {
+    case swformat::Kind::Graph:
+        if (swg::parse_source(data).hdr != hdr) throw std::runtime_error("Library metadata does not match authored graph");
+        break;
+    case swformat::Kind::Package:
         swp::require_authored_mode(swp::parse(data), hdr);
-    else if (e == ".swg") {
-        const auto graph = swg::parse_source(data);
-        if (graph.hdr != hdr) throw std::runtime_error("Library metadata does not match authored graph");
-    } else if (e == ".hlsl" && (swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
-        throw std::runtime_error("Library metadata does not match authored shader");
-    else if (e == ".dxbc" && (data.size() < 32 || data.compare(0, 4, "DXBC")))
-        throw std::runtime_error("Invalid DXBC header");
-    else if (e != ".hlsl" && e != ".dxbc")
-        throw std::runtime_error("Unsupported payload");
+        break;
+    case swformat::Kind::Hlsl:
+        if ((swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
+            throw std::runtime_error("Library metadata does not match authored shader");
+        break;
+    case swformat::Kind::Dxbc:
+        if (data.size() < 32 || data.compare(0, 4, "DXBC")) throw std::runtime_error("Invalid DXBC header");
+        break;
+    default:
+        // A translator input is not a loadable payload; importing produces a
+        // package, so one stored directly is a mistake rather than a variant.
+        if (!swformat::has(e, swformat::Metadata)) throw std::runtime_error("Unsupported payload");
+        break;
+    }
 }
 // Check cheaply before scheduling a render; a truncated or nonregular file
 // is not a valid cached thumbnail.

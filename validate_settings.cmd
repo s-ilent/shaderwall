@@ -10,6 +10,9 @@ build\validation\defaults_config_test.exe shaders || exit /b 1
 rem Every catalogue payload must also survive the library's own seeding checks,
 rem or a registered wallpaper exists in the catalogue yet never reaches the gallery.
 build\validation\library_seed_test.exe shaders || exit /b 1
+rem Every gate that accepts a shader payload must agree with shader_formats.h, so
+rem a new format cannot be honoured by some gates and refused by others.
+build\validation\format_registry_test.exe shaders || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_settings_cli.py || exit /b 1
 build\validation\recovery_win_test.exe || exit /b 1
 echo Settings validation complete. No wallpaper, foreground manipulation, or desktop capture.

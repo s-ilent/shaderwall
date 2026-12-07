@@ -503,7 +503,7 @@ struct Editor {
             "Could not save wallpaper settings.");
     }
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",saverOnly?L"*.hlsl;*.dxbc;*.swp":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
     // Only source IO/compilation runs on the worker. D3D11 resource creation and
     // immediate-context work stay on the UI thread. At most one job is in flight.
@@ -1121,9 +1121,12 @@ struct Editor {
         shader_parameters(path, s.parameters);
         swui::section("Rendering");
         const auto extension = swlibrary::extension(path);
-        const bool cursorKnown = parameterPath == path && parameterError.empty() && parameterStamp.has_value() && (extension == ".hlsl" || extension == ".swp");
-        const bool exposureAvailable = parameterPath == path && parameterError.empty() && parameterExposure;
-        swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
+        // Cursor and multi-pass controls follow the format registry, so a new
+        // multi-pass or metadata-bearing format needs no edit here.
+        const bool known = parameterPath == path && parameterError.empty() && parameterStamp.has_value();
+        const bool cursorKnown = known && swformat::has(extension, swformat::Metadata);
+        const bool exposureAvailable = known && parameterExposure;
+        swui::display_controls(s, draft.adapterBudget, swformat::has(extension, swformat::MultiPass), cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
         if (!exposureAvailable && s.exposureEV != 0) swui::caption("Saved wallpaper brightness is inactive for this shader.");
         if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
             swui::caption("Windows HDR is disabled. Using SDR output.");

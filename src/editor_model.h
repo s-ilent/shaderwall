@@ -53,10 +53,7 @@ inline void reset_override(Config& c, size_t i) {
     s = c.defaults;
     s.monitor = std::move(id);
 }
-inline bool supported(const fs::path& p) {
-    auto e = swmulti::fold(p.extension().u8string());
-    return e == ".hlsl" || e == ".glsl" || e == ".json" || e == ".dxbc" || e == ".swp";
-}
+inline bool supported(const fs::path& p) { return swformat::has(swmulti::fold(p.extension().u8string()), swformat::Import); }
 inline void validate_paths(const Config& c, const fs::path& profile, const fs::path& exe, const swdefaults::Config& catalog) {
     swmulti::validate(c);
     auto check = [&](const Settings& s) {

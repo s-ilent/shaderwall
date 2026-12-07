@@ -7,6 +7,7 @@
 #include <d3d11shader.h>
 #include "file_io.h"
 #include "package.h"
+#include "shader_formats.h"
 #include "shader_parameters.h"
 #include "exposure_reflection.h"
 // Graph source is compiled by this same header: the resident engine must not
@@ -20,16 +21,23 @@ enum class Kind { Hlsl,
     Dxbc,
     Package,
     Graph };
+// Membership and the accepted extensions come from shader_formats.h; this maps a
+// registered format onto the loader's own dispatch.
 inline Kind kind(const Path& path) {
     auto ext = path.extension().wstring();
     for (auto& c : ext) c = static_cast<wchar_t>(std::towlower(c));
-    if (ext == L".hlsl") return Kind::Hlsl;
-    if (ext == L".glsl") return Kind::Glsl;
-    if (ext == L".json") return Kind::Json;
-    if (ext == L".dxbc") return Kind::Dxbc;
-    if (ext == L".swp") return Kind::Package;
-    if (ext == L".swg") return Kind::Graph;
-    throw std::runtime_error("Shader extension must be .hlsl, .glsl, .json, .dxbc, .swp or .swg");
+    const std::string narrow(ext.begin(), ext.end());
+    const auto* format = swformat::find(narrow);
+    if (!format) throw std::runtime_error("Unsupported shader extension: " + narrow);
+    switch (format->kind) {
+    case swformat::Kind::Hlsl: return Kind::Hlsl;
+    case swformat::Kind::Glsl: return Kind::Glsl;
+    case swformat::Kind::Json: return Kind::Json;
+    case swformat::Kind::Dxbc: return Kind::Dxbc;
+    case swformat::Kind::Package: return Kind::Package;
+    case swformat::Kind::Graph: return Kind::Graph;
+    }
+    throw std::runtime_error("Unsupported shader extension: " + narrow);
 }
 inline const wchar_t* extension(Kind k) {
     switch (k) {

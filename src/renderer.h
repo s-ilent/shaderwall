@@ -539,9 +539,9 @@ struct Renderer {
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);
+            if (slot) timing->end(ctx.Get(), slot);
             inputs.unbind(ctx.Get());
             if (lutBound) swcolor::DisplayLut::unbind(ctx.Get());
-            if (slot) timing->end(ctx.Get(), slot);
         }
     }
     // A resident phase never draws, so the identity set is written whenever the phase scope

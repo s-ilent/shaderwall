@@ -5,6 +5,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include "hdr_output.h"
+#include "d3d12_replay_policy.h"
 #include <chrono>
 #include <cstdint>
 #include <iostream>
@@ -99,21 +100,26 @@ struct Device {
         if (completed() < value) throw std::runtime_error("D3D12 fence did not complete");
     }
 };
-// Opt-in CPU stage profiling for the submission path. Off unless SHADERWALL_CPU_PROFILE=1, and it
-// only accumulates counters, so it cannot change submission behaviour.
+// Opt-in CPU stage profiling. Off unless SHADERWALL_CPU_PROFILE=1. ExecuteCommandLists is measured
+// separately on the recording and the replay path, because a previously submitted list is not
+// guaranteed to cost the same as a freshly recorded one.
 struct Profile {
     bool on = false;
-    uint64_t frames = 0;
+    uint64_t records = 0, hits = 0;
     double beginUs = 0, recordUs = 0, closeUs = 0, execUs = 0, signalUs = 0;
+    double execHitUs = 0, signalHitUs = 0;
     Profile() {
         wchar_t v[2]{};
         on = GetEnvironmentVariableW(L"SHADERWALL_CPU_PROFILE", v, 2) == 1 && v[0] == L'1';
     }
-    static uint64_t now() { return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
+    static uint64_t now() {
+        return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
     void report() const {
-        if (!on || !frames) return;
-        const auto per = [&](double v) { return v / double(frames); };
-        std::cout << "CPU profile over " << frames << " frames (us/frame): begin=" << per(beginUs) << " record=" << per(recordUs) << " close=" << per(closeUs) << " execute=" << per(execUs) << " signal=" << per(signalUs) << '\n';
+        if (!on || (!records && !hits)) return;
+        const auto per = [](double v, uint64_t n) { return n ? v / double(n) : 0.; };
+        std::cout << "CPU profile: records=" << records << " hits=" << hits << " (us/frame) begin=" << per(beginUs, records) << " record=" << per(recordUs, records) << " close=" << per(closeUs, records)
+                  << " execute=" << per(execUs, records) << " signal=" << per(signalUs, records) << " | replay execute=" << per(execHitUs, hits) << " signal=" << per(signalHitUs, hits) << '\n';
     }
 };
 // A frame slot owns one allocator and one list. The list must be closed before the allocator is
@@ -125,7 +131,7 @@ struct Frame {
     ComPtr<ID3D12GraphicsCommandList> list;
     uint64_t last = 0;
     bool recording = false;
-    bool dead = false;
+    bool dead = false, executable = false;
     explicit Frame(Device& gpu) {
         require(gpu.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "D3D12 allocator");
         require(gpu.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)), "D3D12 command list");
@@ -135,7 +141,8 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
     // False means the slot is unusable this frame; the caller skips the frame rather than stalling.
     bool begin(Device& gpu) {
-        if (dead || recording || gpu.completed() < last) return false;
+        if (!replay_ready(gpu.completed(), last, recording, dead)) return false;
+        executable = false;
         require(allocator->Reset(), "D3D12 allocator reset");
         require(list->Reset(allocator.Get(), nullptr), "D3D12 list reset");
         recording = true;
@@ -145,11 +152,30 @@ struct Frame {
         if (!recording) throw std::runtime_error("D3D12 frame is not recording");
         const auto closeStart = Profile::now();
         require(list->Close(), "D3D12 list close");
+        if (profile && profile->on) profile->closeUs += double(Profile::now() - closeStart) / 1000.;
+        recording = false;
+        executable = true;
+        return execute(gpu, profile, false);
+    }
+    // Do not reset either object: the closed list and allocator storage are
+    // still valid. The caller must protect mutable resource contents as well.
+    uint64_t replay(Device& gpu, Profile* profile = nullptr) {
+        if (!executable || !replay_ready(gpu.completed(), last, recording, dead))
+            throw std::runtime_error("D3D12 replay slot not ready");
+        return execute(gpu, profile, true);
+    }
+    void discard(Device& gpu) {
+        if (!begin(gpu)) throw std::runtime_error("D3D12 discard slot not ready");
+        require(list->Close(), "D3D12 discard close");
+        recording = false;
+    }
+
+  private:
+    uint64_t execute(Device& gpu, Profile* profile = nullptr, bool replayPath = false) {
         const auto execStart = Profile::now();
         ID3D12CommandList* lists[]{list.Get()};
         gpu.queue->ExecuteCommandLists(1, lists);
         const auto signalStart = Profile::now();
-        recording = false;
         try {
             last = gpu.signal();
         } catch (...) {
@@ -158,9 +184,14 @@ struct Frame {
         }
         if (profile && profile->on) {
             const auto end = Profile::now();
-            profile->closeUs += double(execStart - closeStart) / 1000.;
-            profile->execUs += double(signalStart - execStart) / 1000.;
-            profile->signalUs += double(end - signalStart) / 1000.;
+            const double exec = double(signalStart - execStart) / 1000., sig = double(end - signalStart) / 1000.;
+            if (replayPath) {
+                profile->execHitUs += exec;
+                profile->signalHitUs += sig;
+            } else {
+                profile->execUs += exec;
+                profile->signalUs += sig;
+            }
         }
         return last;
     }

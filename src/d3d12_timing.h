@@ -49,6 +49,17 @@ struct Timing {
             results.Reset();
         }
     }
+    // A recorded list has fixed query indices. A completed but unconsumed
+    // sample is still occupied; do not overwrite it on replay.
+    bool available(UINT index) const noexcept {
+        return valid && index < count && !slots[index].fence;
+    }
+    int start_fixed(ID3D12GraphicsCommandList* list, UINT index) {
+        if (!available(index)) throw std::logic_error("D3D12 replay timing slot occupied");
+        slots[index].passMask = 0;
+        list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * queriesPerSlot);
+        return static_cast<int>(index);
+    }
     int start(ID3D12GraphicsCommandList* list) {
         if (!valid) return -1;
         for (UINT i = 0; i < count; ++i) {

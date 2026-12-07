@@ -11,6 +11,7 @@
 #include "d3d12_graph.h"
 #include <climits>
 #include "d3d12_preview_policy.h"
+#include "d3d12_replay_policy.h"
 
 namespace sw12 {
 inline ComPtr<IDXGIAdapter1> monitor_adapter(const std::wstring& name) {
@@ -186,6 +187,31 @@ struct SingleRenderer {
         std::shared_ptr<Timing> timing;
     };
     FrameLeases<InFlight, Surface::count> leases;
+    struct Recorded {
+        ReplayPolicy policy;
+        // Hold the exact recorded resources even between executions. Reset the
+        // command list before releasing these references.
+        std::shared_ptr<Pipeline> pipeline;
+        std::shared_ptr<Lut> lut;
+        std::shared_ptr<Timing> timing;
+    };
+    std::array<Recorded, Surface::count> recorded{};
+    static bool replay_requested() noexcept {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_REPLAY", value, 2) == 1 && value[0] == L'1';
+    }
+    bool replayEnabled = replay_requested();
+    uint64_t replayRecords = 0, replayHits = 0, replayFallbacks = 0;
+    Profile profile;
+    void discard_recorded() {
+        // Caller has drained the queue. A swapchain replacement must not keep
+        // executable lists referencing the old backbuffers.
+        for (UINT i = 0; i < recorded.size(); ++i) {
+            if (!recorded[i].policy.valid) continue;
+            frames[i]->discard(gpu);
+            recorded[i] = {};
+        }
+    }
     unsigned lutBakes = 0;
     ComPtr<ID3D12Resource> upload;
     unsigned char* mapped = nullptr;
@@ -241,6 +267,9 @@ struct SingleRenderer {
         } catch (const std::exception& e) {
             std::cerr << "D3D12 teardown: " << e.what() << '\n';
         }
+        if (replayEnabled && (replayRecords || replayHits || replayFallbacks))
+            std::cout << "D3D12 replay: recorded=" << replayRecords << " reused=" << replayHits
+                      << " fallback=" << replayFallbacks << '\n';
         if (mapped) upload->Unmap(0, nullptr);
         composition.reset();
     }
@@ -362,7 +391,6 @@ struct SingleRenderer {
         // Print once per transport change. This is the only place the requested versus effective
         // surface, retained format, configured colour space and luminance level are all known.
         surfaceLogged = true;
-        record_identity();
         std::cout << "D3D12 surface: " << chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits) << '\n';
         // Identity context the comparison tool needs to attribute a run to a device, output and
         // display state rather than only to a bytecode hash.
@@ -412,6 +440,7 @@ struct SingleRenderer {
         // Signal after the last Present, not merely after the last draw.
         if (submittedWork) gpu.wait(gpu.signal());
         collect_completed();
+        discard_recorded();
         auto transform = [](UINT x, UINT y, UINT ox, UINT oy) { D2D_MATRIX_3X2_F m{}; m._11=float(ox)/x; m._22=float(oy)/y; return m; };
         try {
             require(composition->visual->SetContent(candidate->swap.Get()), "D3D12 replacement content");
@@ -607,103 +636,134 @@ struct SingleRenderer {
     void poll_timing(F f) {
         timing->poll(gpu, f, [](int, uint64_t, unsigned, double) {});
     }
-    // The comparison tool expects the whole bytecode identity set in every non-idle phase, and a
-    // resident phase never draws, so the set is written whenever the scope changes rather than
-    // only on the first draw.
-    // Opt-in CPU stage profile for the submission path, reported at teardown.
-    Profile profile;
-    void record_identity() {
-        if (!swbench::active) return;
-        // Rewriting identical bytes is accepted by the recorder, so this is safe to call before
-        // and after a shader load; marking the scope once would record an empty shader.
-        identityScope = swbench::active;
-        char adapter[256]{};
-        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
-        swbench::record("adapter.txt", adapter);
-        swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
-        swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
-        // A graph records its own per-pass sources and passes; writing an empty single-pass
-        // fallback here would conflict with them.
-        if (!wrappedPixel.empty()) swbench::record("wrapped-4.hlsl", wrappedPixel);
-        swbench::record("vertex.bin", vertex);
-        if (!pixel.empty()) swbench::record("pass-4.bin", pixel);
+    void update_native_constants(UINT index, const Constants& data) {
+        float date[4]{};
+        if (bindings.date) {
+            SYSTEMTIME t{};
+            GetLocalTime(&t);
+            date[0] = float(t.wYear);
+            date[1] = float(t.wMonth - 1);
+            date[2] = float(t.wDay);
+            date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
+        }
+        NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
     }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
-        record_identity();
+        // The comparison tool expects the whole bytecode identity set in every non-idle phase, not
+        // only in the phases that reload a shader, so the set is written once at first draw.
+        if (swbench::active && identityScope != swbench::active) {
+            identityScope = swbench::active;
+            char adapter[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+            swbench::record("adapter.txt", adapter);
+            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+            // A graph records its own per-pass sources; only the single-pass path has a wrapped
+            // pixel source here, and writing an empty one would conflict with it.
+            if (!wrappedPixel.empty()) swbench::record("wrapped-4.hlsl", wrappedPixel);
+            swbench::record("vertex.bin", vertex);
+            // A graph has no single pixel program: its passes are recorded individually by the
+            // graph recorder, so an empty fallback here would conflict with pass-4.bin.
+            if (!pixel.empty()) swbench::record("pass-4.bin", pixel);
+        }
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();
         if (offscreen && unread) throw std::runtime_error("Offscreen result not consumed");
         const UINT index = frame_index();
         auto& frame = *frames[index];
-        const auto beginStart = Profile::now();
-        if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
-        const auto recordStart = Profile::now();
-        if (profile.on) profile.beginUs += double(recordStart - beginStart) / 1000.;
-        collect_completed();
         auto* list = frame.list.Get();
         auto* back = offscreen ? offscreen->texture.Get() : chain->buffers[index].Get();
-        const auto view = offscreen ? offscreen->view() : chain->view(index);
-        const auto resting = offscreen ? offscreen->resting_state() : D3D12_RESOURCE_STATE_PRESENT;
-        // Capture the resources before recording; even a failed queue signal
-        // must not release objects referenced by executed commands.
-        leases.hold(index, {pipeline, lut, baker, graph, timing});
         const bool bake = lut && !lut->baked;
-        if (bake) baker->record(list, *lut);
-        transition(list, back, resting, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        if (graph) graph->initialize(list);
-        int slot = -1;
-        if (graph) {
-            slot = timing && phase >= 0 ? timing->start(list) : -1;
-            const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
-            graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
+        const bool timed = timing && timing->valid && phase >= 0;
+        const bool cacheable = replayEnabled && !graph && pipeline && !bake && (!timed || timing->available(index));
+        const ReplayKey key{pipeline.get(), lut.get(), timed ? timing.get() : nullptr, back};
+        auto& cache = recorded[index];
+        const bool reuse = cacheable && cache.policy.matches(key);
+        uint64_t recordStart = 0;
+        int slot = reuse && timed ? static_cast<int>(index) : -1;
+        if (reuse) {
+            // Check before writing the mapped upload memory, not just at submit.
+            if (!frame.executable || !replay_ready(gpu.completed(), frame.last, frame.recording, frame.dead))
+                throw std::runtime_error("D3D12 replay submitted without a free slot");
+            update_native_constants(index, data);
         } else {
-            float date[4]{};
-            if (bindings.date) {
-                SYSTEMTIME t{};
-                GetLocalTime(&t);
-                date[0] = float(t.wYear);
-                date[1] = float(t.wMonth - 1);
-                date[2] = float(t.wDay);
-                date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
+            const auto beginStart = Profile::now();
+            if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
+            recordStart = Profile::now();
+            if (profile.on) profile.beginUs += double(recordStart - beginStart) / 1000.;
+            cache = {}; // The old list has now been reset, so its owners can go.
+            collect_completed();
+            if (cacheable) {
+                // Retain before recording/ExecuteCommandLists, even on failure.
+                cache.pipeline = pipeline;
+                cache.lut = lut;
+                if (timed) cache.timing = timing;
+            } else {
+                leases.hold(index, {pipeline, lut, baker, graph, timing});
             }
-            NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
-            if (lut && !bake) lut->bind_heap(list);
-            list->SetGraphicsRootSignature(graphics_root(bindings.lut));
-            list->SetPipelineState(pipeline->Get());
-            if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
-            for (UINT i = 0; i < NativeLayout::Count; ++i)
-                list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
-            const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
-            const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
-            list->RSSetViewports(1, &vp);
-            list->RSSetScissorRects(1, &rect);
-            list->OMSetRenderTargets(1, &view, FALSE, nullptr);
-            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            // Bracket only the draw, which is the span the D3D11 path measures. Bracketing state
-            // setup as well would make a single-pass GPU time mean two different things across
-            // backends. The graph path above keeps its aggregate span deliberately.
-            slot = timing && phase >= 0 ? timing->start(list) : -1;
-            list->DrawInstanced(3, 1, 0, 0);
+            const auto view = offscreen ? offscreen->view() : chain->view(index);
+            const auto resting = offscreen ? offscreen->resting_state() : D3D12_RESOURCE_STATE_PRESENT;
+            if (!graph) update_native_constants(index, data);
+            if (bake) baker->record(list, *lut);
+            transition(list, back, resting, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (graph) graph->initialize(list);
+            if (graph && timed) slot = timing->start(list);
+            if (graph) {
+                const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
+                graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
+            } else {
+                if (lut && !bake) lut->bind_heap(list);
+                list->SetGraphicsRootSignature(graphics_root(bindings.lut));
+                list->SetPipelineState(pipeline->Get());
+                if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
+                for (UINT i = 0; i < NativeLayout::Count; ++i)
+                    list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
+                const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+                const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
+                list->RSSetViewports(1, &vp);
+                list->RSSetScissorRects(1, &rect);
+                list->OMSetRenderTargets(1, &view, FALSE, nullptr);
+                list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                // Match the D3D11 single-pass draw interval, not state recording.
+                if (timed) slot = cacheable ? timing->start_fixed(list, index) : timing->start(list);
+                list->DrawInstanced(3, 1, 0, 0);
+            }
             if (timing) timing->end(list, slot);
+            transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, resting);
+            if (offscreen && !offscreen->sampleOnly) offscreen->copy(list);
         }
-        transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, resting);
-        if (offscreen && !offscreen->sampleOnly) offscreen->copy(list);
         submittedWork = true;
         try {
-            if (profile.on) profile.recordUs += double(Profile::now() - recordStart) / 1000.;
-            last = frame.submit(gpu, &profile);
+            if (profile.on) {
+                if (reuse) {
+                    ++profile.hits;
+                } else {
+                    ++profile.records;
+                    profile.recordUs += double(Profile::now() - recordStart) / 1000.;
+                }
+            }
+            last = reuse ? frame.replay(gpu, &profile) : frame.submit(gpu, &profile);
         } catch (...) {
             shared->poisoned = true;
             throw;
         }
-        leases.submitted(index, last);
+        if (cacheable) {
+            if (reuse)
+                ++replayHits;
+            else {
+                cache.policy.recorded(key);
+                ++replayRecords;
+            }
+        } else {
+            leases.submitted(index, last);
+            if (replayEnabled) ++replayFallbacks;
+        }
         if (graph) graph->submitted(last);
         if (bake) {
             lut->baked = true;
             ++lutBakes;
         }
         if (timing) timing->submitted(slot, last, data.frame, phase);
-        if (profile.on) ++profile.frames;
         const auto before = Clock::now();
         if (offscreen) {
             unread = !offscreen->sampleOnly;

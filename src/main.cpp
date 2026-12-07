@@ -297,6 +297,7 @@ int wmain(int argc, wchar_t** argv) {
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
 #ifdef SW_D3D12_EXPERIMENT
         bool d3d12Debug = false;
+        double removeAfterSeconds = 0;
 #endif
         int repeats = 0, phaseSeconds = 60, warmup = 15;
         fs::path prefix;
@@ -333,6 +334,8 @@ int wmain(int argc, wchar_t** argv) {
 #ifdef SW_D3D12_EXPERIMENT
             else if (a == L"--d3d12-debug")
                 d3d12Debug = true;
+            else if (a == L"--d3d12-remove-device-after" && i + 1 < argc)
+                removeAfterSeconds = _wtof(argv[++i]);
 #endif
             else if (a == L"--stats")
                 stats = true;
@@ -912,6 +915,22 @@ int wmain(int argc, wchar_t** argv) {
                         reservedReady = true;
                     }
                     now = Clock::now();
+#ifdef SW_D3D12_EXPERIMENT
+                    // Validation-only fault injection. ID3D12Device5::RemoveDevice needs the debug
+                    // layer, fires once, and removes only this process's device, never a GPU reset.
+                    static const auto injectionStart = Clock::now();
+                    static bool injected = false;
+                    if (d3d12Debug && removeAfterSeconds > 0 && !injected && std::chrono::duration<double>(now - injectionStart).count() >= removeAfterSeconds) {
+                        injected = true;
+                        Microsoft::WRL::ComPtr<ID3D12Device5> device5;
+                        if (r && r->dev && SUCCEEDED(r->dev.As(&device5))) {
+                            std::cout << "Fault injection: removing the D3D12 device once\n";
+                            device5->RemoveDevice();
+                        } else {
+                            std::cout << "Fault injection skipped: ID3D12Device5 unavailable\n";
+                        }
+                    }
+#endif
                     if (gamePause.reasons(now)) continue;
                     if (benchmark && now - phaseStart >= std::chrono::seconds(phaseSeconds)) continue;
 #ifdef SW_D3D12_EXPERIMENT

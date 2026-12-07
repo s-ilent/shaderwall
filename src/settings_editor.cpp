@@ -2363,6 +2363,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.appearance.prefs.compact = !savedAppearance.compact;
                     if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
                     fixture.appearance = priorAppearance;
+                    // The restore guard must leave the fixture's own appearance
+                    // untouched: the reference members make the type non-copyable,
+                    // so this block is the only thing putting the fields back.
+                    if (!swtheme::same(fixture.appearance.prefs, fixture.appearance.saved))
+                        throw std::runtime_error("Appearance restore left the draft diverged from the saved state");
+                    if (fixture.appearance_dirty())
+                        throw std::runtime_error("Appearance restore left the preferences dirty");
                 }
                 // Drive the real frame path for Stop. The preview's view is recorded in
                 // the draw list and bound by the backend during RenderDrawData, so a

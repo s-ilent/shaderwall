@@ -147,3 +147,43 @@ patch generation without modification. Generated application tested on focused
 snippets copied from the inspected headers, not a complete checkout. Windows
 SDK/toolchain and direct Git network access are unavailable here. No remote
 commit or native result claimed.
+
+## Native validation record (integrated)
+
+Integrated at `9e6addf` on `renderer/d3d12`, after phases 1 to 9 and the
+bytecode identity work. Opt-in through `SHADERWALL_D3D12_REPLAY=1`, off by
+default, production backend unchanged.
+
+The generator was authored against `f055a86` and performs the single-pass
+timestamp alignment itself. That supersedes the alignment committed at
+`8fda6bf`, so `d3d12_device.h` and `d3d12_single.h` were restored to the
+authoring baseline before generating rather than hand-merging a rewrite of the
+draw path. The submission profiler from `013a869` was then re-applied and
+extended to report recording and hit frames separately.
+
+Ran on WARP and on the RTX 3090 Ti with the debug layer and GPU-based validation:
+
+| Gate | Result |
+| --- | --- |
+| d3d12_replay_policy_test | PASS, 262144 readiness cases |
+| d3d12_replay_test, WARP and hardware | PASS, byte parity, dynamic constants, timing fallback, rollback, HDR LUT, static cadence, 36 consumed timestamps |
+| d3d12_replay_dxc_test, WARP and hardware | PASS, same assertions for signed DXIL |
+
+Every earlier validator passes with replay off and on.
+
+### Measured cost of a replayed list
+
+The predicted saving assumed `ExecuteCommandLists` costs the same on a
+previously submitted list. It does not. Preview at 20 FPS, 160 frames, CPU under
+external load so the figures are indicative only:
+
+| path | frames | execute us | signal us | begin/record/close us |
+| --- | --- | --- | --- | --- |
+| record | 160 | 107.06 | 7.40 | 52.80 / 33.80 / 17.18 |
+| replay | 158 | 129.13 | 14.40 | not paid |
+
+`ExecuteCommandLists` is about 21% slower on a replayed list and the fence
+signal about twice the cost, so the gain comes from skipping reset, record and
+close. Per hit the total falls from about 218 us to about 143 us, roughly a
+third rather than the 41 to 43% predicted. Acceptance waits on a measurement
+with an idle GPU.

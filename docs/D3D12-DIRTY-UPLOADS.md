@@ -58,3 +58,35 @@ Four paired configurations, same binary and shader, alternate order: both disabl
 ## Local evidence
 
 Portable test (GCC C++17, warnings-as-errors, ASan+UBSan): 50,024 assertions passed. Exact whole-allocation comparisons across 20,000 randomized native updates and 30,000 graph updates, including shrinking/zero parameters, both slots, all graph passes, invalid input, toggling and rebinding. Synthetic 400-frame stream with only frame data changing: 13,440 vs 140,800 logical mapped store bytes, 1,592/2,000 blocks skipped, 90.45% lower counted stores. This is not a hardware benchmark. Python integration fixtures: 3 tests passed. No Windows compiler/GPU available in this environment; native test code, build wiring and application behavior are unvalidated. The generator was tested on focused fixtures, not a complete native checkout.
+
+## Native validation record (integrated)
+
+Integrated at `79185ff` on `renderer/d3d12`, after the replay experiment.
+Opt-in through `SHADERWALL_D3D12_DIRTY_UPLOADS=1`, off by default.
+
+Two integration problems had to be fixed. The generator emits CRLF because
+Python translates its Windows stdout while the sources are LF, so every hunk
+fails context; the patch is normalised to LF before applying, and the command in
+the Integrate section above produces the CRLF form on Windows. The generated
+`GraphUploads` member also landed in `Graph12`'s private section, blocking the
+native validator, so it is now public with no behavioural change.
+
+Ran with the debug layer and GPU-based validation:
+
+| Gate | Result |
+| --- | --- |
+| d3d12_dirty_upload_test | PASS, 50024 assertions, steady stores 13440 B against a 140800 B baseline |
+| d3d12_dirty_native_test, WARP and hardware | PASS, 78 complete image comparisons |
+| d3d12_dirty_dxc_test, WARP and hardware | PASS, 78 complete image comparisons |
+
+Fourteen earlier validators pass with the optimization both off and on.
+
+### Structural note for the measurement
+
+A replay hit pays no recording cost at all, so dirty uploads can only affect the
+constant-refresh write on the hit path, never the list build. The two
+optimizations are largely disjoint and their savings are not additive. Indicative
+single runs showed about a 3% submission improvement on the recording path and
+no improvement on the replay path, well inside noise. No performance claim is
+made and the optimization is not accepted until the A/B run happens with an idle
+GPU.

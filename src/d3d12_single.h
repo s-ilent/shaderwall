@@ -152,7 +152,9 @@ struct SingleRenderer {
     ComPtr<ID3D12Device> dev;
     DXGI_ADAPTER_DESC desc{};
     std::string monitorName, wrappedPixel;
-    bool identityRecorded = false;
+    // Identity is scoped per benchmark phase, and one renderer can outlive a phase, so the
+    // recorded marker is the scope it was written into rather than a one-shot flag.
+    const std::filesystem::path* identityScope = nullptr;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     UINT w, h;
     SurfaceFormat surface, requestedSurface;
@@ -606,8 +608,8 @@ struct SingleRenderer {
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         // The comparison tool expects the whole bytecode identity set in every non-idle phase, not
         // only in the phases that reload a shader, so the set is written once at first draw.
-        if (swbench::active && !identityRecorded) {
-            identityRecorded = true;
+        if (swbench::active && identityScope != swbench::active) {
+            identityScope = swbench::active;
             char adapter[256]{};
             WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
             swbench::record("adapter.txt", adapter);

@@ -51,7 +51,8 @@ struct Renderer {
     UINT w, h;
     DXGI_ADAPTER_DESC desc{};
     std::string vertexBytes, pixelBytes, wrappedPixel;
-    bool identityRecorded = false;
+    // Per-phase identity scopes can outlive a renderer, so track which scope was written.
+    const std::filesystem::path* identityScope = nullptr;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     std::unique_ptr<GpuTiming> timing;
     std::unique_ptr<swgraph::Graph> graph;
@@ -549,8 +550,8 @@ struct Renderer {
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         // Every non-idle phase must carry the full identity set, so write it once at first draw
         // rather than only in phases that reload a shader.
-        if (swbench::active && !identityRecorded) {
-            identityRecorded = true;
+        if (swbench::active && identityScope != swbench::active) {
+            identityScope = swbench::active;
             char adapter[256]{};
             WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
             swbench::record("adapter.txt", adapter);

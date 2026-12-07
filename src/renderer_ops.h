@@ -21,6 +21,11 @@ inline const DXGI_ADAPTER_DESC& adapter_desc(const Renderer& r) { return r.desc;
 inline HRESULT device_removed_reason(const Renderer& r) { return r.dev->GetDeviceRemovedReason(); }
 inline bool device_removed(const Renderer& r) { return FAILED(device_removed_reason(r)); }
 inline bool has_surface(const Renderer& r) { return bool(r.swap); }
+inline bool presented(const Renderer& r) { return r.cadence.presented; }
+inline void timing_reset(Renderer& r) { r.timing.reset(); }
+inline bool timing_valid(const Renderer& r) { return r.timing && r.timing->valid; }
+inline bool has_timing(const Renderer& r) { return bool(r.timing); }
+inline void enable_timing(Renderer& r) { r.timing = std::make_unique<GpuTiming>(r.dev.Get()); }
 inline void reset_timing_counters(Renderer& r) {
     if (!r.timing) return;
     r.timing->skipped = 0;
@@ -30,6 +35,11 @@ template <class F, class P>
 inline void poll_timing(Renderer& r, F f, P p) {
     if (r.timing) r.timing->poll(r.ctx.Get(), f, p);
 }
+template <class F>
+inline void poll_timing(Renderer& r, F f) {
+    if (r.timing) r.timing->poll(r.ctx.Get(), f);
+}
+inline bool has_graph(const Renderer& r) { return bool(r.graph); }
 #ifdef SW_D3D12_EXPERIMENT
 // --- Direct3D 12 ---
 inline const swstatic::Latch& cadence(const sw12::SingleRenderer& r) { return r.cadence; }
@@ -42,6 +52,11 @@ inline const DXGI_ADAPTER_DESC& adapter_desc(const sw12::SingleRenderer& r) { re
 inline HRESULT device_removed_reason(const sw12::SingleRenderer& r) { return r.dev->GetDeviceRemovedReason(); }
 inline bool device_removed(const sw12::SingleRenderer& r) { return FAILED(device_removed_reason(r)); }
 inline bool has_surface(const sw12::SingleRenderer& r) { return bool(r.chain); }
+inline bool presented(const sw12::SingleRenderer& r) { return r.cadence.presented; }
+inline void timing_reset(sw12::SingleRenderer& r) { r.timing.reset(); }
+inline bool timing_valid(const sw12::SingleRenderer& r) { return r.timing && r.timing->valid; }
+inline bool has_timing(const sw12::SingleRenderer& r) { return bool(r.timing); }
+inline void enable_timing(sw12::SingleRenderer& r) { r.enable_timing(); }
 inline void reset_timing_counters(sw12::SingleRenderer& r) {
     if (!r.timing) return;
     r.timing->skipped = 0;
@@ -51,6 +66,11 @@ template <class F, class P>
 inline void poll_timing(sw12::SingleRenderer& r, F f, P p) {
     if (r.timing) r.timing->poll(r.gpu, f, p);
 }
+template <class F>
+inline void poll_timing(sw12::SingleRenderer& r, F f) {
+    if (r.timing) r.timing->poll(r.gpu, f, [](auto&&...) {});
+}
+inline bool has_graph(const sw12::SingleRenderer& r) { return bool(r.graph); }
 inline ID3D12Device5* device5(sw12::SingleRenderer& r) {
     ComPtr<ID3D12Device5> out;
     if (r.dev && SUCCEEDED(r.dev.As(&out))) return out.Get();

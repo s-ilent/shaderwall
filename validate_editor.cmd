@@ -26,5 +26,15 @@ if not exist build\bin\fixtures\graph.json (
  exit /b 1
 )
 start "" /wait build\bin\ShaderWallSettings.exe --self-test-import || exit /b 1
-echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement, diagnostics mapping, library, offline imports, appearance presets and gallery cache. No desktop capture or settings changes.
+if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
+rem The page export pins its render epoch and fixture profile, so two exports of
+rem this build must be identical. This is the visual regression gate.
+if not exist build\validation\pages-a mkdir build\validation\pages-a
+if not exist build\validation\pages-b mkdir build\validation\pages-b
+del /q build\validation\pages-a\*.png 2>nul
+del /q build\validation\pages-b\*.png 2>nul
+start "" /wait build\bin\ShaderWallSettings.exe --export-pages build\validation\pages-a || exit /b 1
+start "" /wait build\bin\ShaderWallSettings.exe --export-pages build\validation\pages-b || exit /b 1
+"%SHADERWALL_PYTHON%" tools\compare_pages.py build\validation\pages-a build\validation\pages-b || exit /b 1
+echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement, diagnostics mapping, library, offline imports, appearance presets, gallery cache and reproducible page exports. No desktop capture or settings changes.
 exit /b 0

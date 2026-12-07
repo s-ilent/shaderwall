@@ -258,6 +258,10 @@ struct Editor {
     swdiag::History diagnosticHistory;
     unsigned diagnosticSlot = 0;
     bool diagnosticCollect = true, diagnosticLeaseActive = false;
+    // Render-time epoch. Production reads the system tick; the page export pins
+    // it so a rendering is reproducible and can be compared byte for byte.
+    std::optional<uint64_t> pinnedTick;
+    uint64_t tick_now() const { return pinnedTick.value_or(GetTickCount64()); }
     bool logRead = false, logReadFailed = false;
     std::optional<swlog::Tail> sessionLog;
     swlibrary::ImportJob importJob;
@@ -886,7 +890,7 @@ struct Editor {
                 diagnosticLeaseActive = packet->frame.collecting == 1;
             }
         }
-        auto tick = GetTickCount64();
+        auto tick = tick_now();
         auto palette = appearance.colors();
         bool connected = diagnosticText && swdiag::fresh(diagnosticHistory.last, tick);
         if (!connected) {
@@ -1101,7 +1105,7 @@ struct Editor {
                 label = p.name;
                 break;
             }
-        const auto now = GetTickCount64();
+        const auto now = tick_now();
         if (!swdiag::fresh(diagnosticHistory.last, now)) return {};
         std::optional<unsigned> result;
         for (unsigned i = 0; i < swdiag::maxOutputs; ++i) {
@@ -1962,7 +1966,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 AdjustWindowRect(&framed, WS_OVERLAPPEDWINDOW, FALSE);
                 SetWindowPos(hwnd, nullptr, 0, 0, framed.right - framed.left, framed.bottom - framed.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            auto probe = fs::temp_directory_path() / (L"ShaderWall-event-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".toml");
+            // A fixed name keeps the export reproducible: the General page prints this
+            // path. The self-test runs one process at a time and removes its probe.
+            auto probe = fs::temp_directory_path() / L"ShaderWall-event-selftest.toml";
+            struct ProbeCleanup {
+                fs::path path;
+                ~ProbeCleanup() {
+                    std::error_code ec;
+                    fs::remove(path, ec);
+                    fs::remove(fs::path(path.wstring() + L".other"), ec);
+                }
+            } probeCleanup{probe};
             HANDLE event = CreateEventW(nullptr, FALSE, FALSE, sweditor::event_name(probe).c_str());
             if (!event) throw std::runtime_error("Hidden profile event creation failed");
             bool notified = sweditor::notify(probe) && WaitForSingleObject(event, 0) == WAIT_OBJECT_0 && WaitForSingleObject(event, 0) == WAIT_TIMEOUT;
@@ -2177,7 +2191,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 f.rows[0].intervalMax = 51;
                 f.rows[0].intervalSamples = 10;
                 f.rows[0].state = swdiag::State::Rendering;
-                f.tick = GetTickCount64();
+                f.tick = fixture.tick_now();
                 if (!fixture.diagnosticHistory.ingest(f)) throw std::runtime_error("Layout fixture invalid");
                 const int fixturePages = static_cast<int>(fixture.build_pages().size());
                 for (int page = 0; page < fixturePages; ++page) {
@@ -2187,6 +2201,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 }
                 if (!exportDir.empty()) {
                     swlibrary::fs::create_directories(exportDir);
+                    // Pin the render epoch so the exported charts are reproducible. The
+                    // diagnostics panel and the seeded history both read it.
+                    fixture.pinnedTick = 1'000'000;
                     state.appearance.prefs.scale = std::clamp<double>(exportScale, .85, 1.5);
                     state.appearance.applied.reset();
                     fixture.displays = monitors();
@@ -2199,7 +2216,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.libraryLoaded = true;
                     if (!fixture.library.empty()) fixture.libraryBrowseFolder = fixture.library.front().folder;
                     fixture.diagnosticHistory.clear();
-                    const uint64_t nowTick = GetTickCount64();
+                    // A fixed epoch makes the exported chart reproducible; the samples are
+                    // synthesised, so nothing else depends on the real clock here.
+                    const uint64_t nowTick = fixture.tick_now();
                     const uint64_t start = nowTick - 119000;
                     for (int s = 0; s < 120; ++s) {
                         swdiag::Frame h;

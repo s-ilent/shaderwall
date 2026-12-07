@@ -230,10 +230,12 @@ static bool covered(const Monitor& monitor) {
 #include "defaults_config.h"
 #include "renderer.h"
 #include "cursor_win.h"
+#ifdef SW_D3D12_EXPERIMENT
+#include "d3d12_single.h"
+#endif
 #include "multi_controller.h"
 #include "version.h"
 #ifdef SW_D3D12_EXPERIMENT
-#include "d3d12_single.h"
 using SingleOutputRenderer = sw12::SingleRenderer;
 template <class F, class P>
 static void poll_single(SingleOutputRenderer& r, F f, P p) { r.timing->poll(r.gpu, f, p); }
@@ -248,13 +250,7 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "ShaderWall " SW_VERSION_LABEL "\n";
             return 0;
         }
-        if (swmulti_win::requested(argc, argv)) {
-#ifdef SW_D3D12_EXPERIMENT
-            throw std::runtime_error("D3D12 experiment supports explicit single-output runs only");
-#else
-            return swmulti_win::entry(argc, argv);
-#endif
-        }
+        if (swmulti_win::requested(argc, argv)) return swmulti_win::entry(argc, argv);
         fs::path config;
         bool noConfig = false, customConfig = false, saveSettings = false, printSettings = false;
         // Scan options that select the config before applying ordinary CLI overrides. Skip value operands.

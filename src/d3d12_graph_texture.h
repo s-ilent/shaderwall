@@ -1,5 +1,6 @@
 #pragma once
 #include "d3d12_graph_layout.h"
+#include "d3d12_shared_policy.h"
 #include "d3d12_timing.h"
 #include "d3d12_lut.h"
 #include "render_graph.h"
@@ -50,6 +51,17 @@ struct GraphTexture {
     GraphHeap srv, rtv, mipSrv;
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
     float time = 0;
+    // Asset initialization is published only after successful queue submission.
+    AssetPublication publication;
+    void submitted(uint64_t fence) noexcept {
+        if (asset) publication.publish(fence);
+    }
+    void collect(uint64_t completed) noexcept {
+        if (publication.retire_upload(completed)) {
+            staging.Reset();
+            footprints.clear();
+        }
+    }
     GraphTexture(Device& gpu, UINT width, UINT height, UINT faces, DXGI_FORMAT fmt, bool mips, bool isAsset)
         : w(width), h(height), slices(faces), levels(mip_count(w, h, mips)), format(fmt), asset(isAsset) {
         const bool render = !asset || levels > 1;

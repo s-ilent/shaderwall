@@ -40,6 +40,114 @@ swp::Package package() {
     p.passes = {a, b, image};
     return p;
 }
+// A tiny uncompressed 24-bit BMP, all four pixels red. WIC is the same
+// asset decoder used by production. The two declared assets are identical.
+std::string red_bmp() {
+    std::string bytes(70, '\0');
+    auto u16 = [&](size_t at, unsigned n) { for (unsigned i = 0; i < 2; ++i) bytes[at + i] = char(n >> (8 * i)); };
+    auto u32 = [&](size_t at, unsigned n) { for (unsigned i = 0; i < 4; ++i) bytes[at + i] = char(n >> (8 * i)); };
+    bytes[0] = 'B';
+    bytes[1] = 'M';
+    u32(2, 70);
+    u32(10, 54);
+    u32(14, 40);
+    u32(18, 2);
+    u32(22, 2);
+    u16(26, 1);
+    u16(28, 24);
+    u32(34, 16);
+    for (unsigned y = 0; y < 2; ++y)
+        for (unsigned x = 0; x < 2; ++x) bytes[54 + y * 8 + x * 3 + 2] = char(255);
+    return bytes;
+}
+void shared_graphs(sw12::Device& gpu, const std::string& vs) {
+    sw12::GraphShared shared;
+    auto p = package();
+    p.assets = {{2, 2, {red_bmp()}}, {2, 2, {red_bmp()}}};
+    auto& image = p.passes.back();
+    image.channels[2] = {2, 0, 2, 0};
+    image.channels[3] = {2, 1, 2, 0};
+    image.code = shader(R"(
+Texture2D<float4> asset0 : register(t5); SamplerState sc : register(s5);
+Texture2D<float4> asset1 : register(t6); SamplerState sd : register(s6);
+float4 main(float4 p:SV_Position):SV_Target {
+    return float4(A.SampleLevel(sa,float2(.5,.5),2).r+asset0.SampleLevel(sc,float2(.5,.5),1).r+asset1.SampleLevel(sd,float2(.5,.5),1).r,
+        B.Load(int3(0,0,0)).r,channelTime.x,iFrame);
+})");
+    sw12::Graph12 a(gpu, side, side, p, vs, DXGI_FORMAT_R32G32B32A32_FLOAT, &shared);
+    sw12::Graph12 b(gpu, side, side, p, vs, DXGI_FORMAT_R32G32B32A32_FLOAT, &shared);
+    expect(shared.assets.count() == 1 && shared.assets.hit_count() == 3, "Immutable assets not shared");
+    expect(shared.pipelines.count() == 3 && shared.pipelines.hit_count() == 3, "Graph PSOs not shared");
+    struct Output {
+        sw12::GraphTexture image;
+        sw12::Frame command;
+        ComPtr<ID3D12Resource> read;
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
+        UINT64 bytes = 0;
+        unsigned frame = 0;
+        float a = 0, b = 0;
+        explicit Output(sw12::Device& gpu) : image(gpu, side, side, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, false, false), command(gpu) {
+            const auto desc = image.texture->GetDesc();
+            gpu.device->GetCopyableFootprints(&desc, 0, 1, 0, &fp, nullptr, nullptr, &bytes);
+            read = sw12::buffer(gpu, bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+        }
+        uint64_t submit(sw12::Device& gpu, sw12::Graph12& graph, float origin) {
+            expect(command.begin(gpu), "Shared output frame still busy");
+            auto* list = command.list.Get();
+            graph.initialize(list);
+            if (frame) sw12::transition(list, image.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            swgraph::Frame input{float(side), float(side), 1, origin + float(frame) * .25f, .25f, frame, {0, 0}};
+            graph.record(list, frame % 2, input, image.rtv.cpu(0), swcolor::shader_info(swcolor::preview_display()), {}, {}, nullptr);
+            sw12::transition(list, image.texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+            src.pResource = image.texture.Get();
+            src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            dst.pResource = read.Get();
+            dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            dst.PlacedFootprint = fp;
+            list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+            const auto fence = command.submit(gpu);
+            graph.submitted(fence);
+            return fence;
+        }
+        void check_result(sw12::Device& gpu, sw12::Graph12& graph) {
+            graph.collect(gpu.completed());
+            a = a + b + 1;
+            b = a * 2;
+            const float expected[]{a + 2, b, float(frame) * .25f, float(frame)};
+            const D3D12_RANGE range{0, static_cast<SIZE_T>(bytes)}, noWrite{0, 0};
+            void* raw = nullptr;
+            require(read->Map(0, &range, &raw), "Shared output readback");
+            bool match = true;
+            for (UINT y = 0; y < side; ++y)
+                for (UINT x = 0; x < side; ++x)
+                    for (UINT c = 0; c < 4; ++c) {
+                        float v;
+                        std::memcpy(&v, static_cast<const unsigned char*>(raw) + fp.Offset + UINT64(y) * fp.Footprint.RowPitch + x * 16 + c * 4, 4);
+                        match &= v == expected[c];
+                    }
+            read->Unmap(0, &noWrite);
+            expect(match, "Shared graph asset, feedback or time mismatch");
+            ++frame;
+        }
+    };
+    Output first(gpu), second(gpu);
+    for (unsigned i = 0; i < 6; ++i) {
+        auto fence = first.submit(gpu, a, 5.f);
+        // Submit B before waiting for A, exercising reuse of an asset whose
+        // initial upload has been queued, but may not have completed.
+        if (i % 2 == 0) {
+            auto next = second.submit(gpu, b, 12.f);
+            expect(next > fence, "Nonmonotonic shared queue timeline");
+            fence = next;
+        }
+        gpu.wait(fence);
+        first.check_result(gpu, a);
+        if (i % 2 == 0) second.check_result(gpu, b);
+    }
+    expect(first.frame == 6 && second.frame == 3, "Shared graph cadence mismatch");
+    std::cout << "D3D12 shared graph PASS: 2 independent graphs, 9 frames, 2304 component comparisons, shared PSOs and sRGB mipmapped asset\n";
+}
 void debug_errors(sw12::Device& gpu) {
     ComPtr<ID3D12InfoQueue> q;
     require(gpu.device.As(&q), "Graph debug queue");
@@ -152,6 +260,7 @@ int main(int argc, char** argv) {
             expect(match, "Graph feedback/mip/channel time mismatch");
         }
         expect(timedFrames == 6 && timedPasses == 18 && timing.rejected == 0, "Graph timestamps missing");
+        shared_graphs(gpu, vsCode);
         if (debug) debug_errors(gpu);
         std::cout << "D3D12 graph PASS: 6 frames, self/later feedback, current earlier pass, mip sampling, channel time, 1536 component comparisons, 18 pass timings\n";
         return 0;

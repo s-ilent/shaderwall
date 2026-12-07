@@ -159,6 +159,11 @@ pub fn build(b: *std.Build) void {
             .sources = &.{"tests/d3d12_graph_layout_test.cpp"},
         });
         testProgram(b, target, optimize, .{
+            .name = "d3d12_shared_policy_test",
+            .out_name = "d3d12_shared_policy_test.exe",
+            .sources = &.{"tests/d3d12_shared_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
             .name = "d3d12_graph_test",
             .out_name = "d3d12_graph_test.exe",
             .sources = &.{"tests/d3d12_graph_test.cpp"},

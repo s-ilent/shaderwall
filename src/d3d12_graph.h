@@ -77,6 +77,33 @@ float4 main(float4 p:SV_Position):SV_Target {
         if (tex.levels > 1) tex.mips(list, root.Get(), states.at(tex.format).Get());
     }
 };
+// Device-local immutable resources; one render thread and one direct queue.
+struct GraphShared {
+    using Pipeline = ComPtr<ID3D12PipelineState>;
+    ComPtr<ID3D12RootSignature> root;
+    swimmutable::Cache<Pipeline> pipelines;
+    swimmutable::Cache<GraphTexture> assets;
+    std::weak_ptr<GraphMipPipeline> mipper;
+    ID3D12RootSignature* signature(Device& gpu) {
+        if (!root) root = graph_root(gpu);
+        return root.Get();
+    }
+    std::shared_ptr<Pipeline> acquire(Device& gpu, const std::string& vs, const std::string& ps, DXGI_FORMAT fmt) {
+        auto* sig = signature(gpu);
+        std::string key(reinterpret_cast<const char*>(&fmt), sizeof(fmt));
+        const auto vertexBytes = vs.size();
+        key.append(reinterpret_cast<const char*>(&vertexBytes), sizeof(vertexBytes));
+        key += vs;
+        key += ps;
+        return pipelines.get(std::move(key), [&] { return single_pipeline(gpu, sig, vs, ps, fmt); });
+    }
+    std::shared_ptr<GraphMipPipeline> acquire_mipper(Device& gpu) {
+        if (auto old = mipper.lock()) return old;
+        auto next = std::make_shared<GraphMipPipeline>(gpu);
+        mipper = next;
+        return next;
+    }
+};
 class Graph12 {
     Device& gpu;
     UINT w, h;
@@ -88,25 +115,26 @@ class Graph12 {
         UINT id;
         std::array<swp::Channel, 4> channels;
         swgraph::Binding binding;
-        ComPtr<ID3D12PipelineState> pipeline;
+        std::shared_ptr<GraphShared::Pipeline> pipeline;
     };
     std::array<Buffer, 4> buffers;
-    std::vector<std::unique_ptr<GraphTexture>> assets;
+    std::vector<std::shared_ptr<GraphTexture>> assets;
+    GraphShared local;
+    GraphShared& shared;
     std::vector<Pass> passes;
     ComPtr<ID3D12RootSignature> root;
-    std::unique_ptr<GraphMipPipeline> mipper;
+    std::shared_ptr<GraphMipPipeline> mipper;
     std::string imageCode;
     GraphHeap descriptors, samplers;
     ComPtr<ID3D12Resource> upload;
     unsigned char* mapped = nullptr;
     uint32_t frame = 0;
     float origin = 0;
-    uint64_t initialFence = 0;
     bool initialized = false;
     GraphBudget budget;
     void prepare_mips(GraphTexture& tex, const std::string& vs) {
         if (tex.levels == 1) return;
-        if (!mipper) mipper = std::make_unique<GraphMipPipeline>(gpu);
+        if (!mipper) mipper = shared.acquire_mipper(gpu);
         mipper->add(gpu, vs, tex.format);
     }
     void generate(ID3D12GraphicsCommandList* list, GraphTexture& tex) {
@@ -129,15 +157,15 @@ class Graph12 {
   public:
     swgraph::Binding bindings{};
     std::array<bool, 5> ids{};
-    Graph12(Device& device, UINT width, UINT height, const swp::Package& package, const std::string& vs, DXGI_FORMAT imageFormat) : gpu(device), w(width), h(height) {
-        root = graph_root(gpu);
+    Graph12(Device& device, UINT width, UINT height, const swp::Package& package, const std::string& vs, DXGI_FORMAT imageFormat, GraphShared* cache = nullptr) : gpu(device), w(width), h(height), shared(cache ? *cache : local) {
+        root = shared.signature(gpu);
         const auto plan = swp::plan(package);
         std::array<bool, 20> used{}, mips{};
         // Validate all shaders and create PSOs before allocating graph textures.
         for (const auto& p : package.passes) {
             if (swshader::container(p.code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 graph requires SM5 DXBC");
             Pass q{p.id, p.channels, swgraph::inspect(p, package.schema), {}};
-            q.pipeline = single_pipeline(gpu, root.Get(), vs, p.code, p.id == 4 ? imageFormat : swgraph::dxgi_format(p.format));
+            q.pipeline = shared.acquire(gpu, vs, p.code, p.id == 4 ? imageFormat : swgraph::dxgi_format(p.format));
             ids[p.id] = true;
             bindings.date |= q.binding.date;
             bindings.parameters |= q.binding.parameters;
@@ -176,14 +204,20 @@ class Graph12 {
             for (size_t i = 0; i < assets.size(); ++i)
                 if (used[i]) {
                     const auto& a = package.assets[i];
-                    auto first = swgraph::decode(factory.Get(), a.faces[0], (a.flags & 1) != 0);
-                    if (a.kind == 3 && first.w != first.h) throw std::runtime_error("Cubemap faces must be square");
                     const auto n = static_cast<UINT>(a.faces.size());
-                    budget.add(first.w, first.h, 4, n, mips[i]);
-                    auto tex = std::make_unique<GraphTexture>(gpu, first.w, first.h, n, (a.flags & 2) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, mips[i], true);
-                    tex->upload_faces(gpu, factory.Get(), a, std::move(first));
-                    prepare_mips(*tex, vs);
-                    assets[i] = std::move(tex);
+                    bool created = false;
+                    auto load = [&] {
+                        auto first = swgraph::decode(factory.Get(), a.faces[0], (a.flags & 1) != 0);
+                        if (a.kind == 3 && first.w != first.h) throw std::runtime_error("Cubemap faces must be square");
+                        budget.add(first.w, first.h, 4, n, mips[i]);
+                        GraphTexture tex(gpu, first.w, first.h, n, (a.flags & 2) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, mips[i], true);
+                        tex.upload_faces(gpu, factory.Get(), a, std::move(first));
+                        created = true;
+                        return tex;
+                    };
+                    assets[i] = swgraph::cacheable_asset(a) ? shared.assets.get(swgraph::asset_key(a, mips[i]), load) : std::make_shared<GraphTexture>(load());
+                    if (!created) budget.add(assets[i]->w, assets[i]->h, 4, n, mips[i]);
+                    prepare_mips(*assets[i], vs);
                 }
         }
         descriptors = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, GraphLayout::frames * GraphLayout::passes * 6, true);
@@ -212,35 +246,36 @@ class Graph12 {
     }
     Graph12(const Graph12&) = delete;
     Graph12& operator=(const Graph12&) = delete;
-    ComPtr<ID3D12PipelineState> prepare_image(const std::string& vs, DXGI_FORMAT fmt) { return single_pipeline(gpu, root.Get(), vs, imageCode, fmt); }
-    void replace_image(ComPtr<ID3D12PipelineState> p) noexcept { passes.back().pipeline = std::move(p); }
+    std::shared_ptr<GraphShared::Pipeline> prepare_image(const std::string& vs, DXGI_FORMAT fmt) { return shared.acquire(gpu, vs, imageCode, fmt); }
+    void replace_image(std::shared_ptr<GraphShared::Pipeline> p) noexcept { passes.back().pipeline = std::move(p); }
     void initialize(ID3D12GraphicsCommandList* list) {
         if (initialized) return;
         for (auto& b : buffers)
             for (auto& t : b.tex)
                 if (t) t->initialize(list);
-        for (auto& a : assets)
-            if (a) {
-                a->initialize(list);
-                generate(list, *a);
+        // A package may contain duplicate immutable assets. Record each once,
+        // even if multiple asset indices resolve to the same cache entry.
+        for (size_t i = 0; i < assets.size(); ++i)
+            if (assets[i] && assets[i]->publication.needs_recording()) {
+                bool duplicate = false;
+                for (size_t j = 0; j < i; ++j) duplicate |= assets[j] == assets[i];
+                if (!duplicate) {
+                    assets[i]->initialize(list);
+                    generate(list, *assets[i]);
+                }
             }
     }
     void submitted(uint64_t fence) noexcept {
         if (!initialized) {
+            for (auto& a : assets)
+                if (a) a->submitted(fence);
             initialized = true;
-            initialFence = fence;
         }
         ++frame;
     }
     void collect(uint64_t completed) noexcept {
-        if (initialFence && completed != UINT64_MAX && completed >= initialFence) {
-            for (auto& a : assets)
-                if (a) {
-                    a->staging.Reset();
-                    a->footprints.clear();
-                }
-            initialFence = 0;
-        }
+        for (auto& a : assets)
+            if (a) a->collect(completed);
     }
     void record(ID3D12GraphicsCommandList* list, UINT slot, swgraph::Frame input, D3D12_CPU_DESCRIPTOR_HANDLE image,
         const swcolor::DisplayInfo& display, const std::vector<swparam::Slot>& values, swparam::Cursor cursor, const Lut* lut, Timing* timing = nullptr, int query = -1) {
@@ -315,7 +350,7 @@ class Graph12 {
             ID3D12DescriptorHeap* heaps[]{descriptors.heap.Get(), samplers.heap.Get()};
             list->SetDescriptorHeaps(2, heaps);
             list->SetGraphicsRootSignature(root.Get());
-            list->SetPipelineState(p.pipeline.Get());
+            list->SetPipelineState(p.pipeline->Get());
             for (UINT i = 0; i < GraphLayout::blocks; ++i) list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + GraphLayout::offset(slot, p.id, i));
             list->SetGraphicsRootDescriptorTable(6, descriptors.gpu_handle(base));
             list->SetGraphicsRootDescriptorTable(7, samplers.gpu_handle(p.id * 4));

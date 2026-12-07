@@ -64,9 +64,33 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
     desc.pStaticSamplers = useLut ? samplers : nullptr;
     return make_root(gpu, desc);
 }
+// One instance per adapter LUID. All owners are serialized on the same
+// controller thread; output-local command lists never share mutable state.
+struct AdapterGpu : Device {
+    using Pipeline = ComPtr<ID3D12PipelineState>;
+    ComPtr<ID3D12RootSignature> root, lutRoot;
+    std::string vertex;
+    swimmutable::Cache<Pipeline> pipelines;
+    LutCache lutCache;
+    GraphShared graphs;
+    bool debugEnabled, poisoned = false;
+    static IDXGIAdapter1* configure_debug(IDXGIAdapter1* adapter, bool debug) {
+        static bool enabled = false;
+        if (!debug || enabled) return adapter;
+        ComPtr<ID3D12Debug> layer;
+        require(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)), "D3D12 debug layer");
+        layer->EnableDebugLayer();
+        enabled = true;
+        return adapter;
+    }
+    explicit AdapterGpu(IDXGIAdapter1* adapter, bool debug = false, bool warp = false)
+        : Device(configure_debug(adapter, debug), warp, false), root(single_root(*this, false)),
+          vertex(compile_bytes(swnative::vertexSource, "vs_5_0")), debugEnabled(debug) {}
+};
 struct SingleRenderer {
     using SurfaceFormat = swcolor::SurfaceFormat;
-    Device gpu;
+    std::shared_ptr<AdapterGpu> shared;
+    Device& gpu;
     ComPtr<ID3D12Device> dev;
     DXGI_ADAPTER_DESC desc{};
     ComPtr<IDXGIAdapter3> memoryAdapter;
@@ -74,18 +98,20 @@ struct SingleRenderer {
     SurfaceFormat surface, requestedSurface;
     HANDLE ready = nullptr;
     swstatic::Latch cadence;
-    std::unique_ptr<Timing> timing;
+    std::shared_ptr<Timing> timing;
+    bool instrumented = false, adaptive = false;
+    struct CompositionLost : std::runtime_error {
+        using std::runtime_error::runtime_error;
+    };
     std::unique_ptr<Surface> chain;
     std::unique_ptr<Composition> composition;
     std::array<std::unique_ptr<Frame>, Surface::count> frames;
     Event slotEvent;
     uint64_t armed = 0, last = 0;
-    ComPtr<ID3D12RootSignature> root, lutRoot;
+    UINT outputWidth, outputHeight;
     using Pipeline = ComPtr<ID3D12PipelineState>;
     std::shared_ptr<Pipeline> pipeline;
     std::shared_ptr<Graph12> graph;
-    swimmutable::Cache<Pipeline> pipelines;
-    LutCache lutCache;
     std::shared_ptr<Lut> lut;
     std::shared_ptr<LutBaker> baker;
     struct InFlight {
@@ -93,12 +119,14 @@ struct SingleRenderer {
         std::shared_ptr<Lut> lut;
         std::shared_ptr<LutBaker> baker;
         std::shared_ptr<Graph12> graph;
+        std::shared_ptr<Timing> timing;
     };
     FrameLeases<InFlight, Surface::count> leases;
     unsigned lutBakes = 0;
     ComPtr<ID3D12Resource> upload;
     unsigned char* mapped = nullptr;
-    std::string vertex, pixel;
+    const std::string& vertex;
+    std::string pixel;
     swparam::Schema schema;
     std::vector<swparam::Slot> values;
     swparam::Cursor cursor{};
@@ -112,18 +140,21 @@ struct SingleRenderer {
     static_assert(sizeof(Constants) == 32 && sizeof(swparam::Cursor) == 16 && sizeof(swcolor::DisplayInfo) == 32);
 
     SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug)
-        : gpu(monitor_adapter(monitor).Get(), false, debug), dev(gpu.device), w(width), h(height), surface(format), requestedSurface(format), debugEnabled(debug) {
+        : SingleRenderer(hwnd, width, height, outputW, outputH, instrument, format, std::make_shared<AdapterGpu>(monitor_adapter(monitor).Get(), debug), adaptive) {}
+    SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {})
+        : shared(std::move(owner)), gpu(*shared), dev(gpu.device), w(width), h(height), surface(format), requestedSurface(format),
+          instrumented(instrument), adaptive(useAdaptive), outputWidth(outputW), outputHeight(outputH), vertex(shared->vertex), debugEnabled(shared->debugEnabled) {
         require(gpu.adapter->GetDesc(&desc), "D3D12 adapter description");
         if (instrument) gpu.adapter.As(&memoryAdapter);
-        chain = std::make_unique<Surface>(gpu, w, h, format);
+        const bool stageOnly = bool(prepared);
+        chain = prepared ? std::move(prepared) : std::make_unique<Surface>(gpu, w, h, format);
         surface = chain->actual;
         ready = chain->ready;
-        root = single_root(gpu, false);
-        vertex = compile_bytes(swnative::vertexSource, "vs_5_0");
+        if (stageOnly) return; // No frame resources are needed for staging shader state.
         for (auto& frame : frames) frame = std::make_unique<Frame>(gpu);
         upload = buffer(gpu, NativeLayout::bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-        if (instrument || adaptive) timing = std::make_unique<Timing>(gpu);
-        composition = std::make_unique<Composition>(hwnd, *chain, w, h, outputW, outputH);
+        if (instrument || adaptive) timing = std::make_shared<Timing>(gpu);
+        if (hwnd) composition = std::make_unique<Composition>(hwnd, *chain, w, h, outputW, outputH);
         const D3D12_RANGE noRead{0, 0};
         void* ptr = nullptr;
         require(upload->Map(0, &noRead, &ptr), "D3D12 native constants map");
@@ -173,9 +204,9 @@ struct SingleRenderer {
         return cadence.needs_frame(continuous);
     }
     ID3D12RootSignature* graphics_root(bool useLut) {
-        if (!useLut) return root.Get();
-        if (!lutRoot) lutRoot = single_root(gpu, true);
-        return lutRoot.Get();
+        if (!useLut) return shared->root.Get();
+        if (!shared->lutRoot) shared->lutRoot = single_root(gpu, true);
+        return shared->lutRoot.Get();
     }
     std::shared_ptr<Pipeline> acquire_pipeline(const std::string& code, DXGI_FORMAT format, bool useLut) {
         auto* signature = graphics_root(useLut);
@@ -184,13 +215,13 @@ struct SingleRenderer {
         std::string key(reinterpret_cast<const char*>(&format), sizeof(format));
         key.push_back(useLut ? 1 : 0);
         key += code;
-        return pipelines.get(std::move(key), [&] { return single_pipeline(gpu, signature, vertex, code, format); });
+        return shared->pipelines.get(std::move(key), [&] { return single_pipeline(gpu, signature, vertex, code, format); });
     }
     std::shared_ptr<Lut> acquire_lut(const swcolor::DisplayInfo& info, const shader_source::Bindings& binding) {
         if (!binding.lut) return {};
         const auto key = swcolor::lut_bake_target(info, binding.lutSlot);
         if (lut && swcolor::same_lut_bake_target(lut->key, key)) return lut;
-        return lutCache.acquire(gpu, info, binding.lutSlot);
+        return shared->lutCache.acquire(gpu, info, binding.lutSlot);
     }
     double vram() const {
         DXGI_QUERY_VIDEO_MEMORY_INFO i{};
@@ -236,45 +267,89 @@ struct SingleRenderer {
         lut = std::move(nextLut);
         cadence.presented = false;
     }
-    // All replacement resources are prepared before changing the composition
-    // visual. The single-output prototype drains only on reconfiguration.
-    bool apply_presentation(const swcolor::Presentation& target, UINT outputW, UINT outputH) {
-        (void)outputW;
-        (void)outputH;
-        const auto request = target.format();
-        const bool changed = request != requestedSurface;
-        if (changed) {
-            auto candidate = std::make_unique<Surface>(gpu, w, h, swcolor::surface_attempt(requestedSurface, surface, request));
-            auto nextPipeline = graph ? std::shared_ptr<Pipeline>{} : acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
-            auto nextImage = graph ? graph->prepare_image(vertex, target_format(*candidate)) : Pipeline{};
-            auto nextDisplay = swcolor::shader_info(target.display);
-            nextDisplay.padding[1] = displayInfo.padding[1];
-            nextDisplay.encoding = swcolor::surface_encoding(candidate->actual);
-            auto nextLut = acquire_lut(nextDisplay, bindings);
-            // Presentation owns old buffers outside our fence timeline; keep
-            // the conservative drain for surface changes, not shader reloads.
-            if (submittedWork) gpu.wait(gpu.signal());
-            collect_completed();
-            try {
-                require(composition->visual->SetContent(candidate->swap.Get()), "D3D12 replacement content");
-                require(composition->device->Commit(), "D3D12 replacement commit");
-            } catch (...) {
-                const auto content = composition->visual->SetContent(chain->swap.Get());
-                const auto commit = composition->device->Commit();
-                if (FAILED(content) || FAILED(commit)) throw std::runtime_error("D3D12 cannot restore composition after failed replacement");
-                throw;
-            }
-            chain.swap(candidate);
-            pipeline.swap(nextPipeline);
-            if (graph) graph->replace_image(std::move(nextImage));
-            displayInfo = nextDisplay;
-            lut = std::move(nextLut);
-            surface = chain->actual;
-            requestedSurface = request;
-            ready = chain->ready;
-            cadence.presented = false;
+    bool presentation_changed(const swcolor::Presentation& target) const noexcept { return target.format() != requestedSurface; }
+    // Stage shader state without creating a second composition target. Surface
+    // replacement remains a controlled drain; ordinary shader loads never wait.
+    void reconfigure(UINT width, UINT height, UINT outW, UINT outH, SurfaceFormat request,
+        const shader_source::Loaded* shader, const swparam::Overrides* overrides = nullptr,
+        const swcolor::DisplayDescription* display = nullptr) {
+        if (graph && (width != w || height != h) && !shader) throw std::runtime_error("Graph resize requires its source");
+        auto candidate = std::make_unique<Surface>(gpu, width, height, swcolor::surface_attempt(requestedSurface, surface, request));
+        std::unique_ptr<SingleRenderer> staged;
+        auto nextDisplay = display ? swcolor::shader_info(*display) : displayInfo;
+        nextDisplay.encoding = swcolor::surface_encoding(candidate->actual);
+        nextDisplay.padding[1] = displayInfo.padding[1];
+        std::shared_ptr<Pipeline> nextPipeline, nextImage;
+        std::shared_ptr<Lut> nextLut;
+        std::vector<swparam::Slot> nextValues;
+        if (shader) {
+            // Reuse the already-created surface instead of allocating another.
+            staged = std::make_unique<SingleRenderer>(nullptr, width, height, outW, outH, false, request, shared, false, std::move(candidate));
+            staged->displayInfo = nextDisplay;
+            staged->exposureEV = exposureEV;
+            staged->load_prepared(*shader, overrides ? *overrides : swparam::Overrides{});
+            candidate = std::move(staged->chain);
+        } else {
+            if (graph)
+                nextImage = graph->prepare_image(vertex, target_format(*candidate));
+            else
+                nextPipeline = acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
+            nextLut = acquire_lut(nextDisplay, bindings);
+            if (overrides) nextValues = swparam::pack_overrides(schema, *overrides);
         }
-        set_display(target.display);
+        // Signal after the last Present, not merely after the last draw.
+        if (submittedWork) gpu.wait(gpu.signal());
+        collect_completed();
+        auto transform = [](UINT x, UINT y, UINT ox, UINT oy) { D2D_MATRIX_3X2_F m{}; m._11=float(ox)/x; m._22=float(oy)/y; return m; };
+        try {
+            require(composition->visual->SetContent(candidate->swap.Get()), "D3D12 replacement content");
+            require(composition->visual->SetTransform(transform(width, height, outW, outH)), "D3D12 replacement transform");
+            require(composition->device->Commit(), "D3D12 replacement commit");
+        } catch (...) {
+            const auto content = composition->visual->SetContent(chain->swap.Get());
+            const auto matrix = composition->visual->SetTransform(transform(w, h, outputWidth, outputHeight));
+            const auto commit = composition->device->Commit();
+            if (FAILED(content) || FAILED(matrix) || FAILED(commit)) throw CompositionLost("D3D12 cannot restore composition after failed replacement");
+            throw;
+        }
+        chain.swap(candidate);
+        w = width;
+        h = height;
+        outputWidth = outW;
+        outputHeight = outH;
+        surface = chain->actual;
+        requestedSurface = request;
+        ready = chain->ready;
+        if (staged) {
+            pipeline.swap(staged->pipeline);
+            graph.swap(staged->graph);
+            lut.swap(staged->lut);
+            baker.swap(staged->baker);
+            pixel.swap(staged->pixel);
+            std::swap(schema, staged->schema);
+            values.swap(staged->values);
+            bindings = staged->bindings;
+            cursor = {};
+            cadence = staged->cadence;
+            displayInfo = staged->displayInfo;
+        } else {
+            if (graph)
+                graph->replace_image(std::move(nextImage));
+            else
+                pipeline.swap(nextPipeline);
+            lut = std::move(nextLut);
+            displayInfo = nextDisplay;
+            if (overrides) values.swap(nextValues);
+        }
+        cursor = {};
+        cadence.presented = false;
+    }
+    bool apply_presentation(const swcolor::Presentation& target, UINT outputW, UINT outputH) {
+        const bool changed = presentation_changed(target);
+        if (changed)
+            reconfigure(w, h, outputW, outputH, target.format(), nullptr, nullptr, &target.display);
+        else
+            set_display(target.display);
         return changed;
     }
     void install(std::string code, swparam::Schema nextSchema, const swparam::Overrides& overrides, bool native) {
@@ -285,7 +360,7 @@ struct SingleRenderer {
         collect_completed();
         auto nextPipeline = acquire_pipeline(code, target_format(*chain), nextBindings.lut);
         auto nextLut = acquire_lut(displayInfo, nextBindings);
-        auto nextBaker = nextBindings.lut ? lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
+        auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
         const bool isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
         // A failed compile, reflection or PSO creation never replaces the old shader.
         // The old PSO, texture, descriptor heap and compute pipeline remain
@@ -320,11 +395,11 @@ struct SingleRenderer {
             auto nextSchema = package.schema;
             auto nextValues = swparam::pack_overrides(nextSchema, overrides);
             collect_completed();
-            auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(*chain));
+            auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(*chain), &shared->graphs);
             const auto& b = next->bindings;
             const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
             auto nextLut = acquire_lut(displayInfo, nextBindings);
-            auto nextBaker = nextBindings.lut ? lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
+            auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
             const bool isStatic = swstatic::package_static(package, nextBindings.parameters);
             // No GPU commands are submitted during candidate preparation.
             graph = std::move(next);
@@ -347,25 +422,39 @@ struct SingleRenderer {
     void load(const fs::path& path, const swparam::Overrides& overrides = {}) { load_prepared(shader_source::prepare(path, stopEvent), overrides); }
     // A DXGI reservation alone does not permit allocator/upload reuse. Retain
     // the reservation while waiting for the corresponding backbuffer fence.
-    bool frame_ready() {
+    // Nonblocking for the multi-output controller. A fence event is separate
+    // from a DXGI reservation, and only armed for an output already reserved.
+    bool slot_ready() {
+        if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
+        return gpu.completed() >= frames[chain->index()]->last;
+    }
+    HANDLE slot_wait_handle() {
         const auto value = frames[chain->index()]->last;
-        try {
-            if (gpu.completed() >= value) return true;
-        } catch (...) {
-            if (FAILED(dev->GetDeviceRemovedReason())) return false;
-            throw;
-        }
         if (armed != value) {
             require(gpu.fence->SetEventOnCompletion(value, slotEvent.handle), "D3D12 frame slot event");
             armed = value;
         }
-        HANDLE handles[]{stopEvent, slotEvent.handle};
-        const auto result = MsgWaitForMultipleObjectsEx(2, handles, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (result == WAIT_FAILED) throw std::runtime_error("D3D12 frame slot wait failed");
-        // Return to the controller to pump messages and re-evaluate suspension.
+        return slotEvent.handle;
+    }
+    bool frame_ready() {
+        try {
+            if (slot_ready()) return true;
+        } catch (...) {
+            if (FAILED(dev->GetDeviceRemovedReason())) return false;
+            throw;
+        }
+        HANDLE handles[]{stopEvent, slot_wait_handle()};
+        if (MsgWaitForMultipleObjectsEx(2, handles, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) throw std::runtime_error("D3D12 frame slot wait failed");
         return false;
     }
+    void enable_timing() { timing = std::make_shared<Timing>(gpu); }
+    void disable_timing() noexcept { timing.reset(); }
+    template <class F>
+    void poll_timing(F f) {
+        timing->poll(gpu, f, [](int, uint64_t, unsigned, double) {});
+    }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
+        if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();
         const UINT index = chain->index();
         auto& frame = *frames[index];
@@ -375,7 +464,7 @@ struct SingleRenderer {
         auto* back = chain->buffers[index].Get();
         // Capture the resources before recording; even a failed queue signal
         // must not release objects referenced by executed commands.
-        leases.hold(index, {pipeline, lut, baker, graph});
+        leases.hold(index, {pipeline, lut, baker, graph, timing});
         const bool bake = lut && !lut->baked;
         if (bake) baker->record(list, *lut);
         transition(list, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -413,7 +502,12 @@ struct SingleRenderer {
         if (timing) timing->end(list, slot);
         transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
         submittedWork = true;
-        last = frame.submit(gpu);
+        try {
+            last = frame.submit(gpu);
+        } catch (...) {
+            shared->poisoned = true;
+            throw;
+        }
         leases.submitted(index, last);
         if (graph) graph->submitted(last);
         if (bake) {

@@ -40,10 +40,28 @@ inline void startup(bool enable) {
 }
 inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
 inline std::wstring widen(const std::string& s) { return fs::u8path(s).wstring(); }
+#ifdef SW_D3D12_EXPERIMENT
+using MultiRenderer = sw12::SingleRenderer;
+using MultiGpu = sw12::AdapterGpu;
+inline bool multiDebug = false;
+inline void enable_timing(MultiRenderer& r) { r.enable_timing(); }
+inline bool has_surface(const MultiRenderer& r) { return bool(r.chain); }
+inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
+#else
+using MultiRenderer = Renderer;
+using MultiGpu = SharedGpu;
+inline void enable_timing(MultiRenderer& r) { r.timing = std::make_unique<GpuTiming>(r.dev.Get()); }
+inline bool has_surface(const MultiRenderer& r) { return bool(r.swap); }
+inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }
+#endif
 using GpuKey = std::pair<LONG, DWORD>;
 struct GpuPool {
-    std::map<GpuKey, std::weak_ptr<SharedGpu>> devices;
-    std::shared_ptr<SharedGpu> get(const Monitor& m) {
+#ifdef SW_D3D12_EXPERIMENT
+    sw12::AdapterPool<GpuKey, MultiGpu> devices;
+#else
+    std::map<GpuKey, std::weak_ptr<MultiGpu>> devices;
+#endif
+    std::shared_ptr<MultiGpu> get(const Monitor& m) {
         ComPtr<IDXGIFactory1> f;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&f)), "adapter enumeration factory");
         for (UINT a = 0;; ++a) {
@@ -62,12 +80,20 @@ struct GpuPool {
                     DXGI_ADAPTER_DESC1 info{};
                     check(adapter->GetDesc1(&info), "adapter description");
                     GpuKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart};
+#ifdef SW_D3D12_EXPERIMENT
+                    return devices.get(key, gpu_healthy, [&] {
+                        auto gpu = std::make_shared<MultiGpu>(adapter.Get(), multiDebug);
+                        std::wcout << L"Shared D3D12 adapter device: " << info.Description << L'\n';
+                        return gpu;
+                    });
+#else
                     auto old = devices[key].lock();
-                    if (old && SUCCEEDED(old->dev->GetDeviceRemovedReason())) return old;
-                    auto gpu = std::make_shared<SharedGpu>(adapter.Get());
+                    if (old && gpu_healthy(*old)) return old;
+                    auto gpu = std::make_shared<MultiGpu>(adapter.Get());
                     devices[key] = gpu;
                     std::wcout << L"Shared adapter device: " << info.Description << L'\n';
                     return gpu;
+#endif
                 }
             }
         }
@@ -112,7 +138,7 @@ struct Output {
         if (enabled && !diagAttempted && !renderer->timing) {
             diagAttempted = true;
             try {
-                renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                enable_timing(*renderer);
             } catch (const std::exception&) { /* Optional diagnostics must not interrupt rendering. */
             }
         }
@@ -125,7 +151,7 @@ struct Output {
         if (renderer->adaptive) {
             if (!renderer->timing || !renderer->timing->valid) {
                 try {
-                    renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                    enable_timing(*renderer);
                 } catch (const std::exception& e) {
                     renderer->timing.reset();
                     std::cerr << "GPU budget timing allocation failed: " << e.what() << '\n';
@@ -143,7 +169,7 @@ struct Output {
     Monitor monitor{};
     Host host{};
     HWND hwnd = nullptr;
-    std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<MultiRenderer> renderer;
     std::unique_ptr<shader_source::Loaded> lastGood;
     std::unique_ptr<swhdr::MonitorProbe> hdr;
     double adapterBudget = 0;
@@ -223,13 +249,17 @@ struct Output {
                                                                                   : settings.parameters;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
-        const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        const bool surfaceChanged = renderer->swap && (resized || renderer->presentation_changed(target));
+        const bool resized = has_surface(*renderer) && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
+        const bool surfaceChanged = has_surface(*renderer) && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
         if (surfaceChanged) {
+#ifdef SW_D3D12_EXPERIMENT
+            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
+#else
             renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values);
+#endif
         } else if (candidate)
             renderer->load_prepared(*candidate, values);
         else
@@ -248,6 +278,19 @@ struct Output {
         if (resetShader) {
             frame = 0;
             animation = 0;
+#ifdef SW_D3D12_EXPERIMENT
+            // A new graph starts at frame zero; do not let old samples with
+            // overlapping frame IDs influence its budget. In-flight frame
+            // leases retain the previous timing heap after this reset.
+            renderer->timing.reset();
+            if (renderer->adaptive) {
+                try {
+                    enable_timing(*renderer);
+                } catch (const std::exception& e) {
+                    std::cerr << "GPU timing allocation failed: " << e.what() << '\n';
+                }
+            }
+#endif
         }
         if (!renderer->adaptive) renderer->timing.reset();
         resolution.reset(settings.scale, Clock::now());
@@ -255,7 +298,7 @@ struct Output {
         switchStatus = resetShader && surfaceChanged ? "Applied (shader state reset)" : "Applied";
     }
     void adaptive_resize(double scale) {
-        if (!renderer || renderer->graph || !renderer->swap) return;
+        if (!renderer || renderer->graph || !has_surface(*renderer)) return;
         auto w = width_at(scale), h = height_at(scale);
         if (w == renderer->w && h == renderer->h) {
             resolution.changed(scale, Clock::now());
@@ -276,7 +319,7 @@ struct Output {
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
+        renderer = std::make_unique<MultiRenderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
         renderer->set_display(target.display);
         renderer->set_exposure(settings.exposureEV);
         if (!lastGood)
@@ -810,6 +853,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 // Once attached, a screen is no longer in a failing streak.
                 p->terminal = false;
                 HRESULT removed = p->renderer->dev->GetDeviceRemovedReason();
+#ifdef SW_D3D12_EXPERIMENT
+                if (p->renderer->shared->poisoned && SUCCEEDED(removed)) removed = DXGI_ERROR_DEVICE_RESET;
+#endif
                 bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
                 if (FAILED(removed) || invalid) {
                     p->defer(now);
@@ -858,7 +904,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 try {
                     p->switch_shader();
                     std::wcout << L"Switched wallpaper " << p->label << L'\n';
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -884,6 +930,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 wake = std::min(wake, p->poll);
             }
+#ifdef SW_D3D12_EXPERIMENT
+            p->renderer->collect_completed();
+#endif
             p->sync_budget_timing();
             now = Clock::now();
             bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
@@ -901,13 +950,18 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
             if ((p->budget.enabled() || collect) && p->renderer->timing) {
-                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
+#ifdef SW_D3D12_EXPERIMENT
+                p->renderer->poll_timing(
+#else
+                p->renderer->timing->poll(p->renderer->ctx.Get(),
+#endif
+                    [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::wcout<<p->label<<L": adaptive FPS "<<p->budget.rate<<(p->budget.floor_limited()?L" [floor; budget exceeded]":L"")<<L'\n';} });
             }
             if (resize) {
                 try {
                     p->adaptive_resize(*resize);
                     std::wcout << p->label << L": adaptive scale " << *resize << L'\n';
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -940,6 +994,22 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->reserved = true;
                 continue;
             }
+#ifdef SW_D3D12_EXPERIMENT
+            // Already reserved DXGI: wait only for the GPU slot, never block
+            // another output's controller turn.
+            try {
+                if (!p->renderer->slot_ready()) {
+                    handles.push_back(p->renderer->slot_wait_handle());
+                    owners.push_back(p.get());
+                    continue;
+                }
+            } catch (const std::exception& e) {
+                std::cerr << e.what() << '\n';
+                p->defer(Clock::now());
+                if (!p->settings.recovery) p->terminal = true;
+                continue;
+            }
+#endif
             p->reserved = false;
             double dt = p->frame ? std::chrono::duration<double>(now - p->last).count() : 0;
             p->animation += dt;
@@ -961,15 +1031,25 @@ inline int run(swmulti::Config config, const Options& opts) {
                 ++totalPresents;
                 p->due = next_frame(p->due, Clock::now(), p->period);
                 if (p->renderer->needs_frame(opts.continuous)) frame_wake(p->due);
+#ifdef SW_D3D12_EXPERIMENT
+            } catch (const std::exception& e) {
+                auto reason = p->renderer->dev->GetDeviceRemovedReason();
+                bool recoverable = device_lost(reason) || p->renderer->shared->poisoned || SUCCEEDED(reason);
+#else
             } catch (const HrError& e) {
                 auto reason = p->renderer->dev->GetDeviceRemovedReason();
                 bool recoverable = device_lost(e.code) || device_lost(reason);
+#endif
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
                 // A lost device or a transient present failure is retried; only an
                 // unrecoverable error with recovery switched off stops the output.
+#ifdef SW_D3D12_EXPERIMENT
+                if (!p->settings.recovery || !recoverable) p->terminal = true;
+#else
                 if (!p->settings.recovery) p->terminal = true;
+#endif
             }
         }
         now = Clock::now();
@@ -1073,6 +1153,10 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
+#ifdef SW_D3D12_EXPERIMENT
+    for (auto& p : outputs)
+        if (p->renderer && gpu_healthy(*p->renderer->shared)) p->renderer->verify_debug();
+#endif
     outputs.clear();
     return 0;
 }
@@ -1111,6 +1195,10 @@ inline int entry(int argc, wchar_t** argv) {
             o.tray = false;
         else if (a == L"--quiet")
             o.quiet = true;
+#ifdef SW_D3D12_EXPERIMENT
+        else if (a == L"--d3d12-debug")
+            multiDebug = true;
+#endif
         else if (a == L"--continuous")
             o.continuous = true;
         else if (a == L"--config") {

@@ -1,4 +1,5 @@
 #pragma once
+#include <windows.h>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
@@ -6,6 +7,7 @@
 #include "hdr_output.h"
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 
 namespace sw12 {
 using Microsoft::WRL::ComPtr;
@@ -61,10 +63,13 @@ struct Device {
         require(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "D3D12 direct queue");
         require(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "D3D12 fence");
     }
+    // GetDeviceRemovedReason is cheap and stays meaningful after the fence has been invalidated,
+    // so callers can tell a lost device from an ordinary wait failure.
+    HRESULT removal_reason() const { return device->GetDeviceRemovedReason(); }
     uint64_t completed() const {
         const auto value = fence->GetCompletedValue();
         if (value == std::numeric_limits<uint64_t>::max()) {
-            require(device->GetDeviceRemovedReason(), "D3D12 device removed");
+            require(removal_reason(), "D3D12 device removed");
             throw std::runtime_error("D3D12 fence invalidated");
         }
         return value;
@@ -76,34 +81,59 @@ struct Device {
         ++next;
         return value;
     }
-    // For offscreen readback and controlled teardown, not the steady-state pacer.
-    void wait(uint64_t value) {
+    // For offscreen readback and controlled teardown, not the steady-state pacer. Bounded because
+    // the fence only snaps to the removal sentinel once removal is final: a hung device would
+    // otherwise block the render thread here with no way out.
+    void wait(uint64_t value, DWORD timeoutMs = 5000) {
         if (completed() >= value) return;
         require(fence->SetEventOnCompletion(value, event.handle), "D3D12 fence event");
-        if (WaitForSingleObject(event.handle, INFINITE) != WAIT_OBJECT_0) throw std::runtime_error("D3D12 fence wait failed");
+        for (;;) {
+            const auto result = WaitForSingleObject(event.handle, timeoutMs);
+            if (result == WAIT_OBJECT_0) break;
+            if (result != WAIT_TIMEOUT) throw std::runtime_error("D3D12 fence wait failed");
+            require(removal_reason(), "D3D12 device removed while waiting");
+            throw std::runtime_error("D3D12 fence wait timed out");
+        }
         if (completed() < value) throw std::runtime_error("D3D12 fence did not complete");
     }
 };
+// A frame slot owns one allocator and one list. The list must be closed before the allocator is
+// reset, so the slot records whether it is recording and whether a submit failed after the list
+// reached the queue: a stale 'last' would otherwise let begin() reset an allocator the GPU is
+// still reading.
 struct Frame {
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
     uint64_t last = 0;
+    bool recording = false;
+    bool dead = false;
     explicit Frame(Device& gpu) {
         require(gpu.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "D3D12 allocator");
         require(gpu.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)), "D3D12 command list");
         require(list->Close(), "D3D12 initial close");
     }
+    Frame(const Frame&) = delete;
+    Frame& operator=(const Frame&) = delete;
+    // False means the slot is unusable this frame; the caller skips the frame rather than stalling.
     bool begin(Device& gpu) {
-        if (gpu.completed() < last) return false;
+        if (dead || recording || gpu.completed() < last) return false;
         require(allocator->Reset(), "D3D12 allocator reset");
         require(list->Reset(allocator.Get(), nullptr), "D3D12 list reset");
+        recording = true;
         return true;
     }
     uint64_t submit(Device& gpu) {
+        if (!recording) throw std::runtime_error("D3D12 frame is not recording");
         require(list->Close(), "D3D12 list close");
         ID3D12CommandList* lists[]{list.Get()};
         gpu.queue->ExecuteCommandLists(1, lists);
-        last = gpu.signal();
+        recording = false;
+        try {
+            last = gpu.signal();
+        } catch (...) {
+            dead = true;
+            throw;
+        }
         return last;
     }
 };

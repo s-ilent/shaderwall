@@ -51,5 +51,14 @@ int main() {
     assert(container(b) == Container::Invalid);
     b.replace(48, 4, "DXIL");
     assert(container(b) == Container::Invalid);
+    // The header length is authoritative: padding past the declared size is still a valid container,
+    // and a declared size below the header or past the buffer is not.
+    b = sample("DXIL");
+    b.resize(64, '\0');
+    assert(container(b) == Container::Dxil);
+    put(b, 24, 32);
+    assert(container(b) == Container::Invalid);
+    put(b, 24, 200);
+    assert(container(b) == Container::Invalid);
     std::cout << "PASS: DXBC/DXIL container classification and bounds\n";
 }

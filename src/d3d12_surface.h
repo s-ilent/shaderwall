@@ -3,20 +3,29 @@
 #include <d2d1.h>
 #include <dcomp.h>
 #include <array>
+#include <stdexcept>
 
 namespace sw12 {
-// Each output owns its own swapchain, RTVs and latency reservation.
-// The caller must retire GPU use before destroying or replacing this object.
+// Each output owns its own swapchain, RTVs and latency reservation. The Device must outlive the
+// Surface: the destructor drains GPU work recorded through retire(), so it needs the fence.
 struct Surface {
     using Format = swcolor::SurfaceFormat;
     static constexpr UINT count = 2;
+    // Requested and actual are separate so a refused PQ request stays visible: presentation_changed
+    // style comparisons need the request, and surface_attempt needs to know what was obtained.
+    Device* owner;
+    const Format requested;
     Format actual;
     ComPtr<IDXGISwapChain3> swap;
     ComPtr<ID3D12DescriptorHeap> rtv;
     std::array<ComPtr<ID3D12Resource>, count> buffers;
+    // Surface owns the latency handle and closes it once, here. Callers must not close it.
     HANDLE ready = nullptr;
     UINT stride = 0;
-    Surface(Device& gpu, UINT width, UINT height, Format format) : actual(format) {
+    // Fence value of the last submission that used these buffers; stage 0 never presents, so only
+    // stage 1 populates it. Until then the destructor has nothing to drain.
+    uint64_t retiring = 0;
+    Surface(Device& gpu, UINT width, UINT height, Format format) : owner(&gpu), requested(format), actual(format) {
         if (!width || !height) throw std::runtime_error("Invalid composition size");
         for (;;) {
             DXGI_SWAP_CHAIN_DESC1 sc{};
@@ -44,6 +53,10 @@ struct Surface {
                 if (swcolor::fp16_surface(actual)) swhdr::configure(candidate.Get());
             }
             require(candidate.As(&swap), "D3D12 swapchain3");
+            // A silent format substitution would invalidate the encoding the shader writes.
+            DXGI_SWAP_CHAIN_DESC1 retained{};
+            require(swap->GetDesc1(&retained), "D3D12 swapchain description");
+            if (retained.Format != sc.Format) throw std::runtime_error("D3D12 swapchain did not retain the requested format");
             if (actual == Format::SDR10) {
                 constexpr auto space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
                 UINT support = 0;
@@ -66,17 +79,36 @@ struct Surface {
         ready = swap->GetFrameLatencyWaitableObject();
         if (!ready) throw std::runtime_error("D3D12 missing frame latency handle");
     }
-    ~Surface() {
-        if (ready) CloseHandle(ready);
-    }
     Surface(const Surface&) = delete;
     Surface& operator=(const Surface&) = delete;
+    ~Surface() {
+        // Destroying back buffers or the RTV heap under in-flight GPU work corrupts silently on
+        // release builds. A removed device makes the wait throw and a destructor must still finish,
+        // so that failure is dropped here.
+        if (owner && retiring) {
+            try {
+                owner->wait(retiring);
+            } catch (...) {
+            }
+        }
+        if (ready) CloseHandle(ready);
+    }
+    // Record the fence value covering the last submission that wrote these buffers.
+    void retire(uint64_t value) {
+        if (value > retiring) retiring = value;
+    }
+    bool retired(Device& gpu) const { return !retiring || gpu.completed() >= retiring; }
     D3D12_CPU_DESCRIPTOR_HANDLE view(UINT i) const {
+        if (i >= count) throw std::runtime_error("D3D12 surface view index out of range");
         auto h = rtv->GetCPUDescriptorHandleForHeapStart();
         h.ptr += SIZE_T(i) * stride;
         return h;
     }
-    UINT index() const { return swap->GetCurrentBackBufferIndex(); }
+    UINT index() const {
+        const auto i = swap->GetCurrentBackBufferIndex();
+        if (i >= count) throw std::runtime_error("D3D12 surface back buffer index out of range");
+        return i;
+    }
 };
 // The composition device is used only for visuals, not for creating drawing surfaces.
 struct Composition {
@@ -96,8 +128,10 @@ struct Composition {
         require(target->SetRoot(visual.Get()), "D3D12 composition root");
         require(device->Commit(), "D3D12 composition commit");
     }
+    Composition(const Composition&) = delete;
+    Composition& operator=(const Composition&) = delete;
     ~Composition() {
-        if (target) {
+        if (target && device) {
             target->SetRoot(nullptr);
             device->Commit();
         }

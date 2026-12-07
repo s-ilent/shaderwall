@@ -44,24 +44,27 @@ def main():
     # The source tree is rebuilt from the working tree on every run, so no stale
     # source, .exe, .obj, report or config artefact survives. Only the compiler
     # caches under the workspace persist, keyed on content; --cold drops them.
-    # A transient handle (an indexer or scanner reading freshly written files)
-    # blocks deleting `source` but not renaming it, because the parent directory is
-    # free. Rename first, delete the renamed tree, and only fail if the rename
-    # itself fails; that distinguishes a real lock from a stalled delete.
-    # A crashed run can leave a renamed tree behind; the next run sweeps any so a
-    # hard kill does not accumulate copies of the source.
-    for stale in workspace.glob('source-stale-*'):
+    # A previous run can leave the source tree behind with a file still open, for
+    # example a compiler job. Deleting a child in that state fails while renaming
+    # the parent succeeds, so rename first and fall back to a bounded retry.
+    # A crashed run can leave a renamed tree behind; sweep those so a hard kill
+    # does not accumulate copies of the source.
+    for stale in workspace.glob('source-stale-*') or []:
         shutil.rmtree(stale,ignore_errors=True)
     if build.exists():
         doomed=build.with_name(build.name+'-stale-'+str(os.getpid()))
         shutil.rmtree(doomed,ignore_errors=True)
-        if doomed.exists():shutil.rmtree(doomed,ignore_errors=True)
         try:
             build.rename(doomed)
-        except OSError as e:
-            # Report through the normal failure path rather than escaping as an
-            # uncaught traceback with no gate.json and no exit status.
-            print('Gate: cannot clear the previous source tree at '+str(build)+': '+str(e),file=sys.stderr)
+        except OSError:
+            for attempt in range(3):
+                shutil.rmtree(build,ignore_errors=True)
+                if not build.exists():break
+                time.sleep(0.5*2**attempt)
+        if build.exists():
+            # Report through the normal failure path: an uncaught exception here
+            # would leave no gate.json and no status for the caller to read.
+            print('Gate: cannot clear the previous source tree at '+str(build)+' (a process still holds it open)',file=sys.stderr)
             (out/'gate.json').write_text(json.dumps({'schema':1,'candidate':rp.version(ROOT),'status':'incomplete-or-failed','steps':[]},indent=2),encoding='utf-8')
             return 1
         shutil.rmtree(doomed,ignore_errors=True)
@@ -71,7 +74,7 @@ def main():
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
+        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.swg','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()

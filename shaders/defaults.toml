@@ -186,3 +186,58 @@ title = "Ceramic"
 id = "glass"
 file = "glass.hlsl"
 title = "Glass"
+
+[[bundled]]
+id = "marble"
+file = "marble.swg"
+title = "Marble"
+
+[[bundled]]
+id = "culture"
+file = "culture.swg"
+title = "Culture"
+
+[[bundled]]
+id = "corona"
+file = "corona.swg"
+title = "Corona"
+
+[[bundled]]
+id = "neon"
+file = "neon.swg"
+title = "Neon"
+
+[[bundled]]
+id = "filament"
+file = "filament.swg"
+title = "Filament"
+
+[[bundled]]
+id = "lanterns"
+file = "lanterns.swg"
+title = "Lanterns"
+
+[[bundled]]
+id = "glass-bloom"
+file = "glass-bloom.swg"
+title = "Glass Bloom"
+
+[[bundled]]
+id = "accretion"
+file = "accretion.swg"
+title = "Accretion"
+
+[[bundled]]
+id = "bioluminescent-forest"
+file = "bioluminescent-forest.swg"
+title = "Bioluminescent Forest"
+
+[[bundled]]
+id = "light-tunnel"
+file = "light-tunnel.swg"
+title = "Light Tunnel"
+
+[[bundled]]
+id = "cathedral"
+file = "cathedral.swg"
+title = "Cathedral"

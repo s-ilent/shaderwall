@@ -61,6 +61,7 @@ static void check(HRESULT hr, const char* message) {
 #include "parameter_migration.h"
 #include "saver_policy.h"
 #include "saver_preview_win.h"
+#include "saver_registration_win.h"
 #include "defaults_config.h"
 #include "payload_history.h"
 #include "library_model.h"
@@ -535,7 +536,7 @@ struct Editor {
             "Could not save wallpaper settings.");
     }
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",saverOnly?L"*.hlsl;*.dxbc;*.swp":L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
     // Only source IO/compilation runs on the worker. D3D11 resource creation and
     // immediate-context work stay on the UI thread. At most one job is in flight.
@@ -661,8 +662,12 @@ struct Editor {
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
-                const auto metadata = swcolor::authored_metadata(swlibrary::read(source, swlibrary::maxSource));
-                const bool hdr = metadata.description.color == swcolor::AuthoredColor::HDR_linear;
+                // Dispatch on the payload format: a graph declares its metadata
+                // above its passes and its pass bodies are HLSL, so the single-pass
+                // reader rejects it.
+                const auto ext = swlibrary::extension(source);
+                const auto color = swlibrary::authored_color_of(swlibrary::read(source, swlibrary::maxSource), ext);
+                const bool hdr = color == swcolor::AuthoredColor::HDR_linear;
                 swlibrary::Stage stage(root, swlibrary::new_id());
                 (void)stage.commit_linked(s.title, hdr, s.id, swlibrary::Entry{stage.final, source, s.title, hdr, s.id});
                 ++added;
@@ -1286,9 +1291,12 @@ struct Editor {
         shader_parameters(path, s.parameters);
         swui::section("Rendering");
         const auto extension = swlibrary::extension(path);
-        const bool cursorKnown = parameterPath == path && parameterError.empty() && parameterStamp.has_value() && (extension == ".hlsl" || extension == ".swp");
-        const bool exposureAvailable = parameterPath == path && parameterError.empty() && parameterExposure;
-        swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
+        // Cursor and multi-pass controls follow the format registry, so a new
+        // multi-pass or metadata-bearing format needs no edit here.
+        const bool known = parameterPath == path && parameterError.empty() && parameterStamp.has_value();
+        const bool cursorKnown = known && swformat::has(extension, swformat::Metadata);
+        const bool exposureAvailable = known && parameterExposure;
+        swui::display_controls(s, draft.adapterBudget, swformat::has(extension, swformat::MultiPass), cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
         if (!exposureAvailable && s.exposureEV != 0) swui::caption("Saved wallpaper brightness is inactive for this shader.");
         // Report the mode that will actually be used. The permission alone is not
         // the effective mode: Windows must also report HDR active on this display.
@@ -1541,6 +1549,20 @@ struct Editor {
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
         swui::row({swui::button("Preview", [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, "Could not preview wallpaper."); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button("Restore defaults", [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        // Registration is explicit because Windows owns it: the saver only runs
+        // when SCRNSAVE.EXE names it, and Screen Saver Settings lists only the
+        // copies in System32. A rebuild that replaces the registered file clears
+        // the selection, so the current state is shown rather than assumed.
+        {
+            const auto saver = dir / L"ShaderWall.scr";
+            const bool selected = swsaverreg::is_selected(saver);
+            const bool listed = swsaverreg::listed(saver);
+            swui::row({swui::button(selected ? "Registered" : "Use as Windows screensaver", [&] { action([&] { swsaverreg::select(saver); }, "Could not register the screensaver."); }, !fixtureMode && !selected, nullptr, "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed."), swui::button(listed ? "Listed in Settings" : "Add to Screen Saver list", [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, "Could not add the screensaver to the Windows list."); }, !fixtureMode && !listed, nullptr, "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation.")});
+            if (!selected)
+                swui::caption("Windows is not launching ShaderWall as the screen saver.");
+            else if (!listed)
+                swui::caption("Registered and working. Add it to the Screen Saver list to select it from Windows Settings.");
+        }
     }
     void general_page() {
         general();

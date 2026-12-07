@@ -1,5 +1,6 @@
 #pragma once
 #include "settings.h"
+#include "shader_formats.h"
 #include <cstdint>
 #include <cwctype>
 #include <vector>
@@ -72,7 +73,7 @@ inline void validate(const Config& c) {
     auto ext = path.extension().string();
     for (auto& ch : ext)
         if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
-    if (ext != ".hlsl" && ext != ".dxbc" && ext != ".swp") throw std::runtime_error("Screensaver requires HLSL, DXBC or SWP (precompile GLSL first)");
+    if (!swformat::has(ext, swformat::ScreenSaver)) throw std::runtime_error("Screensaver requires HLSL, DXBC, SWP or a graph source (precompile GLSL first)");
     if (!path.is_absolute()) throw std::runtime_error("Screensaver shader path must be absolute");
 }
 inline Config parse(std::string text) {

@@ -8,24 +8,37 @@
 #include "file_io.h"
 #include "package.h"
 #include "shader_compiler.h"
+#include "shader_formats.h"
 #include "shader_parameters.h"
 #include "exposure_reflection.h"
+// Graph source is compiled by this same header: the resident engine must not
+// depend on Python or an external compiler for a bundled wallpaper.
+#include "graph_compile.h"
 namespace shader_source {
 using Path = std::filesystem::path;
 enum class Kind { Hlsl,
     Glsl,
     Json,
     Dxbc,
-    Package };
+    Package,
+    Graph };
+// Membership and the accepted extensions come from shader_formats.h; this maps a
+// registered format onto the loader's own dispatch.
 inline Kind kind(const Path& path) {
     auto ext = path.extension().wstring();
     for (auto& c : ext) c = static_cast<wchar_t>(std::towlower(c));
-    if (ext == L".hlsl") return Kind::Hlsl;
-    if (ext == L".glsl") return Kind::Glsl;
-    if (ext == L".json") return Kind::Json;
-    if (ext == L".dxbc") return Kind::Dxbc;
-    if (ext == L".swp") return Kind::Package;
-    throw std::runtime_error("Shader extension must be .hlsl, .glsl, .json, .dxbc or .swp");
+    const std::string narrow(ext.begin(), ext.end());
+    const auto* format = swformat::find(narrow);
+    if (!format) throw std::runtime_error("Unsupported shader extension: " + narrow);
+    switch (format->kind) {
+    case swformat::Kind::Hlsl: return Kind::Hlsl;
+    case swformat::Kind::Glsl: return Kind::Glsl;
+    case swformat::Kind::Json: return Kind::Json;
+    case swformat::Kind::Dxbc: return Kind::Dxbc;
+    case swformat::Kind::Package: return Kind::Package;
+    case swformat::Kind::Graph: return Kind::Graph;
+    }
+    throw std::runtime_error("Unsupported shader extension: " + narrow);
 }
 inline const wchar_t* extension(Kind k) {
     switch (k) {
@@ -34,6 +47,7 @@ inline const wchar_t* extension(Kind k) {
     case Kind::Json: return L".json";
     case Kind::Dxbc: return L".dxbc";
     case Kind::Package: return L".swp";
+    case Kind::Graph: return L".swg";
     }
     return L"";
 }
@@ -65,6 +79,16 @@ inline Path executable_dir() {
     if (!n || n >= p.size()) throw std::runtime_error("Cannot locate ShaderWall executable");
     p.resize(n);
     return Path(p).parent_path();
+}
+// Compiled graph bytecode cache. Kept in the per-user local app data directory
+// so a bundled wallpaper reuses its compilation across runs, and so a read-only
+// install directory still works.
+inline Path graph_cache_dir() {
+    auto configured = env(L"SHADERWALL_GRAPH_CACHE");
+    if (!configured.empty()) return Path(configured);
+    auto local = env(L"LOCALAPPDATA");
+    if (local.empty()) return {};
+    return Path(local) / L"ShaderWall" / L"graph-cache-v1";
 }
 inline Path python_exe() {
     auto configured = env(L"SHADERWALL_PYTHON");
@@ -166,6 +190,10 @@ inline std::string translate(const std::string& source, Kind k, HANDLE stop, boo
 struct Loaded {
     Kind type;
     std::string source, bytecode;
+    // A native graph source compiles into a package here, once, at load time.
+    // The renderer owns the device, so it asks for this rather than compiling.
+    swp::Package graphPackage;
+    bool hasGraph = false;
     // A raw DXBC file is already the compiled bytecode. Keep only one copy,
     // while retaining the original source for benchmark snapshots.
     const std::string& compiled_bytes() const { return type == Kind::Dxbc ? source : bytecode; }
@@ -175,8 +203,21 @@ inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
     Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
     if (k == Kind::Glsl || k == Kind::Json)
         s.bytecode = translate(s.source, k, stop, quiet);
+    else if (k == Kind::Graph) {
+        check_cancel(stop);
+        const auto graph = swg::parse_source(s.source);
+        // The cache lives beside the compiler's own state, keyed by the wrapped
+        // pass source, so a bundled graph compiles once and is reused.
+        const auto stem = path.stem().u8string();
+        s.graphPackage = swgc::compile_cached(graph, std::string(stem.begin(), stem.end()), graph_cache_dir(), true);
+        s.hasGraph = true;
+        check_cancel(stop);
+    }
     return s;
 }
+// Presentation-only metadata queries must not compile a graph, so they read the
+// schema straight from the source text.
+inline swparam::Schema graph_schema(const std::string& text) { return swg::parse_source(text).schema; }
 // Reject unsupported binding types or constant-buffer sizes before creating the shader.
 // The producer must still obey the documented byte layout; reflection cannot prove semantic meaning.
 struct Bindings {
@@ -262,7 +303,9 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
 }
 inline bool exposure_supported(const Path& path) {
     const auto k = kind(path);
-    if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json) return true;
+    // Native HLSL, translated graph inputs and native graph source all compile
+    // against the current wrapper, so they can carry the exposure binding.
+    if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json || k == Kind::Graph) return true;
     if (k == Kind::Dxbc) return inspect_bindings(read(path)).exposure;
     const auto package = swp::parse(read(path));
     for (const auto& p : package.passes)

@@ -188,7 +188,26 @@ struct Output {
 };
 fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.toml"; }
 // The shipped catalogue sits beside the executable, not in the user profile.
-fs::path catalog_path() { return shader_source::executable_dir() / L"defaults.toml"; }
+// Screen Saver Settings lists only the .scr files in System32, so a user who wants
+// the saver in that list copies it there, where the install tree does not exist.
+// Running it does not require System32: SCRNSAVE.EXE may name any path and Windows
+// launches that path on idle. Either way the catalogue must be found, so prefer the
+// directory beside the executable and otherwise the per-user install.
+fs::path install_root() {
+    auto beside = shader_source::executable_dir();
+    std::error_code ec;
+    if (fs::is_regular_file(beside / L"defaults.toml", ec)) return beside;
+    std::wstring buffer(32768, L'\0');
+    const DWORD used = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (used && used < buffer.size()) {
+        fs::path candidate(buffer.data());
+        candidate /= L"ShaderWall";
+        candidate /= L"app";
+        if (fs::is_regular_file(candidate / L"defaults.toml", ec)) return candidate;
+    }
+    return beside;
+}
+fs::path catalog_path() { return install_root() / L"defaults.toml"; }
 #ifndef SW_SAVER_TEST
 bool open_editor(HWND parent) {
     try {
@@ -252,7 +271,7 @@ void initialize(Output& o, const swsaver::Config& cfg) {
                 // from, so a bundled screensaver follows shipped updates.
                 const auto catalog = swdefaults::load_optional(catalog_path());
                 if (!catalog.warning.empty()) diagnostic(std::runtime_error(catalog.warning));
-                const auto payload = swdefaults::find(catalog.config, swsettings::bundled_id(path), shader_source::executable_dir());
+                const auto payload = swdefaults::find(catalog.config, swsettings::bundled_id(path), install_root());
                 if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(path)));
                 r->load(payload, cfg.parameters);
             } else
@@ -510,7 +529,7 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                         const auto catalog = swdefaults::load(catalog_path());
                         const auto* entry = catalog.find(swsettings::bundled_id(resolved));
                         if (!entry) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(resolved)));
-                        resolved = catalog.payload(*entry, shader_source::executable_dir()).u8string();
+                        resolved = catalog.payload(*entry, install_root()).u8string();
                     }
                     const auto file = fs::u8path(resolved);
                     if (!fs::is_regular_file(file)) throw std::runtime_error("Selected shader file does not exist");

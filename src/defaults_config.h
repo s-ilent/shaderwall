@@ -10,6 +10,7 @@
 #include "../third_party/tomlplusplus/toml.hpp"
 #include "config_toml.h"
 #include "file_io.h"
+#include "shader_formats.h"
 #include <algorithm>
 #include <filesystem>
 #include <stdexcept>
@@ -32,10 +33,8 @@ inline bool valid_file(std::string_view file) {
     if (file.find_first_of("/\\:") != std::string_view::npos) return false;
     const auto dot = file.rfind('.');
     if (dot == std::string_view::npos || dot == 0) return false;
-    std::string ext(file.substr(dot));
-    for (auto& c : ext)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return ext == ".hlsl" || ext == ".dxbc" || ext == ".swp";
+    // The set of registrable formats lives in one place; see shader_formats.h.
+    return swformat::has(std::string(file.substr(dot)), swformat::Catalogue);
 }
 inline std::string trim_title(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();

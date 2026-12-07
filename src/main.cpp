@@ -572,6 +572,10 @@ int wmain(int argc, wchar_t** argv) {
                 auto dir = prefix;
                 dir += L"-identity-" + std::to_wstring(id);
                 identity = std::make_unique<swbench::Scope>(dir, true);
+                // Output context both backends agree on, so an A/B pair is comparable even though
+                // each renderer knows its own adapter and display state.
+                swbench::record("monitor.txt", std::string(monitor.name.begin(), monitor.name.end()));
+                swbench::record("extent.txt", std::to_string(outW) + "x" + std::to_string(outH));
             };
             bool complete = false;
             auto start = Clock::now(), phaseStart = start, measureStart = start, sampleAt = start, reportAt = start, poll = start, due = start, last = start, previous = start, loopLast = start, hdrCheck = start + std::chrono::seconds(2), deviceCheck = start, hostCheck = start;

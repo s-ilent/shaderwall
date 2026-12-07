@@ -151,6 +151,8 @@ struct SingleRenderer {
     Device& gpu;
     ComPtr<ID3D12Device> dev;
     DXGI_ADAPTER_DESC desc{};
+    std::string monitorName, wrappedPixel;
+    bool identityRecorded = false;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     UINT w, h;
     SurfaceFormat surface, requestedSurface;
@@ -200,7 +202,9 @@ struct SingleRenderer {
     static_assert(sizeof(Constants) == 32 && sizeof(swparam::Cursor) == 16 && sizeof(swcolor::DisplayInfo) == 32);
 
     SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug)
-        : SingleRenderer(hwnd, width, height, outputW, outputH, instrument, format, std::make_shared<AdapterGpu>(monitor_adapter(monitor).Get(), debug), adaptive) {}
+        : SingleRenderer(hwnd, width, height, outputW, outputH, instrument, format, std::make_shared<AdapterGpu>(monitor_adapter(monitor).Get(), debug), adaptive) {
+        monitorName.assign(monitor.begin(), monitor.end());
+    }
     SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {}, bool offscreenMode = false, bool sampled = false)
         : shared(std::move(owner)), gpu(*shared), dev(gpu.device), w(width), h(height), surface(format), requestedSurface(format),
           instrumented(instrument), adaptive(useAdaptive), outputWidth(outputW), outputHeight(outputH), vertex(shared->vertex), debugEnabled(shared->debugEnabled) {
@@ -356,6 +360,17 @@ struct SingleRenderer {
         // surface, retained format, configured colour space and luminance level are all known.
         surfaceLogged = true;
         std::cout << "D3D12 surface: " << chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits) << '\n';
+        // Identity context the comparison tool needs to attribute a run to a device, output and
+        // display state rather than only to a bytecode hash.
+        if (swbench::active) {
+            char adapter[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+            swbench::record("adapter.txt", adapter);
+            swbench::record("monitor.txt", monitorName);
+            swbench::record("extent.txt", std::to_string(outputWidth) + "x" + std::to_string(outputHeight));
+            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+        }
     }
     std::string surface_diagnostics() const { return chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits); }
     bool surfaceLogged = false;
@@ -491,9 +506,15 @@ struct SingleRenderer {
     void load_text(const std::string& source, const swparam::Overrides& overrides = {}) {
         auto metadata = swcolor::authored_metadata(source);
 #ifdef SW_DXC_EXPERIMENT
-        auto code = swdxc::runtime().compile(swnative::wrap(source, metadata), "ps_6_0");
+        const auto wrapped = swnative::wrap(source, metadata);
+        wrappedPixel = wrapped;
+        swbench::record("wrapped-4.hlsl", wrapped);
+        auto code = swdxc::runtime().compile(wrapped, "ps_6_0");
 #else
-        auto code = compile_bytes(swnative::wrap(source, metadata), "ps_5_0");
+        const auto wrapped = swnative::wrap(source, metadata);
+        wrappedPixel = wrapped;
+        swbench::record("wrapped-4.hlsl", wrapped);
+        auto code = compile_bytes(wrapped, "ps_5_0");
 #endif
         install(std::move(code), std::move(metadata.schema), overrides, true);
     }
@@ -575,6 +596,19 @@ struct SingleRenderer {
         timing->poll(gpu, f, [](int, uint64_t, unsigned, double) {});
     }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
+        // The comparison tool expects the whole bytecode identity set in every non-idle phase, not
+        // only in the phases that reload a shader, so the set is written once at first draw.
+        if (swbench::active && !identityRecorded) {
+            identityRecorded = true;
+            char adapter[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+            swbench::record("adapter.txt", adapter);
+            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+            swbench::record("wrapped-4.hlsl", wrappedPixel);
+            swbench::record("vertex.bin", vertex);
+            swbench::record("pass-4.bin", pixel);
+        }
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();
         if (offscreen && unread) throw std::runtime_error("Offscreen result not consumed");

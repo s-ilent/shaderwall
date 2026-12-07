@@ -50,6 +50,8 @@ struct Renderer {
     HANDLE ready = nullptr;
     UINT w, h;
     DXGI_ADAPTER_DESC desc{};
+    std::string vertexBytes, pixelBytes, wrappedPixel;
+    bool identityRecorded = false;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     std::unique_ptr<GpuTiming> timing;
     std::unique_ptr<swgraph::Graph> graph;
@@ -200,6 +202,13 @@ struct Renderer {
         if (swap) next.encoding = swcolor::surface_encoding(surface);
         if (swcolor::same_info(displayInfo, next)) return;
         displayInfo = next;
+        if (swbench::active) {
+            char adapter[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+            swbench::record("adapter.txt", adapter);
+            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+        }
         if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
         cadence.presented = false;
     }
@@ -287,6 +296,8 @@ struct Renderer {
         else {
             auto code = compile(swnative::vertexSource, "vs_5_0");
             swbench::vertex(code->GetBufferPointer(), code->GetBufferSize());
+            vertexBytes.assign(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+            if (swbench::active) swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
             check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "vertex shader");
         }
         D3D11_BUFFER_DESC bd{};
@@ -383,9 +394,13 @@ struct Renderer {
         auto packed = swparam::pack_overrides(metadata.schema, values);
         ComPtr<ID3DBlob> code;
         if (prepared.empty()) {
-            code = compile(swnative::wrap(source, metadata), "ps_5_0");
+            const auto wrapped = swnative::wrap(source, metadata);
+            wrappedPixel = wrapped;
+            swbench::record("wrapped-4.hlsl", wrapped);
+            code = compile(wrapped, "ps_5_0");
             prepared = std::string_view(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
         }
+        pixelBytes.assign(prepared.data(), prepared.size());
         auto bindings = shader_source::inspect_bindings(std::string(prepared), &metadata.schema);
         swparam::NativeInputs nextInputs(dev.Get(), std::move(metadata.schema), bindings.parameters, bindings.cursor);
         nextInputs.apply_packed(ctx.Get(), std::move(packed));
@@ -524,6 +539,17 @@ struct Renderer {
         }
     }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
+        // Every non-idle phase must carry the full identity set, so write it once at first draw
+        // rather than only in phases that reload a shader.
+        if (swbench::active && !identityRecorded) {
+            identityRecorded = true;
+            char adapter[256]{};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+            swbench::record("adapter.txt", adapter);
+            swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+            swbench::record("vertex.bin", vertexBytes);
+            swbench::record("pass-4.bin", pixelBytes);
+        }
         auto start = submit ? Clock::now() : Clock::time_point{};
         render(data, phase);
         auto before = (submit || present) ? Clock::now() : Clock::time_point{};

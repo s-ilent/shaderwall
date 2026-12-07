@@ -130,6 +130,9 @@ def main():
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
     env.update(tool_paths())
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
+    # The gate builds and packages into its own tree. Staging into an install
+    # directory is never part of it, even inside the isolated LOCALAPPDATA.
+    env['SHADERWALL_NO_INSTALL']='1'
     # Keep the caches outside the re-copied source tree. LOCALAPPDATA stays
     # isolated so the binaries still write config only into the throwaway tree.
     env['ZIG_LOCAL_CACHE_DIR']=str(workspace/'zig-cache')

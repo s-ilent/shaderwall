@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 build\validation\editor_test.exe "build\validation\editor-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1
 build\validation\library_test.exe "build\validation\library-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1

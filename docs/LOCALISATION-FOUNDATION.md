@@ -124,6 +124,12 @@ catalogue loaded, reports the failure in English and is not persisted over the
 working value. A preference naming a tag that is not installed resolves to
 English and stays persisted, so installing that catalogue later activates it.
 
+Adapter results are owned `std::string` values, and every one that reaches a
+`swui` slot is a named local of the function that draws the row, because a slot
+callback runs after the call that created it. `verify --quick` enforces the same
+rule for the `swutf8` helpers, whose `.c_str()` would otherwise hand out a
+pointer into a temporary.
+
 The catalogue is swapped between frames, never during one, so no page can be
 rendered half in one language. No `setlocale` or `std::locale::global` call is
 made anywhere; the runtime is independent of the C and C++ locales, and the

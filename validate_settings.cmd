@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 build\validation\settings_test.exe || exit /b 1
 build\validation\defaults_config_test.exe shaders || exit /b 1

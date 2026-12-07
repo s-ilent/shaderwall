@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 build\validation\multi_test.exe || exit /b 1
 build\validation\resolution_test.exe || exit /b 1

@@ -22,7 +22,7 @@ Without ImGui, the build produces only the renderer, startup launcher and screen
 | `build\validation` | Test executables and generated fixtures. |
 | `dist\ShaderWall-<version>-win-x64` | Staged portable tree; add `-import` for the compiler-tool variant. |
 
-`build.cmd` writes only under `build`. `build\validation` holds the test executables compiled by `zig build`. Stage a portable tree with `python tools\stage.py --variant runtime` or `--variant import`, then package it with `tools\release_pack.py create --stage <tree> --out <zip>`. `clean.cmd` removes `build`, `dist`, `.zig-cache` and the legacy `validation` directory.
+`build.cmd` writes the products under `build` and then stages them into `%LOCALAPPDATA%\ShaderWall\app`, replacing the copy already there so a single install stays current. Validation must not touch an installed application, so `build.cmd --build-only` stops after `build\bin` and every `validate_*.cmd` uses it. `SHADERWALL_NO_INSTALL=1` has the same effect, and the release gate sets it because the gate builds and packages into its own tree. `build\validation` holds the test executables compiled by `zig build`. Stage a portable tree with `python tools\stage.py --variant runtime` or `--variant import`, then package it with `tools\release_pack.py create --stage <tree> --out <zip>`. `clean.cmd` removes `build`, `dist`, `.zig-cache` and the legacy `validation` directory.
 
 For automated validation, use private off-screen targets and explicit isolated profiles. Do not capture the desktop, change display settings, register startup, restart Explorer or manipulate focus without separate approval. A clean release gate is an off-screen result, not approval to publish.
 

@@ -476,7 +476,8 @@ std::wstring edit(HWND w, int id) {
     return s;
 }
 void populate(HWND w, const swsaver::Config& c) {
-    SetDlgItemTextW(w, IDC_SHADER, swutf8::widen(c.shader).c_str());
+    const auto shaderPath = swutf8::widen(c.shader);
+    SetDlgItemTextW(w, IDC_SHADER, shaderPath.c_str());
     SetDlgItemTextW(w, IDC_FPS, std::to_wstring(c.fps).c_str());
     SetDlgItemTextW(w, IDC_SCALE, std::to_wstring(c.scale).c_str());
     CheckDlgButton(w, IDC_ENABLE_HDR, c.allowHDR ? BST_CHECKED : BST_UNCHECKED);

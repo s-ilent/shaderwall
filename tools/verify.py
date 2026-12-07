@@ -470,6 +470,32 @@ def prune_gate_staging(keep=1):
         shutil.rmtree(stale, ignore_errors=True)
 
 
+# swutf8::bytes/path/generic/widen return an owned std::string, so .c_str() on
+# the result is only valid until the end of the full expression. A pointer taken
+# from a temporary and stored in a const char* member or handed to a callback
+# that runs later is a use-after-free no compiler diagnoses, and it cost one
+# silent defect during the C++23 migration. Requiring a named local removes the
+# whole class, so the rule is mechanical rather than reviewed per site.
+SWUTF8_TEMPORARY = re.compile(r'swutf8::(?:bytes|path|generic|widen)\([^\n;]*?\)\.c_str\(\)')
+
+
+def string_lifetime():
+    offenders = []
+    for path in [*SRC.rglob('*.h'), *SRC.rglob('*.cpp'), *TESTS.rglob('*.cpp')]:
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if SWUTF8_TEMPORARY.search(line):
+                offenders.append(f'{path.relative_to(ROOT).as_posix()}:{number}')
+    if offenders:
+        record('string-lifetime', 'FAIL', 'pointer into a swutf8 temporary; use a named local: ' + '; '.join(offenders[:3]))
+        return False
+    record('string-lifetime', 'PASS', 'no pointer taken from a swutf8 temporary')
+    return True
+
+
 UI_DIR = SRC / 'ui'
 # The portable layer may include only its own headers, Dear ImGui and the
 # standard library. Anything else means product knowledge leaked into it.
@@ -549,7 +575,7 @@ def main():
     if args.fix_format:
         ok = formatting(fix=True)
     elif args.quick or args.full:
-        checks = [git_hygiene(), formatting(), syntax(), ui_boundary(), tidy(use_cache=not args.all)]
+        checks = [git_hygiene(), formatting(), syntax(), ui_boundary(), string_lifetime(), tidy(use_cache=not args.all)]
         ok = all(checks)
         if args.full:
             if ok:

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 build\validation\static_test.exe || exit /b 1
 "%SHADERWALL_PYTHON%" tools\compile_shader.py shaders\static-gradient.glsl -o build\validation\static-gradient.dxbc --no-cache || exit /b 1

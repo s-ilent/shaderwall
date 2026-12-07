@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
 rem Catalogue fixtures are compiled .mo assets, so this gate needs no GNU

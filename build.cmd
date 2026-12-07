@@ -18,6 +18,10 @@ if defined SHADERWALL_JOBS set "ZIG_JOBS=-j%SHADERWALL_JOBS%"
 set "ZIG_DEVELOPER_UI=-Ddeveloper-ui=false"
 if "%SHADERWALL_DEVELOPER_UI%"=="1" set "ZIG_DEVELOPER_UI=-Ddeveloper-ui=true"
 zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% %ZIG_DEVELOPER_UI% || exit /b 1
-rem Stage a copy so a running instance never blocks the next build.
+rem Staging installs into %LOCALAPPDATA%\ShaderWall\app and replaces whatever is
+rem running there. Automated validation must never touch an installed
+rem application, so the validate scripts pass --build-only and stop at build\bin.
+rem A deliberate developer build keeps staging.
+if /i "%~1"=="--build-only" set "SHADERWALL_NO_INSTALL=1"
 if not defined SHADERWALL_NO_INSTALL python tools\install.py || exit /b 1
 exit /b 0

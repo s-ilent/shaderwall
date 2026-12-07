@@ -686,7 +686,8 @@ struct Editor {
     }
     swgallery::Image hover_image(const fs::path& path, const swparam::Overrides& values, bool allowCursor, ImVec2 lo, ImVec2 hi, swgallery::Image thumbnail, double exposureEV = 0) {
         if (path.empty() || fixtureMode || stopPreview || GetForegroundWindow() != hwnd || !ImGui::IsItemHovered()) return thumbnail;
-        const auto id = ImGui::GetID(swutf8::path(path).c_str());
+        const auto idText = swutf8::path(path);
+        const auto id = ImGui::GetID(idText.c_str());
         const auto now = Clock::now();
         const auto old = hover.target();
         const bool ready = hover.offer(id, now);
@@ -1665,7 +1666,8 @@ struct Editor {
         swui::help_tip("Settings inherited by displays without an individual configuration.");
         if (defaults) monitor_settings(draft.defaults, -1);
         swui::section("Profile");
-        ImGui::TextWrapped("%s", swutf8::path(config).c_str());
+        const auto configText = swutf8::path(config);
+        ImGui::TextWrapped("%s", configText.c_str());
         for (size_t i = 0; i < draft.outputs.size(); ++i)
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));

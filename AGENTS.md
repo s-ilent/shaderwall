@@ -19,16 +19,30 @@ for a pre-publish run that must prove a from-scratch build.
 `verify --audit` runs the complementary analysers. Cppcheck is not installed on
 this machine, so that stage reports UNAVAILABLE rather than passing.
 
+The `string-lifetime` stage bans a pointer taken from a `swutf8` temporary, that
+is `swutf8::bytes/path/generic/widen(...).c_str()` on one line. Those helpers
+return an owned `std::string`, so the pointer dies at the end of the full
+expression. A member field or a deferred callback that keeps it is a
+use-after-free no compiler reports. Use a named local, because the stage is
+mechanical and does not depend on reviewer attention.
+
 Never present a stage as passed when it reported SKIP or UNAVAILABLE. Report
 which checks ran and which did not.
 
 ## Build
 
-`build.cmd` runs `zig build` for `x86_64-windows-gnu` and installs products in
+`build.cmd` runs `zig build` for `x86_64-windows-gnu` and puts products in
 `build\bin`, test executables in `build\validation`, and shaders and fixtures
 beside the products. Zig 0.17.1 must be on `PATH`. The MSVC toolchain is only
 used by the verification stages; validators run the prebuilt test executables.
 `clean.cmd` removes generated build, cache and staging trees.
+
+A plain `build.cmd` then stages the products into
+`%LOCALAPPDATA%\ShaderWall\app` so a developer can run them without copying.
+Automated validation must never replace an installed application, so every
+`validate_*.cmd` calls `build.cmd --build-only`, which stops after `build\bin`.
+`SHADERWALL_NO_INSTALL=1` does the same for a direct `build.cmd` call, and the
+release gate sets it as well.
 
 ## Commits
 

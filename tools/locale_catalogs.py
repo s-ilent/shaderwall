@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Run standard GNU gettext tools; no application-specific PO/MO parser.
+
+Usage after copying into the ShaderWall repository:
+  python tools/locale_catalogs.py extract
+  python tools/locale_catalogs.py compile --out build/locales
+  python tools/locale_catalogs.py merge
+
+Merge writes PO files only when requested explicitly. Compile requires an
+explicit staging directory; generated MO files are not committed.
+"""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+KEYWORDS = ('tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2')
+TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
+
+
+def run(args):
+    print('+', subprocess.list2cmdline([str(a) for a in args]), flush=True)
+    subprocess.run([str(a) for a in args], cwd=ROOT, check=True)
+
+
+def catalogues(folder):
+    for po in sorted(folder.glob('*.po')):
+        if not TAG.fullmatch(po.stem) or po.stem == 'en':
+            raise ValueError(f'Invalid catalogue filename: {po.name}')
+        yield po
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=('extract', 'merge', 'compile'))
+    parser.add_argument('--out', type=Path)
+    parser.add_argument('--xgettext', default='xgettext')
+    parser.add_argument('--msgmerge', default='msgmerge')
+    parser.add_argument('--msgfmt', default='msgfmt')
+    args = parser.parse_args()
+    folder = ROOT / 'locales'
+    pot = folder / 'shaderwall.pot'
+    if args.command == 'extract':
+        folder.mkdir(exist_ok=True)
+        paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
+        run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--add-comments=TRANSLATORS:',
+             '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors', '--sort-output',
+             '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS] + paths)
+    elif args.command == 'merge':
+        if not pot.is_file(): parser.error('Run extract first')
+        for po in catalogues(folder):
+            run([args.msgmerge, '--update', '--backup=none', po, pot])
+    else:
+        if args.out is None: parser.error('compile requires --out')
+        out = args.out.resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        files = list(catalogues(folder))
+        if not files: parser.error('No product translations found (test fixtures are separate)')
+        for po in files:
+            run([args.msgfmt, '--check', '--check-format', '-o', out / (po.stem + '.mo'), po])
+
+
+if __name__ == '__main__':
+    main()

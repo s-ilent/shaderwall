@@ -23,6 +23,7 @@
 #include "backends/imgui_impl_dx11.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "settings_win.h"
+#include "language_model.h"
 #include "cli.h"
 #include "editor_win.h"
 #include "monitor_win.h"
@@ -303,6 +304,13 @@ struct Editor {
     swscope::Notice detailsNotice;
     bool closePrompt = false, closeApproved = false, closeError = false;
     fs::path config, dir;
+    // Language is application-wide, so it owns a separate document and is never
+    // part of the desktop, screensaver or appearance drafts. Switching it cannot
+    // discard an unsaved draft because it never touches one.
+    swlang::Localisation loc;
+    fs::path languagePath;
+    std::string languagePref = swlang::system_tag, languageHandled = swlang::system_tag, languageWarning;
+    std::vector<std::string> languages{swlang::source_tag};
     bool custom = false;
     // Each persisted settings file is a document. The reference members keep the
     // existing field names working; the state itself lives in the document.
@@ -433,7 +441,9 @@ struct Editor {
         else
             libraryLoaded = true;
         saverPath = fixture ? fs::path(config.wstring() + L".screensaver.toml") : swsettings::default_path().parent_path() / L"screensaver.toml";
+        languagePath = fixture ? fs::path(config.wstring() + L".language.toml") : swlang::default_path(swsettings::default_path().parent_path());
         reload_saver();
+        load_language();
         reload();
     }
     ~Editor() {
@@ -676,7 +686,8 @@ struct Editor {
     }
     swgallery::Image hover_image(const fs::path& path, const swparam::Overrides& values, bool allowCursor, ImVec2 lo, ImVec2 hi, swgallery::Image thumbnail, double exposureEV = 0) {
         if (path.empty() || fixtureMode || stopPreview || GetForegroundWindow() != hwnd || !ImGui::IsItemHovered()) return thumbnail;
-        const auto id = ImGui::GetID(swutf8::path(path).c_str());
+        const auto idText = swutf8::path(path);
+        const auto id = ImGui::GetID(idText.c_str());
         const auto now = Clock::now();
         const auto old = hover.target();
         const bool ready = hover.offer(id, now);
@@ -1556,17 +1567,76 @@ struct Editor {
         startupLauncherAvailable = fs::is_regular_file(dir / L"ShaderWallStartup.exe", ec) && !ec;
     }
 
+    // Catalogue selection. The manifest is the install folder, so a picker entry
+    // always names a catalogue that exists; "system" defers to Windows and is the
+    // default. A rejected catalogue is reported in English, because the message
+    // must not depend on the catalogue it describes, and it never replaces the
+    // catalogue that is currently drawing.
+    void load_language() {
+        languageWarning.clear();
+        swlang::Preferences prefs;
+        try {
+            if (swfile::regular_file(languagePath)) prefs = swlang::load(languagePath);
+        } catch (const std::exception& e) {
+            languageWarning = std::string("The language preference could not be read: ") + e.what();
+        }
+        languagePref = prefs.language;
+        languageHandled = languagePref;
+        if (!loc.apply(dir, languagePref) && !loc.error.empty()) languageWarning = loc.error;
+        languages = loc.available;
+        if (!languageWarning.empty()) status = languageWarning;
+    }
+    // Applied between frames, never during one: every label in the frame being
+    // built comes from a single catalogue, so half a page cannot change language.
+    // Only a catalogue that actually loaded rewrites the preference file, so a
+    // broken catalogue cannot overwrite a working choice.
+    bool apply_language(const std::string& preference) {
+        languageHandled = preference;
+        if (!loc.apply(dir, preference)) {
+            status = loc.error;
+            notices.active.detail = "The previous language remains in use.";
+            error = true;
+            languages = loc.available;
+            return false;
+        }
+        try {
+            swsettings::atomic_save_bytes(languagePath, swlang::serialize(swlang::Preferences{preference}));
+        } catch (const std::exception& e) {
+            status = std::string("The language changed but the preference could not be saved: ") + e.what();
+            error = true;
+        }
+        languages = loc.available;
+        return true;
+    }
+
     void general() {
-        swui::section("Application");
+        const std::string application = loc.tr("Application");
+        swui::section(application.c_str());
         poll_startup();
         bool enabled = startupRegistered.value_or(false);
-        const char* reason = custom                 ? "Start at sign-in uses the default profile."
-            : !startupRegistered                    ? "Windows startup registration could not be read."
-            : !enabled && !original                 ? "Apply the default profile before enabling start at sign-in."
-            : !enabled && !startupLauncherAvailable ? "The ShaderWall startup launcher is missing."
-                                                    : nullptr;
-        swui::form("startup", {{"Start at sign-in", [&](float) {
-                                    ImGui::BeginDisabled(reason != nullptr || fixtureMode);
+        const std::string reason = custom           ? loc.tr("Start at sign-in uses the default profile.")
+            : !startupRegistered                    ? loc.tr("Windows startup registration could not be read.")
+            : !enabled && !original                 ? loc.tr("Apply the default profile before enabling start at sign-in.")
+            : !enabled && !startupLauncherAvailable ? loc.tr("The ShaderWall startup launcher is missing.")
+                                                    : std::string{};
+        const std::string startupLabel = loc.tr("Start at sign-in");
+        const std::string startupHelp = loc.tr("Automatically start ShaderWall when you sign in to Windows.");
+        // The picker lists the installed manifest, so an entry only ever names a
+        // catalogue that exists. Follow Windows resolves through the OS interface
+        // language at a frame boundary; English always works without a file.
+        const std::string systemEntry = loc.tr("Follow Windows") + " · " + swlang::resolve(swlang::system_tag, languages, swlocale::system_languages());
+        const std::string languageLabel = loc.tr("Language");
+        const std::string languageHelp = loc.tr("Choose the language of the settings interface. A language is listed once its catalogue is installed.");
+        std::vector<std::string> languageValues{swlang::system_tag}, languageNames{systemEntry};
+        for (const auto& tag : languages) {
+            languageValues.push_back(tag);
+            languageNames.push_back(tag == swlang::source_tag ? std::string("English") : tag);
+        }
+        int languageIndex = 0;
+        for (size_t i = 0; i < languageValues.size(); ++i)
+            if (languageValues[i] == languagePref) languageIndex = static_cast<int>(i);
+        swui::form("startup", {{startupLabel.c_str(), [&](float) {
+                                    ImGui::BeginDisabled(!reason.empty() || fixtureMode);
                                     const bool changed = ImGui::Checkbox("##value", &enabled);
                                     ImGui::EndDisabled();
                                     if (changed) {
@@ -1575,7 +1645,16 @@ struct Editor {
                                         poll_startup();
                                     }
                                 },
-                                  reason ? reason : "Automatically start ShaderWall when you sign in to Windows."}});
+                                   reason.empty() ? startupHelp.c_str() : reason.c_str(), "startup.enabled"},
+                                  {languageLabel.c_str(), [&](float w) {
+                                       ImGui::SetNextItemWidth(w);
+                                       if (ImGui::BeginCombo("##language", languageNames[static_cast<size_t>(languageIndex)].c_str())) {
+                                           for (int i = 0; i < static_cast<int>(languageValues.size()); ++i)
+                                               if (ImGui::Selectable(languageNames[static_cast<size_t>(i)].c_str(), i == languageIndex)) languagePref = languageValues[static_cast<size_t>(i)];
+                                           ImGui::EndCombo();
+                                       }
+                                   },
+                                      languageHelp.c_str(), "application.language"}});
     }
     void display_preferences() {
         swui::section("Displays");
@@ -1587,7 +1666,8 @@ struct Editor {
         swui::help_tip("Settings inherited by displays without an individual configuration.");
         if (defaults) monitor_settings(draft.defaults, -1);
         swui::section("Profile");
-        ImGui::TextWrapped("%s", swutf8::path(config).c_str());
+        const auto configText = swutf8::path(config);
+        ImGui::TextWrapped("%s", configText.c_str());
         for (size_t i = 0; i < draft.outputs.size(); ++i)
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));
@@ -1733,15 +1813,15 @@ struct Editor {
     std::vector<swui::Page> build_pages() const {
         std::vector<swui::Page> pages;
         pages.reserve(displays.size() + 5);
-        pages.push_back({"general", "General"});
-        pages.push_back({"library", "Library"});
-        pages.push_back({"screensaver", "Screensaver"});
+        pages.push_back({"general", loc.tr("General")});
+        pages.push_back({"library", loc.tr("Library")});
+        pages.push_back({"screensaver", loc.tr("Screensaver")});
         for (size_t i = 0; i < displays.size(); ++i) {
             auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + swutf8::bytes(u8" × ") + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz), "Displays"});
+            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + swutf8::bytes(u8" × ") + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz), loc.tr("Displays"), "group-displays"});
         }
-        if (appearance_enabled()) pages.push_back({"appearance", "Appearance", {}, "Settings"});
-        pages.push_back({"diagnostics", "Diagnostics", {}, "Utilities"});
+        if (appearance_enabled()) pages.push_back({"appearance", loc.tr("Appearance"), {}, loc.tr("Settings"), "group-settings"});
+        pages.push_back({"diagnostics", loc.tr("Diagnostics"), {}, loc.tr("Utilities"), "group-utilities"});
         return pages;
     }
     // The display pages occupy [first_display, first_display + display_count).
@@ -1776,6 +1856,9 @@ struct Editor {
     }
 
     void draw() {
+        // A catalogue swap lands between frames. An open draft is untouched,
+        // because language is not part of any profile document.
+        if (languagePref != languageHandled) apply_language(languagePref);
         notices.select(page_scope(section));
         if (seedLibrary) {
             swscope::Notices::Guard scope(notices, swscope::Scope::Library);
@@ -1839,9 +1922,16 @@ struct Editor {
         // state that enables Apply belongs to every editable scope, not only the
         // screensaver.
         const bool repairing = (desktop && this->desktop.repair) || (saver && saverRepair) || (theme && appearance.repair);
+        // Footer sentences are translated here: the scope adapter carries the
+        // rule, the catalogue owner carries the wording.
+        const std::string unsavedWord = loc.tr("Unsaved changes");
+        const std::string restartWord = loc.tr("Unsaved changes · Restart required");
+        const std::string createWord = loc.tr("Apply to create the profile.");
+        const std::string repairWord = loc.tr(swscope::repair_text(scope));
+        const swui::FooterWords footerWords{unsavedWord.c_str(), restartWord.c_str(), createWord.c_str(), repairWord.c_str()};
         const auto footer = swscope::footer(scope, notices.active, modified, desktop ? loaded : saver ? saverLoaded
                                                                                                       : theme,
-            desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, repairing, desktop && modified && !sweditor::live_compatible(base, draft));
+            desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, repairing, desktop && modified && !sweditor::live_compatible(base, draft), &footerWords);
         std::string summary = footer.text;
         if (summary.empty() && scope == swscope::Scope::Library) summary = std::to_string(library.size()) + (library.size() == 1 ? " wallpaper" : " wallpapers");
         if (summary.empty() && scope == swscope::Scope::Diagnostics) {
@@ -1850,20 +1940,27 @@ struct Editor {
         }
         const auto statusColor = error ? palette.error : modified || repairing ? palette.warning
                                                                                : palette.muted;
+        // A Slot callback outlives the call that creates it, so every localised
+        // string it captures is owned here for the whole frame. The ### id keeps
+        // each command's identity unchanged across languages.
+        const std::string detailsWord = loc.label("Details", "footer.details"), revertWord = loc.label("Revert", "footer.revert"), applyWord = loc.label("Apply", "footer.apply");
+        const std::string detailsHelp = loc.tr("Show additional information about this message.");
+        const std::string revertHelp = loc.tr("Discard unsaved changes and restore saved settings.");
+        const std::string applyHelp = desktop ? loc.tr("Save all desktop wallpaper settings, including changes made on other display pages.")
+            : saver                           ? loc.tr("Save settings for the next time the screensaver starts.")
+                                              : loc.tr("Save the current appearance settings.");
         std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
-        if (!notices.active.detail.empty()) actions.push_back(swui::button("Details", [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, "Show additional information about this message."));
+        if (!notices.active.detail.empty()) actions.push_back(swui::button(detailsWord.c_str(), [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, detailsHelp.c_str()));
         if (footer.controls) {
-            actions.push_back(swui::button("Revert", [&, scope] { discardScope = scope; ImGui::OpenPopup("Discard changes?"); }, footer.revert, nullptr, footer.revert ? "Discard unsaved changes and restore saved settings." : nullptr));
-            const char* help = desktop ? "Save all desktop wallpaper settings, including changes made on other display pages." : saver ? "Save settings for the next time the screensaver starts."
-                                                                                                                                       : "Save the current appearance settings.";
-            actions.push_back(swui::button("Apply", [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? help : nullptr));
+            actions.push_back(swui::button(revertWord.c_str(), [&, scope] { discardScope = scope; ImGui::OpenPopup("Discard changes?"); }, footer.revert, nullptr, footer.revert ? revertHelp.c_str() : nullptr));
+            actions.push_back(swui::button(applyWord.c_str(), [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? applyHelp.c_str() : nullptr));
         }
         swui::Chrome chrome;
         chrome.appName = "ShaderWall";
         chrome.version = SW_VERSION_LABEL;
         chrome.mark = reinterpret_cast<ImTextureID>(headerMark);
         chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) {
-            if (page.group == "Displays") return swui::icon::monitor(pos, size, color);
+            if (page.groupId == "group-displays") return swui::icon::monitor(pos, size, color);
             if (page.id == "library") return swui::icon::gallery(pos, size, color);
             if (page.id == "screensaver") return swui::icon::clock(pos, size, color);
             if (page.id == "appearance") return swui::icon::sliders(pos, size, color);
@@ -2613,6 +2710,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.saverDraft.fps = 25;
                     if (fixture.save_saver() || !fixture.saver_dirty() || sweditor::snapshot(fixture.saverPath) != std::optional<std::string>{"invalid"}) throw std::runtime_error("Screensaver external edit was overwritten");
                     if (!fixture.reload_saver() || !fixture.saverRepair || fixture.saver_dirty() || !fixture.save_saver() || fixture.saverRepair) throw std::runtime_error("Explicit screensaver recovery failed");
+                    // Language lives in its own document, so switching it must leave an
+                    // open profile draft exactly as it was and persist the choice where a
+                    // profile never reaches.
+                    {
+                        const auto priorLanguagePref = fixture.languagePref;
+                        const auto priorHandled = fixture.languageHandled;
+                        const auto priorLanguagePath = fixture.languagePath;
+                        struct LanguageRestore {
+                            Editor& target;
+                            std::string pref, handled;
+                            fs::path path;
+                            ~LanguageRestore() {
+                                target.languagePref = pref;
+                                target.languageHandled = handled;
+                                target.languagePath = path;
+                            }
+                        } restoreLanguage{fixture, priorLanguagePref, priorHandled, priorLanguagePath};
+                        fixture.languagePath = fs::path(probe.wstring() + L".language.toml");
+                        decltype(cleanup) cleanLanguage{fixture.languagePath};
+                        const auto draftBefore = swmulti::serialize(fixture.draft);
+                        const bool dirtyBefore = fixture.dirty();
+                        if (!fixture.apply_language(swlang::source_tag)) throw std::runtime_error("Selecting the source language failed");
+                        if (swmulti::serialize(fixture.draft) != draftBefore || fixture.dirty() != dirtyBefore) throw std::runtime_error("Changing language disturbed the open draft");
+                        if (!swfile::regular_file(fixture.languagePath) || swlang::load(fixture.languagePath).language != swlang::source_tag) throw std::runtime_error("Language preference was not persisted");
+                        if (!fixture.loc.english() || fixture.loc.tr("Apply") != "Apply") throw std::runtime_error("Source language did not fall back to the built-in strings");
+                    }
                     // Appearance is not copyable: it holds references into its
                     // document, so the guard puts back the four fields this block
                     // edits when it leaves scope. The block is closed before the

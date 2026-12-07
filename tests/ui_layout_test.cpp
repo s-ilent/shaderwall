@@ -107,10 +107,25 @@ int main() {
                     : scope == Scope::Appearance                     ? "The saved appearance settings are invalid. Apply to replace them."
                                                                      : "The saved wallpaper settings are invalid. Apply to replace them.";
                 check(result.text == (failed || !settings ? "message" : repair ? repairText
-                                             : modified                        ? (restart ? swutf8::bytes(u8"Unsaved changes · Restart required").c_str() : "Unsaved changes")
+                                             : modified                        ? (restart ? swscope::restart_text() : "Unsaved changes")
                                              : fresh                           ? "Apply to create the profile."
                                                                                : "message"));
             }
+        // The caller may supply its own wording, and that sentence must still be
+        // there when the footer reads it. The shape that broke during the C++23
+        // migration was a restart sentence built from a temporary, so it is
+        // exercised here rather than left to inspection.
+        {
+            const std::string restartSentence = swscope::restart_text();
+            const swui::FooterWords words{"Unsaved", restartSentence.c_str(), "Create", "Repair"};
+            const auto supplied = footer(Scope::Desktop, swscope::Notice{}, true, true, false, false, true, &words);
+            check(supplied.text == restartSentence);
+            check(supplied.text == swscope::restart_text());
+            const auto byDefault = footer(Scope::Desktop, swscope::Notice{}, true, true, false, false, true);
+            check(byDefault.text == swscope::restart_text());
+            const auto plain = footer(Scope::Desktop, swscope::Notice{}, true, true, false, false, false);
+            check(plain.text == "Unsaved changes");
+        }
         check(std::string(discard_message(Scope::Desktop)) == "Discard unsaved desktop wallpaper settings?");
         check(std::string(discard_message(Scope::Screensaver)) == "Discard unsaved screensaver settings?");
         check(std::string(discard_message(Scope::Appearance)) == "Discard unsaved appearance settings?");

@@ -27,6 +27,21 @@ const imgui_sources: []const []const u8 = &.{
     "third_party/imgui/misc/cpp/imgui_stdlib.cpp",
 };
 
+// Pinned gettext runtime. Compiled into the settings editor only, and always
+// statically: a new DLL would be a runtime dependency the resident engine and
+// the screensaver must not inherit, and neither of them localises anything yet.
+const intl_sources: []const []const u8 = &.{
+    "third_party/dp_intl/src/file_stream.cpp",
+    "third_party/dp_intl/src/gnu_header.cpp",
+    "third_party/dp_intl/src/lang_match.cpp",
+    "third_party/dp_intl/src/lang_tag_utils.cpp",
+    "third_party/dp_intl/src/message_catalog.cpp",
+    "third_party/dp_intl/src/plural/eval.cpp",
+    "third_party/dp_intl/src/plural/tokenizer.cpp",
+    "third_party/dp_intl/src/str_utils.cpp",
+    "third_party/dp_intl/src/utf.cpp",
+};
+
 const Program = struct {
     name: []const u8,
     out_name: []const u8,
@@ -36,6 +51,7 @@ const Program = struct {
     gui: bool = false,
     wide_entry: bool = false,
     imgui: bool = false,
+    intl: bool = false,
     strip: bool = true,
     dir: std.Build.InstallDir = .bin,
 };
@@ -50,6 +66,13 @@ fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.La
     const out = run.addOutputFileArg("resource.res");
     run.addFileArg(b.path(script));
     return out;
+}
+
+fn withIntl(b: *std.Build, sources: []const []const u8) []const []const u8 {
+    const all = b.allocator.alloc([]const u8, sources.len + intl_sources.len) catch @panic("out of memory");
+    @memcpy(all[0..sources.len], sources);
+    @memcpy(all[sources.len..], intl_sources);
+    return all;
 }
 
 fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
@@ -69,10 +92,17 @@ fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     const flags = b.allocator.alloc([]const u8, cxx_flags.len + p.flags.len) catch @panic("out of memory");
     @memcpy(flags[0..cxx_flags.len], cxx_flags);
     @memcpy(flags[cxx_flags.len..], p.flags);
-    mod.addCSourceFiles(.{ .files = p.sources, .flags = flags });
+    mod.addCSourceFiles(.{ .files = if (p.intl) withIntl(b, p.sources) else p.sources, .flags = flags });
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("."));
     if (p.imgui) mod.addIncludePath(b.path("third_party/imgui"));
+    if (p.intl) {
+        // dp_intl includes its public headers by path and its internals by bare
+        // name, so both roots are visible. src comes first, so a product header
+        // always wins over a same-named runtime internal.
+        mod.addIncludePath(b.path("third_party/dp_intl/include"));
+        mod.addIncludePath(b.path("third_party/dp_intl/src"));
+    }
     for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
     for (p.resources) |res| mod.addObjectFile(res);
     const installed = b.addInstallFileWithDir(exe.getEmittedBin(), p.dir, p.out_name);
@@ -142,9 +172,14 @@ pub fn build(b: *std.Build) void {
             .gui = true,
             .wide_entry = true,
             .imgui = true,
+            .intl = true,
         });
         const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
         b.getInstallStep().dependOn(&notice.step);
+        // dp_intl is compiled into this executable, so its zlib notice ships
+        // beside it rather than only living in the source tree.
+        const intlNotice = b.addInstallFileWithDir(b.path("third_party/dp_intl/license.txt"), .bin, "ShaderWallSettings-dp_intl-LICENSE.txt");
+        b.getInstallStep().dependOn(&intlNotice.step);
     }
 
     const plain_tests = [_]struct { name: []const u8, wide: bool }{
@@ -226,6 +261,34 @@ pub fn build(b: *std.Build) void {
             });
         }
     }
+    // Localisation runtime and label identity. The catalogues below are compiled
+    // .mo fixtures under tests/locale, because the release gate must not require
+    // GNU gettext to be installed in order to run them.
+    testProgram(b, target, optimize, .{
+        .name = "locale_label_test",
+        .out_name = "locale_label_test.exe",
+        .sources = &.{"tests/locale_label_test.cpp"},
+    });
+    testProgram(b, target, optimize, .{
+        .name = "locale_test",
+        .out_name = "locale_test.exe",
+        .sources = &.{"tests/locale_test.cpp"},
+        .intl = true,
+    });
+    testProgram(b, target, optimize, .{
+        .name = "language_model_test",
+        .out_name = "language_model_test.exe",
+        .sources = &.{"tests/language_model_test.cpp"},
+        .intl = true,
+    });
+    // Catalogue preflight: every shipped catalogue must load through the parser
+    // that reads it, which needs no authoring tool on the build machine.
+    testProgram(b, target, optimize, .{
+        .name = "locale_catalog_check",
+        .out_name = "locale_catalog_check.exe",
+        .sources = &.{"tests/locale_catalog_check.cpp"},
+        .intl = true,
+    });
     testProgram(b, target, optimize, .{
         .name = "saver-integration",
         .out_name = "saver-test.scr",

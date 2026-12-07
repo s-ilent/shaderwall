@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not defined SHADERWALL_PYTHON set "SHADERWALL_PYTHON=python.exe"
 if /i not "%~1"=="--already-built" (
-  call build.cmd || exit /b 1
+  call build.cmd --build-only || exit /b 1
 )
 "%SHADERWALL_PYTHON%" tools\test_package.py || exit /b 1
 "%SHADERWALL_PYTHON%" tools\make_graph_fixture.py build\validation\fixture || exit /b 1

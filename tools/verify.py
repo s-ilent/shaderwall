@@ -26,13 +26,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 TESTS = ROOT / 'tests'
 IMGUI = ROOT / 'third_party' / 'imgui'
+# Vendored gettext runtime. Two roots because dp_intl includes its public
+# headers by path and its internals by bare name.
+INTL = ROOT / 'third_party' / 'dp_intl'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
 MSVC_STD = os.environ.get('SHADERWALL_MSVC_STD', '/std:c++23preview')
 if MSVC_STD not in ('/std:c++23preview', '/std:c++23'):
     raise ValueError('SHADERWALL_MSVC_STD must select C++23')
 CLANG_STD = '/clang:-std=c++23'
 CXX = '/EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
-INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui']
+INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui',
+            '/I', 'third_party\\dp_intl\\include', '/I', 'third_party\\dp_intl\\src']
 EDITOR_ONLY = '/DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD'
 # Subprocess-per-unit stages are limited rather than unbounded: build.cmd already
 # documents that a busy desktop can exhaust process creation resources, and every
@@ -229,7 +233,8 @@ def compile_database():
     out.mkdir(exist_ok=True)
     entries = []
     for unit in translation_units():
-        args = ['clang-cl', '/nologo', CLANG_STD] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui']
+        args = ['clang-cl', '/nologo', CLANG_STD] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui',
+                                                          '-I', 'third_party/dp_intl/include', '-I', 'third_party/dp_intl/src']
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args += ['-c', str(unit)]
@@ -250,7 +255,8 @@ def header_digest():
     # Recursive: the portable component layer lives in src/ui/, and a
     # non-recursive glob would silently drop it from the cache key.
     files = sorted({*SRC.rglob('*.h'), ROOT / 'zig-shim.h', ROOT / '.clang-tidy',
-                    *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h')})
+                    *IMGUI.glob('*.h'), *IMGUI.glob('backends/*.h'), *IMGUI.glob('misc/cpp/*.h'),
+                    *INTL.rglob('*.h')})
     for path in files:
         digest.update(str(path).encode())
         try:
@@ -464,6 +470,32 @@ def prune_gate_staging(keep=1):
         shutil.rmtree(stale, ignore_errors=True)
 
 
+# swutf8::bytes/path/generic/widen return an owned std::string, so .c_str() on
+# the result is only valid until the end of the full expression. A pointer taken
+# from a temporary and stored in a const char* member or handed to a callback
+# that runs later is a use-after-free no compiler diagnoses, and it cost one
+# silent defect during the C++23 migration. Requiring a named local removes the
+# whole class, so the rule is mechanical rather than reviewed per site.
+SWUTF8_TEMPORARY = re.compile(r'swutf8::(?:bytes|path|generic|widen)\([^\n;]*?\)\.c_str\(\)')
+
+
+def string_lifetime():
+    offenders = []
+    for path in [*SRC.rglob('*.h'), *SRC.rglob('*.cpp'), *TESTS.rglob('*.cpp')]:
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if SWUTF8_TEMPORARY.search(line):
+                offenders.append(f'{path.relative_to(ROOT).as_posix()}:{number}')
+    if offenders:
+        record('string-lifetime', 'FAIL', 'pointer into a swutf8 temporary; use a named local: ' + '; '.join(offenders[:3]))
+        return False
+    record('string-lifetime', 'PASS', 'no pointer taken from a swutf8 temporary')
+    return True
+
+
 UI_DIR = SRC / 'ui'
 # The portable layer may include only its own headers, Dear ImGui and the
 # standard library. Anything else means product knowledge leaked into it.
@@ -543,7 +575,7 @@ def main():
     if args.fix_format:
         ok = formatting(fix=True)
     elif args.quick or args.full:
-        checks = [git_hygiene(), formatting(), syntax(), ui_boundary(), tidy(use_cache=not args.all)]
+        checks = [git_hygiene(), formatting(), syntax(), ui_boundary(), string_lifetime(), tidy(use_cache=not args.all)]
         ok = all(checks)
         if args.full:
             if ok:

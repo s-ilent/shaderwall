@@ -2,7 +2,6 @@
 // Product adapter over the portable notices and footer. ShaderWall names five
 // scopes; the generic layer only knows how many there are.
 #include "ui/ui_notices.h"
-#include "utf8_path.h"
 namespace swscope {
 enum class Scope { Desktop,
     Screensaver,
@@ -43,10 +42,20 @@ inline const char* repair_text(Scope scope) noexcept {
     default: return "The saved wallpaper settings are invalid. Apply to replace them.";
     }
 }
-inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
-    const swui::FooterWords words{
-        "Unsaved changes", swutf8::bytes(u8"Unsaved changes · Restart required").c_str(), "Apply to create the profile.", repair_text(scope)};
-    return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words);
+// One source for the restart sentence, so the default wording and the layout
+// test cannot drift apart. This is a plain narrow literal, which is already the
+// right UTF-8 bytes because the source file is. The C++23 migration built the
+// sentence in a temporary std::string and handed its c_str() to FooterWords,
+// which left the footer reading a destroyed pointer; a literal has static
+// storage, so the question cannot arise.
+inline const char* restart_text() noexcept { return "Unsaved changes · Restart required"; }
+// The wording is the caller's, because only the catalogue owner knows the
+// language. The default keeps every existing call site and the layout test as
+// they were.
+inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart, const swui::FooterWords* words = nullptr) {
+    const swui::FooterWords defaults{
+        "Unsaved changes", restart_text(), "Apply to create the profile.", repair_text(scope)};
+    return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words ? *words : defaults);
 }
 inline const char* discard_message(Scope scope) noexcept {
     switch (scope) {

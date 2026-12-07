@@ -101,7 +101,7 @@ def main():
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.swg','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
+        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.swg','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt','.po','.mo'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
@@ -116,10 +116,23 @@ def main():
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dest)
     manifest[rel.as_posix()] = hashlib.sha256(dest.read_bytes()).hexdigest()
+    # Vendored gettext runtime. Copied explicitly because third_party is outside
+    # the allowlisted product source roots, and hashed so the gate records exactly
+    # which pinned sources it compiled.
+    for extra in sorted((ROOT/'third_party'/'dp_intl').rglob('*')):
+        if not extra.is_file():continue
+        rel = extra.relative_to(ROOT)
+        dest = build / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(extra, dest)
+        manifest[rel.as_posix()] = hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
     env.update(tool_paths())
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
+    # The gate builds and packages into its own tree. Staging into an install
+    # directory is never part of it, even inside the isolated LOCALAPPDATA.
+    env['SHADERWALL_NO_INSTALL']='1'
     # Keep the caches outside the re-copied source tree. LOCALAPPDATA stays
     # isolated so the binaries still write config only into the throwaway tree.
     env['ZIG_LOCAL_CACHE_DIR']=str(workspace/'zig-cache')
@@ -141,7 +154,7 @@ def main():
     py=sys.executable
     try:
         cmd('build','build.cmd')
-        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor'):
+        for name in ('settings','glsl','graph','hdr','multi','saver','static','performance','editor','locale'):
             cmd(name,'validate_'+name+'.cmd','--already-built')
         step('python-tests',[py,'-m','unittest','discover','-s','tools','-p','test_*.py'])
         for name in ('pacing','metrics','report','report_graph'):

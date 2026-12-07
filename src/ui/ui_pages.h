@@ -14,6 +14,10 @@ struct Page {
     // groups therefore read as members of the group above them, so a caller that
     // wants General and Library ungrouped must list them before any group.
     std::string group;
+    // Stable identity for the group heading. group is displayed and may be
+    // translated, so a host that localises it supplies the untranslated id here
+    // or the ImGui ID stack would change with the language. Empty uses group.
+    std::string groupId;
 };
 struct Chrome {
     const char* appName = "";
@@ -23,7 +27,7 @@ struct Chrome {
     std::function<void(const Page&, ImVec2 pos, float size, ImU32 color)> icon;
 };
 inline bool navigation_item(const Page& page, bool selected, const Chrome& chrome) {
-    ImGui::PushID(page.group.c_str());
+    ImGui::PushID(page.groupId.empty() ? page.group.c_str() : page.groupId.c_str());
     ImGui::PushID(page.id.c_str());
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
     const float height = std::max(ImGui::GetFrameHeight(), dp(26));

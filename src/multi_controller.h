@@ -50,13 +50,14 @@ inline std::wstring widen(const std::string& s) { return swutf8::widen(s).wstrin
 #ifdef SW_D3D12_EXPERIMENT
 using MultiRenderer = sw12::SingleRenderer;
 using MultiGpu = sw12::AdapterGpu;
-inline bool multiDebug = false;
 inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
 #else
 using MultiRenderer = Renderer;
 using MultiGpu = SharedGpu;
 inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }
 #endif
+// The device creation mode is not a renderer type, so it lives outside the backend block.
+inline bool multiDebug = false;
 // These two were duplicated per backend; the operation header owns the difference now.
 inline void enable_timing(MultiRenderer& r) { swops::enable_timing(r); }
 inline bool has_surface(const MultiRenderer& r) { return swops::has_surface(r); }
@@ -888,9 +889,6 @@ inline int run(swmulti::Config config, const Options& opts) {
                 // Once attached, a screen is no longer in a failing streak.
                 p->terminal = false;
                 HRESULT removed = swops::removal_reason(*p->renderer);
-#ifdef SW_D3D12_EXPERIMENT
-                if (p->renderer->shared->poisoned && SUCCEEDED(removed)) removed = DXGI_ERROR_DEVICE_RESET;
-#endif
                 bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
                 if (FAILED(removed) || invalid) {
                     p->defer(now);
@@ -1274,10 +1272,8 @@ inline int entry(int argc, wchar_t** argv) {
             o.tray = false;
         else if (a == L"--quiet")
             o.quiet = true;
-#ifdef SW_D3D12_EXPERIMENT
         else if (a == L"--d3d12-debug")
             multiDebug = true;
-#endif
         else if (a == L"--continuous")
             o.continuous = true;
         else if (a == L"--config") {

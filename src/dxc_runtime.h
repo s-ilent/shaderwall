@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <mutex>
 #include <utility>
 #include <vector>
 // The pinned dxcapi.h publishes each interface as __declspec(uuid()), which the
@@ -82,6 +83,8 @@ class Runtime {
     ComPtr<IDxcUtils> utils;
     ComPtr<IDxcCompiler3> compiler;
     ComPtr<IDxcValidator> validator;
+    // Hover compilation is on a worker; do not share mutable DXC calls concurrently.
+    std::recursive_mutex calls;
     template <class T>
     ComPtr<T> make(REFCLSID cls) {
         ComPtr<T> p;
@@ -118,6 +121,7 @@ class Runtime {
     Runtime(const Runtime&) = delete;
     Runtime& operator=(const Runtime&) = delete;
     void validate(std::string_view code) {
+        const std::lock_guard<std::recursive_mutex> lock(calls);
         if (swshader::container(code) != swshader::Container::Dxil) throw std::runtime_error("Expected DXIL container");
         auto data = blob(code);
         ComPtr<IDxcOperationResult> result;
@@ -125,6 +129,7 @@ class Runtime {
         status(result.Get(), "DXIL validation");
     }
     std::string compile(const std::string& source, std::string_view target, const std::wstring& entry = L"main", HRESULT* reflectionProbe = nullptr) {
+        const std::lock_guard<std::recursive_mutex> lock(calls);
         if (!profile(target) || entry.empty()) throw std::runtime_error("Unsupported DXC target");
         const std::wstring wide(target.begin(), target.end());
         // No include handler: only host-wrapped, self-contained source is allowed.
@@ -160,6 +165,7 @@ class Runtime {
         ID3D12ShaderReflection* operator->() const noexcept { return reflection.Get(); }
     };
     Reflected reflect(std::string_view bytes) {
+        const std::lock_guard<std::recursive_mutex> lock(calls);
         validate(bytes);
         auto data = blob(bytes);
         auto container = make<IDxcContainerReflection>(CLSID_DxcContainerReflection);

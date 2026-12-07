@@ -107,7 +107,8 @@ struct OffscreenTarget {
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     UINT rows = 0;
     UINT64 rowBytes = 0, bytes = 0;
-    OffscreenTarget(Device& gpu, UINT w, UINT h) {
+    bool sampleOnly = false;
+    OffscreenTarget(Device& gpu, UINT w, UINT h, bool sampled = false) : sampleOnly(sampled) {
         if (!w || !h || w > 4096 || h > 4096) throw std::runtime_error("Invalid offscreen dimensions");
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -120,16 +121,18 @@ struct OffscreenTarget {
         d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         d.SampleDesc.Count = 1;
         d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        require(gpu.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_SOURCE, nullptr, IID_PPV_ARGS(&texture)), "Offscreen render target");
+        require(gpu.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, resting_state(), nullptr, IID_PPV_ARGS(&texture)), "Offscreen render target");
         D3D12_DESCRIPTOR_HEAP_DESC hd{};
         hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         hd.NumDescriptors = 1;
         require(gpu.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&rtv)), "Offscreen RTV heap");
         gpu.device->CreateRenderTargetView(texture.Get(), nullptr, view());
+        if (sampleOnly) return;
         gpu.device->GetCopyableFootprints(&d, 0, 1, 0, &footprint, &rows, &rowBytes, &bytes);
         if (rows != h || rowBytes != UINT64(w) * 4 || !bytes) throw std::runtime_error("Invalid offscreen footprint");
         readback = buffer(gpu, bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
     }
+    D3D12_RESOURCE_STATES resting_state() const noexcept { return sampleOnly ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_COPY_SOURCE; }
     D3D12_CPU_DESCRIPTOR_HANDLE view() const { return rtv->GetCPUDescriptorHandleForHeapStart(); }
     void copy(ID3D12GraphicsCommandList* list) {
         D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
@@ -197,7 +200,7 @@ struct SingleRenderer {
 
     SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug)
         : SingleRenderer(hwnd, width, height, outputW, outputH, instrument, format, std::make_shared<AdapterGpu>(monitor_adapter(monitor).Get(), debug), adaptive) {}
-    SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {}, bool offscreenMode = false)
+    SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {}, bool offscreenMode = false, bool sampled = false)
         : shared(std::move(owner)), gpu(*shared), dev(gpu.device), w(width), h(height), surface(format), requestedSurface(format),
           instrumented(instrument), adaptive(useAdaptive), outputWidth(outputW), outputHeight(outputH), vertex(shared->vertex), debugEnabled(shared->debugEnabled) {
         require(gpu.adapter->GetDesc(&desc), "D3D12 adapter description");
@@ -205,7 +208,7 @@ struct SingleRenderer {
         const bool stageOnly = bool(prepared);
         if (offscreenMode) {
             if (prepared || hwnd || format != SurfaceFormat::SDR8) throw std::runtime_error("Invalid offscreen renderer configuration");
-            offscreen = std::make_unique<OffscreenTarget>(gpu, w, h);
+            offscreen = std::make_unique<OffscreenTarget>(gpu, w, h, sampled);
             displayInfo = swcolor::shader_info(swcolor::preview_display());
         } else {
             chain = prepared ? std::move(prepared) : std::make_unique<Surface>(gpu, w, h, format);
@@ -257,7 +260,7 @@ struct SingleRenderer {
     DXGI_FORMAT target_format() const { return offscreen ? DXGI_FORMAT_R8G8B8A8_UNORM : target_format(*chain); }
     UINT frame_index() const { return offscreen ? 0u : chain->index(); }
     bool read_preview(std::string& pixels) {
-        if (!offscreen || !unread || gpu.completed() < last) return false;
+        if (!offscreen || offscreen->sampleOnly || !unread || gpu.completed() < last) return false;
         const auto& target = *offscreen;
         D3D12_RANGE range{SIZE_T(target.footprint.Offset), SIZE_T(target.bytes)};
         void* data = nullptr;
@@ -578,7 +581,7 @@ struct SingleRenderer {
         auto* list = frame.list.Get();
         auto* back = offscreen ? offscreen->texture.Get() : chain->buffers[index].Get();
         const auto view = offscreen ? offscreen->view() : chain->view(index);
-        const auto resting = offscreen ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_PRESENT;
+        const auto resting = offscreen ? offscreen->resting_state() : D3D12_RESOURCE_STATE_PRESENT;
         // Capture the resources before recording; even a failed queue signal
         // must not release objects referenced by executed commands.
         leases.hold(index, {pipeline, lut, baker, graph, timing});
@@ -617,7 +620,7 @@ struct SingleRenderer {
         }
         if (timing) timing->end(list, slot);
         transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, resting);
-        if (offscreen) offscreen->copy(list);
+        if (offscreen && !offscreen->sampleOnly) offscreen->copy(list);
         submittedWork = true;
         try {
             last = frame.submit(gpu);
@@ -634,7 +637,7 @@ struct SingleRenderer {
         if (timing) timing->submitted(slot, last, data.frame, phase);
         const auto before = Clock::now();
         if (offscreen) {
-            unread = true;
+            unread = !offscreen->sampleOnly;
             cadence.presented_ok();
         } else {
             const auto result = chain->swap->Present(1, 0);

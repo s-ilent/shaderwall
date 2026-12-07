@@ -47,7 +47,9 @@ static void check(HRESULT hr, const char* message) {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "embedded_preview.h"
-#ifdef SW_D3D12_EDITOR_PREVIEW
+#ifdef SW_D3D12_EDITOR_NATIVE
+#include "d3d12_editor_gpu.h"
+#elif defined(SW_D3D12_EDITOR_PREVIEW)
 #include "d3d12_preview_bridge.h"
 using LivePreview = swpreview::Bridge;
 inline constexpr wchar_t experimental_saver_name[] = L"ShaderWallD3D12.scr";
@@ -62,6 +64,26 @@ inline constexpr wchar_t experimental_saver_name[] = L"ShaderWall.scr";
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
 #include "gallery_imgui.h"
+#ifdef SW_D3D12_EDITOR_NATIVE
+#include "d3d12_editor_preview.h"
+using LivePreview = swpreview::DirectPreview;
+using EditorDevice = sw12::EditorGpu;
+using EditorContext = void;
+using LiveThumbnailCache = swgallery::NativeThumbnailCache;
+static bool nativeEditorDebug = false, nativeEditorGBV = false, nativeEditorHardware = false;
+#ifdef SW_DXC_EXPERIMENT
+inline constexpr wchar_t experimental_saver_name[] = L"ShaderWallD3D12DXC.scr";
+inline constexpr wchar_t native_engine_name[] = L"ShaderWallD3D12DXC.exe";
+#else
+inline constexpr wchar_t experimental_saver_name[] = L"ShaderWallD3D12.scr";
+inline constexpr wchar_t native_engine_name[] = L"ShaderWallD3D12.exe";
+#endif
+#else
+using EditorDevice = ID3D11Device;
+using EditorContext = ID3D11DeviceContext;
+using LiveThumbnailCache = swgallery::ThumbnailCache;
+inline constexpr wchar_t native_engine_name[] = L"ShaderWall.exe";
+#endif
 #include "editor_layout.h"
 #include "authored_color.h"
 #include "display_controls.h"
@@ -259,8 +281,8 @@ struct Editor {
     std::unique_ptr<LivePreview> thumbnailShot;
     fs::path thumbnailInFlight;
 #endif
-    ID3D11Device* device = nullptr;
-    ID3D11DeviceContext* context = nullptr;
+    EditorDevice* device = nullptr;
+    EditorContext* context = nullptr;
     fs::path previewPath, libraryBrowseFolder;
     swpreview::HoverDelay hover;
     ImGuiID failedHover = 0;
@@ -291,7 +313,7 @@ struct Editor {
     // built-in default, the bundled library entries and bundled: references.
     swdefaults::Config shaderCatalog = swdefaults::legacy();
     std::string shaderCatalogWarning;
-    ID3D11ShaderResourceView* headerMark = nullptr;
+    ImTextureID headerMark = ImTextureID_Invalid;
     bool seedLibrary = false;
     std::vector<fs::path> thumbnailQueue;
     Clock::time_point thumbnailNext{};
@@ -326,13 +348,13 @@ struct Editor {
     fs::path inspectorPath;
     swlibrary::InspectorRows inspectorRows;
     std::string inspectorError;
-    swgallery::ThumbnailCache galleryCache;
+    LiveThumbnailCache galleryCache;
     int galleryMode = 0;
     bool fixtureMode = false;
     std::optional<bool> startupRegistered;
     bool startupLauncherAvailable = false;
     Clock::time_point startupPoll{};
-    explicit Editor(HWND w, fs::path p, bool c, ID3D11Device* d, ID3D11DeviceContext* ctx, Appearance& a, bool fixture = false) : hwnd(w), appearance(a), config(std::move(p)), dir(app_dir()), custom(c), device(d), context(ctx) {
+    explicit Editor(HWND w, fs::path p, bool c, EditorDevice* d, EditorContext* ctx, Appearance& a, bool fixture = false) : hwnd(w), appearance(a), config(std::move(p)), dir(app_dir()), custom(c), device(d), context(ctx) {
         fixtureMode = fixture;
         // A missing or rejected catalogue must not block the editor; the
         // fallback is the historical built-in default and no bundled entries.
@@ -538,8 +560,12 @@ struct Editor {
             auto result = shader_source::prepare(path, cancel, true);
             if (result.type == shader_source::Kind::Hlsl) {
                 const auto metadata = swcolor::authored_metadata(result.source);
+#ifdef SW_DXC_EXPERIMENT
+                result.bytecode = swdxc::runtime().compile(swnative::wrap(result.source, metadata), "ps_6_0");
+#else
                 const auto code = compile(swnative::wrap(result.source, metadata), "ps_5_0");
                 result.bytecode.assign(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+#endif
             }
             return result;
         });
@@ -576,7 +602,11 @@ struct Editor {
                 cursor = swparam::preview_cursor_at(mouse.x, mouse.y, lo.x, lo.y, hi.x - lo.x, hi.y - lo.y, swpreview::Preview::width, swpreview::Preview::height, buttons, ImGui::IsMouseHoveringRect(lo, hi));
             }
             preview->tick(now, cursor, true);
+#ifdef SW_D3D12_EDITOR_NATIVE
+            if (preview->frame) return {device->use(preview->image), true};
+#else
             if (preview->frame) return {static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), true};
+#endif
         } catch (const std::exception& e) {
             status = "Could not preview wallpaper.";
             notices.active.detail = e.what();
@@ -706,7 +736,11 @@ struct Editor {
             const auto item = swlibrary::entry(folder, shaderCatalog, app_dir());
             auto loaded = shader_source::prepare(item.payload, stopEvent, true);
 #ifdef SW_D3D12_EDITOR_PREVIEW
+#ifdef SW_D3D12_EDITOR_NATIVE
+            if (!thumbnailShot) thumbnailShot = std::make_unique<LivePreview>(device, context, true);
+#else
             if (!thumbnailShot) thumbnailShot = std::make_unique<LivePreview>(device, context);
+#endif
             if (!thumbnailShot->load(loaded)) throw std::runtime_error("Thumbnail preview still busy");
             thumbnailShot->tick(Clock::now());
             thumbnailInFlight = folder;
@@ -1022,7 +1056,7 @@ struct Editor {
     }
 
     void launch() {
-        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status="Launch requested. See session.log for engine diagnostics."; });
+        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/native_engine_name,L"--multi --tray --quiet");else start.launch(dir/native_engine_name,L"--multi --tray --quiet --config "+quote(config.wstring()));status="Launch requested. See session.log for engine diagnostics."; });
     }
     bool autostart(bool enable) {
         return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, "Could not update start at sign-in.");
@@ -1511,7 +1545,7 @@ struct Editor {
                                                                                                                                        : "Save the current appearance settings.";
             actions.push_back(swui::button("Apply", [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? help : nullptr));
         }
-        swui::workspace(tabs, section, lastTab, reinterpret_cast<ImTextureID>(headerMark), SW_VERSION_LABEL, [&](int tab) {
+        swui::workspace(tabs, section, lastTab, headerMark, SW_VERSION_LABEL, [&](int tab) {
             auto id = tabs.at(static_cast<size_t>(tab)).id;
             if (activeDisplay != id) {
                 hover.clear();
@@ -1762,21 +1796,36 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         if (pixel[0] < 135 || pixel[0] > 139 || pixel[1] < 185 || pixel[1] > 189 || pixel[2] < 86 || pixel[2] > 90 || pixel[3] != 255) throw std::runtime_error("HDR preview tone mapping mismatch");
     }
 }
+#ifdef SW_D3D12_EDITOR_NATIVE
+#include "d3d12_editor_selftest.inl"
+#endif
 struct Gui {
     Appearance appearance;
     HWND hwnd = nullptr;
+#ifdef SW_D3D12_EDITOR_NATIVE
+    std::unique_ptr<sw12::EditorGpu> native;
+    EditorDevice* editor_device() { return native.get(); }
+    EditorContext* editor_context() { return nullptr; }
+#else
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<IDXGISwapChain> swap;
     ComPtr<ID3D11RenderTargetView> rt;
+    EditorDevice* editor_device() { return dev.Get(); }
+    EditorContext* editor_context() { return ctx.Get(); }
+#endif
     bool imgui = false, win = false, dx = false, testing = false;
     UINT resizeW = 0, resizeH = 0;
     static constexpr UINT_PTR resizeTimer = 1;
     bool sizing = false, inFrame = false;
     std::exception_ptr resizeError;
     bool close = false, closeRequested = false;
-    swgallery::ThumbnailCache fixtureGallery;
+    LiveThumbnailCache fixtureGallery;
+#ifdef SW_D3D12_EDITOR_NATIVE
+    swgallery::NativeThumb mark;
+#else
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mark;
+#endif
     Editor* editor = nullptr;
     void process_close() {
         if (editor && editor->closeApproved) {
@@ -1791,17 +1840,22 @@ struct Gui {
         }
         close = true;
     }
+#ifndef SW_D3D12_EDITOR_NATIVE
     void target() {
         ComPtr<ID3D11Texture2D> back;
         require(swap->GetBuffer(0, IID_PPV_ARGS(&back)), "GUI backbuffer");
         require(dev->CreateRenderTargetView(back.Get(), nullptr, &rt), "GUI render target");
     }
+#endif
     void load_mark() {
         auto info = FindResourceW(nullptr, MAKEINTRESOURCEW(SW_MARK_ID), RT_RCDATA);
         if (!info) return;
         const DWORD size = SizeofResource(nullptr, info);
         auto* bytes = static_cast<const unsigned char*>(LoadResource(nullptr, info));
         if (!bytes || size < 32u * 32u * 4u) return;
+#ifdef SW_D3D12_EDITOR_NATIVE
+        mark = native->upload(bytes, 32, 32);
+#else
         D3D11_TEXTURE2D_DESC d{};
         d.Width = 32;
         d.Height = 32;
@@ -1815,10 +1869,29 @@ struct Gui {
         ComPtr<ID3D11Texture2D> texture;
         if (FAILED(dev->CreateTexture2D(&d, &initial, &texture))) return;
         dev->CreateShaderResourceView(texture.Get(), nullptr, &mark);
+#endif
     }
     void init(HWND window, bool test) {
         hwnd = window;
         testing = test;
+#ifdef SW_D3D12_EDITOR_NATIVE
+        if (nativeEditorDebug) {
+            ComPtr<ID3D12Debug> layer;
+            require(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)), "Editor debug interface");
+            layer->EnableDebugLayer();
+            if (nativeEditorGBV) {
+                ComPtr<ID3D12Debug1> extended;
+                require(layer.As(&extended), "Editor GPU validation");
+                extended->SetEnableGPUBasedValidation(TRUE);
+            }
+        }
+        try {
+            native = std::make_unique<sw12::EditorGpu>(hwnd, test && !nativeEditorHardware, nativeEditorDebug);
+        } catch (const std::exception&) {
+            if (test || nativeEditorDebug) throw;
+            native = std::make_unique<sw12::EditorGpu>(hwnd, true);
+        }
+#else
         DXGI_SWAP_CHAIN_DESC d{};
         d.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         d.BufferDesc.Width = 0;
@@ -1838,6 +1911,7 @@ struct Gui {
         }
         require(hr, "Settings D3D11 device");
         target();
+#endif
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         imgui = true;
@@ -1849,8 +1923,13 @@ struct Gui {
         appearance.update(hwnd);
         win = ImGui_ImplWin32_Init(hwnd);
         if (!win) throw std::runtime_error("ImGui Win32 init failed");
+#ifdef SW_D3D12_EDITOR_NATIVE
+        native->init_imgui();
+        dx = true;
+#else
         dx = ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
         if (!dx) throw std::runtime_error("ImGui DX11 init failed");
+#endif
     }
     void frame(bool test, bool layoutTest = false) {
         if (inFrame) return;
@@ -1861,6 +1940,14 @@ struct Gui {
         } guard(inFrame);
         if (resizeW && resizeH) {
             const UINT width = std::exchange(resizeW, 0), height = std::exchange(resizeH, 0);
+#ifdef SW_D3D12_EDITOR_NATIVE
+            native->resize(width, height);
+        }
+        appearance.update(hwnd);
+        native->begin();
+        if (!mark) load_mark();
+        ImGui_ImplDX12_NewFrame();
+#else
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
             rt.Reset();
             require(swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0), "Settings resize");
@@ -1869,9 +1956,10 @@ struct Gui {
         appearance.update(hwnd);
         if (!mark && dev) load_mark();
         ImGui_ImplDX11_NewFrame();
+#endif
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        swgallery::ThumbnailCache testGallery;
+        LiveThumbnailCache testGallery;
         if (test && !layoutTest) {
             ImGui::SetNextWindowPos(ImVec2(10, 10));
             ImGui::SetNextWindowSize(ImVec2(440, 480));
@@ -1906,6 +1994,12 @@ struct Gui {
             ImGui::EndChild();
             fixtureGallery.begin_frame();
             std::vector<swlibrary::Entry> cards{{L"gallery-test-a", L"wallpaper.hlsl", "Test ## literal", false}, {L"gallery-test-b", L"wallpaper.swp", "HDR test", true}};
+#ifdef SW_D3D12_EDITOR_NATIVE
+            const unsigned char texel[]{255, 0, 0, 255};
+            auto testView = native->upload(texel, 1, 1);
+            (void)testGallery.get(cards[0].folder, [&](const auto&) { return testView; });
+            (void)testGallery.get(cards[1].folder, [](const auto&) { return swgallery::NativeThumb{}; });
+#else
             D3D11_TEXTURE2D_DESC testDesc{};
             testDesc.Width = 1;
             testDesc.Height = 1;
@@ -1923,20 +2017,29 @@ struct Gui {
             require(dev->CreateShaderResourceView(testTexture.Get(), nullptr, &testView), "Gallery test view");
             (void)testGallery.get(cards[0].folder, [&](const auto&) { return testView; });
             (void)testGallery.get(cards[1].folder, [](const auto&) { return swgallery::Thumb{}; });
+#endif
             if (ImGui::BeginChild("##test-gallery", ImVec2(0, 230), ImGuiChildFlags_Borders)) {
                 (void)swgallery::grid_view(cards, {0, 1}, 0, appearance.colors(), [&](const auto& entry, ImVec2, ImVec2) {
-                    return swgallery::lookup(testGallery, dev.Get(), entry);
+                    return swgallery::lookup(testGallery, editor_device(), entry);
                 });
             }
             ImGui::EndChild();
             ImGui::End();
         } else {
-            editor->headerMark = mark.Get();
+#ifdef SW_D3D12_EDITOR_NATIVE
+            editor->headerMark = native->use(mark);
+#else
+            editor->headerMark = mark ? static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(mark.Get())) : ImTextureID_Invalid;
+#endif
             editor->draw();
         }
         ImGui::Render();
         auto bg = swtheme::color(appearance.colors().background);
         float clear[4]{bg.x, bg.y, bg.z, 1};
+#ifdef SW_D3D12_EDITOR_NATIVE
+        native->render(ImGui::GetDrawData(), clear, !test);
+        if (editor) editor->apply_preview_release();
+#else
         auto* r = rt.Get();
         ctx->OMSetRenderTargets(1, &r, nullptr);
         ctx->ClearRenderTargetView(r, clear);
@@ -1949,9 +2052,20 @@ struct Gui {
             auto result = swap->Present(1, 0);
             require(result, "Settings present");
         }
+#endif
     }
     ~Gui() {
+#ifdef SW_D3D12_EDITOR_NATIVE
+        if (dx) {
+            try {
+                native->shutdown();
+            } catch (const std::exception& e) {
+                std::cerr << e.what() << '\n';
+            }
+        }
+#else
         if (dx) ImGui_ImplDX11_Shutdown();
+#endif
         if (win) ImGui_ImplWin32_Shutdown();
         if (imgui) ImGui::DestroyContext();
     }
@@ -2043,7 +2157,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         fs::path config;
         for (int i = 1; i < argc; ++i) {
             std::wstring a = raw[i];
+#ifdef SW_D3D12_EDITOR_NATIVE
+            if (a == L"--d3d12-debug") {
+                nativeEditorDebug = true;
+                continue;
+            }
+            if (a == L"--gpu-validation") {
+                nativeEditorDebug = nativeEditorGBV = true;
+                continue;
+            }
+            if (a == L"--hardware") {
+                nativeEditorHardware = true;
+                continue;
+            }
+            if (a == L"--self-test-import") throw std::runtime_error("Run --self-test-import on the D3D11 reference editor; native editor uses --self-test");
+            if (a == L"--self-test" && !test) {
+#else
             if ((a == L"--self-test" || a == L"--self-test-import") && argc == 2) {
+#endif
                 test = true;
                 offlineTest = a == L"--self-test-import";
             } else if (a == L"--export-pages" && exportDir.empty()) {
@@ -2127,11 +2258,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 if (!packet || !swdiag::valid(packet->frame) || packet->frame.rows[0].fps != 12 || packet->text.find("exceed snapshot capacity") == std::string::npos) throw std::runtime_error("Oversized details suppressed structured diagnostics");
             }
             if (swdiag::request(probe)) throw std::runtime_error("Diagnostics request survived engine");
+#ifdef SW_D3D12_EDITOR_NATIVE
+            native_editor_self_test(*state.native);
+            if (exportDir.empty()) session_log_self_test();
+#else
             preview_self_test(state.dev.Get(), state.ctx.Get());
             if (exportDir.empty()) {
                 library_self_test(state.dev.Get(), state.ctx.Get(), offlineTest);
                 session_log_self_test();
             }
+#endif
             swtheme::Preferences themeCheck;
             themeCheck.scale = 1.25;
             swtheme::apply(themeCheck, false, 1.5f);
@@ -2148,6 +2284,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             state.frame(true);
             state.frame(true);
             if (ImGui::GetDrawData()->TotalVtxCount <= 0) throw std::runtime_error("Hidden GUI produced no vertices");
+#ifdef SW_D3D12_EDITOR_NATIVE
+            const auto captured = state.native->capture();
+            bool different = false;
+            for (size_t i = 4; i < captured.rgba.size(); i += 4)
+                if (std::memcmp(captured.rgba.data(), captured.rgba.data() + i, 3)) {
+                    different = true;
+                    break;
+                }
+            if (!different) throw std::runtime_error("Hidden GUI rendered only clear colour");
+            require(state.native->gpu.device->GetDeviceRemovedReason(), "Hidden GUI device");
+#else
             ComPtr<ID3D11Texture2D> back, staging;
             require(state.swap->GetBuffer(0, IID_PPV_ARGS(&back)), "Hidden GUI backbuffer");
             D3D11_TEXTURE2D_DESC d{};
@@ -2174,6 +2321,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             state.ctx->Unmap(staging.Get(), 0);
             if (!different) throw std::runtime_error("Hidden GUI rendered only clear colour");
             require(state.dev->GetDeviceRemovedReason(), "Hidden GUI device");
+#endif
             // Exercise the actual editor layout, not just isolated widgets. The fixture never
             // enumerates real displays, starts an engine, requests timing, or saves a profile.
             {
@@ -2183,7 +2331,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                               "\n[[monitors]]\nname='Dell S3225QC'\ndevice='\\\\?\\DISPLAY#DELD1B9#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}'\nfps=20\nhdr=true\n"
                               "\n[[monitors]]\nname='Spectrum One'\ndevice='\\\\?\\DISPLAY#EVE0001#5&11551abe&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}'\nfps=15\n";
                 }
-                Editor fixture(hwnd, probe, true, state.dev.Get(), state.ctx.Get(), state.appearance, true);
+                Editor fixture(hwnd, probe, true, state.editor_device(), state.editor_context(), state.appearance, true);
                 state.editor = &fixture;
                 if (exportDir.empty()) {
                     auto before = fixture.draft;
@@ -2231,7 +2379,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 if (exportDir.empty()) {
                     auto source = shader_source::Loaded{shader_source::Kind::Hlsl,
                         "void mainImage(out float4 c,float2 p){c=float4(p.x/320.0,p.y/180.0,0.5,1);}", {}};
-                    fixture.preview = std::make_unique<LivePreview>(state.dev.Get(), state.ctx.Get(), source);
+                    fixture.preview = std::make_unique<LivePreview>(state.editor_device(), state.editor_context(), source);
                     fixture.preview->tick(Clock::now());
                     fixture.section = 1;
                     for (int i = 0; i < 2; ++i) state.frame(true, true);
@@ -2358,6 +2506,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);
+#ifdef SW_D3D12_EDITOR_NATIVE
+                        const auto captured = state.native->capture();
+#else
                         ComPtr<ID3D11Texture2D> shot;
                         require(state.swap->GetBuffer(0, IID_PPV_ARGS(&shot)), "Export backbuffer");
                         D3D11_TEXTURE2D_DESC sd{};
@@ -2372,6 +2523,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         state.ctx->CopyResource(stage.Get(), shot.Get());
                         D3D11_MAPPED_SUBRESOURCE map{};
                         require(state.ctx->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &map), "Export map");
+#endif
                         const auto count = static_cast<int>(fixture.displays.size());
                         const std::string name = page == 0 ? (tallExport ? "page-general-tall.png" : "page-general.png")
                             : page == count + 1            ? "page-library.png"
@@ -2379,14 +2531,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                             : page == count + 3            ? "page-appearance.png"
                             : page == count + 4            ? "page-diagnostics.png"
                                                            : "page-display-" + std::to_string(page) + ".png";
+#ifdef SW_D3D12_EDITOR_NATIVE
+                        write_png(exportDir / name, captured.width, captured.height, reinterpret_cast<const unsigned char*>(captured.rgba.data()), captured.width * 4);
+#else
                         write_png(exportDir / name, sd.Width, sd.Height, static_cast<const unsigned char*>(map.pData), map.RowPitch);
                         state.ctx->Unmap(stage.Get(), 0);
+#endif
                     }
                 }
                 state.editor = nullptr;
             }
         } else {
-            Editor model(hwnd, config, custom, state.dev.Get(), state.ctx.Get(), state.appearance);
+            Editor model(hwnd, config, custom, state.editor_device(), state.editor_context(), state.appearance);
             if (openSaver) model.section = static_cast<int>(model.displays.size()) + 2;
             model.seedLibrary = true;
             try {
@@ -2428,6 +2584,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             RemovePropW(hwnd, tag.c_str());
             state.editor = nullptr;
         }
+#ifdef SW_D3D12_EDITOR_NATIVE
+        state.mark.reset();
+        state.fixtureGallery.clear();
+        state.native->shutdown();
+        state.dx = false;
+        state.native->verify_debug();
+#endif
         gui = nullptr;
         DestroyWindow(hwnd);
         hwnd = nullptr;

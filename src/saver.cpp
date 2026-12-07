@@ -207,7 +207,12 @@ fs::path catalog_path() { return shader_source::executable_dir() / L"defaults.to
 bool open_editor(HWND parent) {
     try {
 #ifdef SW_D3D12_CONSUMERS
-        auto editor = shader_source::executable_dir() / L"ShaderWallSettingsD3D12.exe";
+#ifdef SW_DXC_EXPERIMENT
+        auto editor = shader_source::executable_dir() / L"ShaderWallSettingsNative12DXC.exe";
+#else
+        auto editor = shader_source::executable_dir() / L"ShaderWallSettingsNative12.exe";
+#endif
+        if (!fs::is_regular_file(editor)) editor = shader_source::executable_dir() / L"ShaderWallSettingsD3D12.exe";
         if (!fs::is_regular_file(editor)) editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
 #else
         const auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";

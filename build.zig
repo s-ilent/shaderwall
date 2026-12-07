@@ -254,6 +254,23 @@ pub fn build(b: *std.Build) void {
             .extra_libs = &.{"d3d12"},
         });
     }
+    const native_editor = b.option(bool, "d3d12-native-editor", "Build the experimental native DX12 ImGui editor") orelse false;
+    if (native_editor and !has_imgui) @panic("d3d12-native-editor requires -Dimgui=true");
+    if (native_editor and !d3d12_consumers) @panic("d3d12-native-editor requires -Dd3d12-consumers=true");
+    if (native_editor) {
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_editor_policy_test", .out_name = "d3d12_editor_policy_test.exe",
+            .sources = &.{"tests/d3d12_editor_policy_test.cpp"},
+        });
+    }
+    if (d3d12_consumers and dxc_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12DXCSaver", .out_name = "ShaderWallD3D12DXC.scr",
+            .sources = &.{"src/saver.cpp"}, .flags = &.{"-DSW_D3D12_CONSUMERS", "-DSW_DXC_EXPERIMENT"},
+            .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+            .gui = true, .wide_entry = true, .extra_libs = &.{"d3d12"},
+        });
+    }
     if (has_imgui) {
         const settings_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
         settings_sources[0] = "src/settings_editor.cpp";
@@ -280,6 +297,28 @@ pub fn build(b: *std.Build) void {
                 .imgui = true,
                 .extra_libs = &.{"d3d12"},
             });
+        }
+        if (native_editor) {
+            const native_sources = b.allocator.alloc([]const u8, settings_sources.len) catch @panic("out of memory");
+            for (settings_sources, 0..) |source, i| {
+                native_sources[i] = if (std.mem.eql(u8, source, "third_party/imgui/backends/imgui_impl_dx11.cpp")) "third_party/imgui/backends/imgui_impl_dx12.cpp" else source;
+            }
+            product(b, target, optimize, .{
+                .name = "ShaderWallSettingsNative12", .out_name = "ShaderWallSettingsNative12.exe",
+                .sources = native_sources,
+                .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE"},
+                .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+            });
+            if (dxc_experiment) {
+                product(b, target, optimize, .{
+                    .name = "ShaderWallSettingsNative12DXC", .out_name = "ShaderWallSettingsNative12DXC.exe",
+                    .sources = native_sources,
+                    .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW", "-DSW_D3D12_EDITOR_NATIVE", "-DSW_DXC_EXPERIMENT"},
+                    .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                    .gui = true, .wide_entry = true, .imgui = true, .extra_libs = &.{"d3d12"},
+                });
+            }
         }
         const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
         b.getInstallStep().dependOn(&notice.step);

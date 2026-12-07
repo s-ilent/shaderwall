@@ -1,4 +1,4 @@
-#include "ui_layout.h"
+#include "ui/ui_layout.h"
 #include "editor_scope.h"
 #include "session_log_model.h"
 #include "preview_hover.h"
@@ -68,19 +68,11 @@ int main() {
         status = "desktop";
         error = true;
         n.active.detail = "desktop detail";
-        for (int displays = 0; displays <= 16; ++displays) {
-            for (int i = 0; i <= displays; ++i) {
-                check(page(i, displays) == Scope::Desktop);
-                check(page(i, displays, false) == Scope::Desktop);
-            }
-            check(page(displays + 1, displays) == Scope::Library);
-            check(page(displays + 2, displays) == Scope::Screensaver);
-            check(page(displays + 3, displays) == Scope::Appearance);
-            check(page(displays + 4, displays) == Scope::Diagnostics);
-            check(page(displays + 1, displays, false) == Scope::Library);
-            check(page(displays + 2, displays, false) == Scope::Screensaver);
-            check(page(displays + 3, displays, false) == Scope::Diagnostics);
-        }
+        // Routing is by scope, which is the enumeration value; the host decides
+        // which page maps to which scope.
+        check(slot(Scope::Desktop) == 0 && slot(Scope::Diagnostics) == 4);
+        check(editable(Scope::Desktop) && editable(Scope::Screensaver) && editable(Scope::Appearance));
+        check(!editable(Scope::Library) && !editable(Scope::Diagnostics));
         {
             Notices::Guard library(n, Scope::Library);
             check(status.empty() && !error && n.active.detail.empty());
@@ -104,7 +96,7 @@ int main() {
             for (unsigned mask = 0; mask < 64; ++mask) {
                 const bool modified = mask & 1, available = mask & 2, fresh = mask & 4, repair = mask & 8, restart = mask & 16, failed = mask & 32;
                 const bool settings = scope == Scope::Desktop || scope == Scope::Screensaver || scope == Scope::Appearance;
-                const auto result = footer(scope, Notice{"message", "detail", failed}, modified, available, fresh, repair, restart);
+                const auto result = footer(scope, swscope::Notice{"message", "detail", failed}, modified, available, fresh, repair, restart);
                 check(result.controls == settings);
                 check(result.apply == (settings && available && (modified || fresh || repair)));
                 check(result.revert == (settings && modified));
@@ -134,6 +126,23 @@ int main() {
             if (i && p[i].line == p[i - 1].line) check(p[i].x >= p[i - 1].x + p[i - 1].width + gap - .001f);
             if (i && p[i].line != p[i - 1].line) check(p[i].line == p[i - 1].line + 1 && p[i].x == 0);
         }
+    }
+    {
+        // Density is published by the style adapter and read by widgets that
+        // measure themselves. A compact layout must be smaller, not just tighter.
+        const auto comfortable = swui::metrics(false);
+        const auto compact = swui::metrics(true);
+        check(compact.font < comfortable.font);
+        check(compact.heading < comfortable.heading);
+        check(compact.thumbnail < comfortable.thumbnail);
+        check(compact.fieldMin < comfortable.fieldMin);
+        check(compact.rowGap < comfortable.rowGap);
+        check(compact.radius < comfortable.radius);
+        swui::compact_density() = true;
+        check(swui::metrics().font == compact.font);
+        check(swui::metrics().thumbnail == compact.thumbnail);
+        swui::compact_density() = false;
+        check(swui::metrics().font == comfortable.font);
     }
     for (float s : {.85f, 1.f, 1.25f, 1.5f, 2.f, 3.f})
         for (float w : {1.f, 80.f, 160.f, 280.f, 500.f, 940.f, 1400.f}) {

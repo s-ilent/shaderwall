@@ -1,5 +1,11 @@
 # 0.18.0
 
+- The settings editor's components live in a portable layer under `src/ui/` that may include only its own
+  headers, Dear ImGui and the standard library. The new `ui-boundary` stage in `verify --quick` walks the
+  include closure and fails with the offending chain, so product knowledge cannot leak back in. Workspace,
+  notices, document state, the bounded cache, the gallery and the plot are exercised by `ui_portable_test`
+  against a host that shares no model with ShaderWall. The editor's page export is reproducible:
+  `validate_editor.cmd` exports every page twice and `tools/compare_pages.py` fails on any difference.
 - HLSL compilation no longer needs `fxc.exe` or an installed Windows SDK. The renderer, the validation
   harness and the build tooling share one compilation policy in `src/shader_compiler.h`, and a new
   `ShaderWallCompile.exe` frontend replaces the external compiler for offline builds and imports. A pinned,

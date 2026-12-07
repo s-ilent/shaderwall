@@ -6,7 +6,7 @@ source tree; none becomes a runtime dependency.
 ## Entry point
 
 ```
-verify --quick        git hygiene, formatting, syntax, clang-tidy on src
+verify --quick        git hygiene, formatting, syntax, UI boundary, clang-tidy on src
 verify --full         quick plus build, validators and the release gate
 verify --audit        cppcheck, MSVC /analyze, ASan capability probe
 verify --fix-format   apply clang-format in place, whitespace only
@@ -29,6 +29,7 @@ parallelisation:
 | `clang-format` over 119 files | 8.3 s (one process per file) | 1.2 s (batched) |
 | `cl /Zs` over 45 units | ~40 s serial | ~10 s, up to 16 workers |
 | clang-tidy over 4 units | 142 s serial | ~91 s, 4 workers |
+| ui-boundary over 13 headers | not previously checked | ~0.1 s |
 | `verify --quick` total | 194 s | ~100 s |
 
 `settings_editor.cpp` is a 1938-line unit that costs ~70 s by itself, so the

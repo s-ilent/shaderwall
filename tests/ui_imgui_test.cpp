@@ -1,7 +1,11 @@
 // Real Dear ImGui, no desktop/window/backend dependencies. Exercise the same
 // workspace, gallery, command bar, fields and display controls as the editor.
+#include "theme_model.h"
+#include "ui/ui_icons.h"
+#include "ui/ui_workspace.h"
 #include "display_controls.h"
-#include "gallery_view.h"
+#include "gallery_model.h"
+#include "ui/ui_gallery.h"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -140,7 +144,7 @@ struct Fixture {
         auto& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(w, h);
         io.DeltaTime = 1.f / 60;
-        swtheme::apply(prefs, false, dpi);
+        swtheme::apply({swtheme::palette(prefs, false), prefs.compact, prefs.scale, dpi}, dpi);
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);
@@ -149,7 +153,12 @@ struct Fixture {
         auto action = swui::button("Apply", [&] { ++apply; }, true, &palette);
         auto original = action.draw;
         action.draw = [&](float width) {original(width);auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();applyPos=ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f); };
-        swui::workspace({{"general", "General"}, {"dell", "Dell S3225QC", swui::NavigationGroup::Displays}, {"spectrum", "Spectrum ES07D03 ## long literal monitor title", swui::NavigationGroup::Displays}, {"library", "Library"}, {"screensaver", "Screensaver"}, {"appearance", "Appearance", swui::NavigationGroup::Settings}, {"diagnostics", "Diagnostics", swui::NavigationGroup::Settings}}, selected, last, ImTextureID_Invalid, "UI component test", [&](int tab) {
+        std::vector<swui::Page> pages{{"general", "General"}, {"dell", "Dell S3225QC", {}, "Displays"}, {"spectrum", "Spectrum ES07D03 ## long literal monitor title", {}, "Displays"}, {"library", "Library"}, {"screensaver", "Screensaver"}, {"appearance", "Appearance", {}, "Settings"}, {"diagnostics", "Diagnostics", {}, "Settings"}};
+        swui::Chrome chrome;
+        chrome.appName = "UI component test";
+        chrome.version = "1.2.3";
+        chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) { if (page.group == "Displays") return swui::icon::monitor(pos, size, color); swui::icon::list(pos, size, color); };
+        swui::workspace(pages, selected, last, chrome, [&](int tab) {
             if (tab == 0) {
                 auto numeric = swui::range("Numeric probe", numericProbe, .1, 1, 100, "%.1f");
                 auto drawNumeric = numeric.draw;
@@ -159,7 +168,7 @@ struct Fixture {
                     numericMax = ImGui::GetItemRectMax();
                 };
                 swui::form("numeric-probe", {numeric});
-                if (swui::navigation_item({"literal-test", "Long literal ## display name", swui::NavigationGroup::Displays}, false)) ++literalClicks;
+                if (swui::navigation_item({"literal-test", "Long literal ## display name", {}, "Displays"}, false, chrome)) ++literalClicks;
                 auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
                 literalPos = ImVec2((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
                 swui::section("Application");
@@ -169,10 +178,14 @@ struct Fixture {
             }
             if (tab == 3) {
                 swui::split("library-browser", [&] {
-                    swgallery::toolbar(filter, mode, [&] { ++refresh; }, [&] { ++import; });
-                    auto indices = swgallery::filtered(entries, filter, static_cast<swgallery::Mode>(mode));
-                    choice = swgallery::grid_view(entries, indices, choice, palette, [&](const auto& e) {
-                        auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+                    static constexpr const char* modes[] = {"All modes", "SDR", "HDR"};
+                    swgallery::toolbar(filter, mode, modes, 3, [&] { ++refresh; }, [&] { ++import; }, "Search wallpapers");
+                    // One view list for this frame: indices are positions into it, so a
+                    // second temporary would be a different (and shorter-lived) list.
+                    const auto views = swgallery::views_of(entries);
+                    auto indices = swgallery::filtered(views, filter, mode == 0 ? std::string{} : mode == 2 ? "hdr" : "sdr");
+                    choice = swgallery::grid_view(views, indices, choice, palette, [&](const auto& e) {
+                        auto i = static_cast<size_t>(std::stoi(e.key));
                         auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                         cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                         return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
@@ -196,8 +209,9 @@ struct Fixture {
                                                             auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                                                             checkPos = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                                                         }}});
-            assigned = swgallery::picker(entries, pickerFilter, assigned, palette, [&](const auto& e) {
-                const auto i = static_cast<size_t>(std::stoi(e.folder.u8string()));
+            const auto pickerViews = swgallery::views_of(entries);
+            assigned = swgallery::picker(pickerViews, pickerFilter, assigned, palette, [&](const auto& e) {
+                const auto i = static_cast<size_t>(std::stoi(e.key));
                 const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                 cards.at(i) = ImVec2((a.x + b.x) * .5f, (a.y + b.y) * .5f);
                 return swgallery::Image{static_cast<ImTextureID>(i + 1), true};
@@ -314,6 +328,74 @@ int main(int argc, char** argv) {
     f.prefs = swtheme::Preferences{};
     f.selected = 1;
     for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+    // Keyboard navigation, positively: Tab moves focus through the interface and
+    // Enter activates what is focused. A headless context has no window manager, so
+    // focus is seeded with SetWindowFocus; the input path is the real one.
+    {
+        f.selected = 0;
+        ImGui::SetWindowFocus("fixture");
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+
+        // Activation works: an arrow key enters navigation, and Enter runs the
+        // focused command. The footer button is the first focusable item.
+        f.apply = 0;
+        ImGui::SetWindowFocus("fixture");
+        f.frame(940, 780, 1);
+        const int applyBefore = f.apply;
+        events.AddKeyEvent(ImGuiKey_DownArrow, true);
+        f.frame(940, 780, 1);
+        events.AddKeyEvent(ImGuiKey_DownArrow, false);
+        f.frame(940, 780, 1);
+        events.AddKeyEvent(ImGuiKey_Enter, true);
+        f.frame(940, 780, 1);
+        events.AddKeyEvent(ImGuiKey_Enter, false);
+        f.frame(940, 780, 1);
+        check(f.apply > applyBefore);
+
+        // A page in the middle of the list is reached by keyboard alone.
+        f.selected = 0;
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+        int reached = 0;
+        for (int step = 0; step < 12 && reached < 4; ++step) {
+            events.AddKeyEvent(ImGuiKey_Tab, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Tab, false);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, false);
+            f.frame(940, 780, 1);
+            if (f.selected > reached) reached = f.selected;
+        }
+        check(reached >= 4);
+        check(f.last == f.selected);
+
+        // Traversal wraps, so the interface is fully reachable from any start.
+        f.selected = 0;
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+        bool wrapped = false;
+        int previous = f.selected;
+        for (int step = 0; step < 24 && !wrapped; ++step) {
+            events.AddKeyEvent(ImGuiKey_Tab, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Tab, false);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, false);
+            f.frame(940, 780, 1);
+            if (f.selected < previous) wrapped = true;
+            previous = f.selected;
+        }
+        check(wrapped);
+
+        // Focus must be visible whenever navigation is in use, so a reader who
+        // tabs into a page can see where they are without pressing an arrow key.
+        check(ImGui::GetIO().ConfigNavCursorVisibleAlways);
+
+        // And a page must still draw after keyboard navigation.
+        check(ImGui::GetDrawData()->TotalVtxCount > 0);
+    }
     if (argc > 1) f.raster.export_ppm(argv[1], ImGui::GetDrawData());
     if (argc > 2) {
         for (int i = 0; i < 3; ++i) f.frame(640, 680, 1.25f);

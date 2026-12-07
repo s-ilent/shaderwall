@@ -1,115 +1,14 @@
 #pragma once
+// ShaderWall diagnostic presentation: the product maps its own samples onto the
+// portable plot, and keeps the wording, units and state vocabulary here.
 #include "diagnostic_model.h"
-#include "theme_imgui.h"
 #include "editor_layout.h"
-#include "ui_imgui.h"
+#include "ui/ui_imgui.h"
+#include "ui/ui_plot.h"
+#include "ui/theme_imgui.h"
 #include <cstdio>
 namespace swdiag {
 inline ImU32 ink(swtheme::RGB c) { return ImGui::ColorConvertFloat4ToU32(swtheme::color(c)); }
-inline float x_for(uint64_t tick, uint64_t end, float x, float width) {
-    double age = end >= tick ? double(end - tick) : 0.;
-    return x + width * static_cast<float>(1. - std::min(1., age / double(historyMs)));
-}
-inline void right_caption(const char* text) {
-    float w = ImGui::CalcTextSize(text).x;
-    float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-    if (ImGui::GetCursorPosX() + w <= right) ImGui::SetCursorPosX(right - w);
-    ImGui::TextDisabled("%s", text);
-}
-// Cards use actual ImGui text, no bitmap mockup. Peak/target remains available as
-// a secondary series, while the latest measured value gets visual priority.
-template <class F, class G>
-inline int plot(const char* title, const char* unit, const char* secondaryLabel, const std::deque<Sample>& data, uint64_t end, F first, G second, double floor, const swtheme::Palette& c, const char* help = nullptr) {
-    int vertices = 0;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, swtheme::color(c.surface));
-    ImGui::PushID(title);
-    if (ImGui::BeginChild("##metric", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar)) {
-        ImGui::TextDisabled("%s", title);
-        swui::help_tip(help);
-        const double latest = first(data.back().row), other = second(data.back().row);
-        ImGui::PushFont(swtheme::semiboldFont, 30);
-        if (latest >= 0)
-            ImGui::Text(std::strcmp(unit, "ms/frame") == 0 ? "%.3f" : "%.2f", latest);
-        else
-            ImGui::TextUnformatted("--");
-        ImGui::PopFont();
-        if (ImGui::IsItemHovered()) {
-            ImGui::BeginTooltip();
-            ImGui::Text("GPU samples: %u | draw intervals: %u", data.back().row.gpuSamples, data.back().row.intervalSamples);
-            ImGui::EndTooltip();
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", unit);
-        if (other >= 0) {
-            char caption[96];
-            std::snprintf(caption, sizeof caption, "%s %.3f", secondaryLabel, other);
-            if (ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize(caption).x + ImGui::GetStyle().ItemSpacing.x) {
-                ImGui::SameLine();
-                right_caption(caption);
-            } else
-                ImGui::TextDisabled("%s", caption);
-        }
-        double high = floor;
-        for (const auto& s : data) high = std::max(high, std::max(first(s.row), second(s.row)));
-        high *= 1.1;
-        const auto pos = ImGui::GetCursorScreenPos();
-        const float width = std::max(1.f, ImGui::GetContentRegionAvail().x), height = swlayout::chart_height(ImGui::GetFontSize());
-        ImGui::Dummy(ImVec2(width, height));
-        auto* dl = ImGui::GetWindowDrawList();
-        const int before = dl->VtxBuffer.Size;
-        for (unsigned i = 0; i <= 4; ++i) {
-            float y = pos.y + height * static_cast<float>(i) / 4.f;
-            dl->AddLine(ImVec2(pos.x, y), ImVec2(pos.x + width, y), ink(swtheme::blend(c.surface, c.border, .65)));
-        }
-        dl->PushClipRect(pos, ImVec2(pos.x + width, pos.y + height), true);
-        for (size_t i = 0; i < data.size(); ++i) {
-            const auto& s = data[i];
-            if (s.row.state == State::Rendering || s.row.state == State::Static) continue;
-            auto until = i + 1 < data.size() && contiguous(s.tick, data[i + 1].tick) ? data[i + 1].tick : std::min(end, s.tick + 1000);
-            float x = x_for(s.tick, end, pos.x, width), right = x_for(until, end, pos.x, width);
-            if (right > x) dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(right, pos.y + height), ink(swtheme::blend(c.surface, c.warning, .09)));
-        }
-        auto line = [&](auto get, ImU32 col, float thickness) {bool have=false;uint64_t prev=0;ImVec2 pt{};for(const auto& s:data){const double v=get(s.row);if(v<0){have=false;continue;}ImVec2 at(x_for(s.tick,end,pos.x,width),pos.y+height*(1.f-static_cast<float>(std::clamp(v/high,0.,1.))));if(have&&contiguous(prev,s.tick))dl->AddLine(pt,at,col,thickness);else dl->AddCircleFilled(at,1.8f,col);pt=at;prev=s.tick;have=true;} };
-        line(second, ink(swtheme::blend(c.surface, c.muted, .6)), 1.4f);
-        line(first, ink(c.accent), 2.8f);
-        if (ImGui::IsItemHovered()) {
-            float cursor = std::clamp(ImGui::GetMousePos().x, pos.x, pos.x + width);
-            dl->AddLine(ImVec2(cursor, pos.y), ImVec2(cursor, pos.y + height), ink(c.muted));
-            auto age = static_cast<uint64_t>((1. - double(cursor - pos.x) / width) * historyMs);
-            uint64_t tick = end >= age ? end - age : 0;
-            const Sample* nearest = nullptr;
-            uint64_t distance = 1501;
-            for (const auto& s : data) {
-                uint64_t d = s.tick > tick ? s.tick - tick : tick - s.tick;
-                if (d < distance) {
-                    nearest = &s;
-                    distance = d;
-                }
-            }
-            if (nearest) {
-                ImGui::BeginTooltip();
-                ImGui::Text("%.1f s ago", double(end >= nearest->tick ? end - nearest->tick : 0) / 1000.);
-                double v = first(nearest->row), b = second(nearest->row);
-                if (v >= 0)
-                    ImGui::Text("Measured %.4g %s", v, unit);
-                else
-                    ImGui::TextUnformatted("Measurement unavailable");
-                if (b >= 0) ImGui::Text("%s %.4g %s", secondaryLabel, b, unit);
-                ImGui::EndTooltip();
-            }
-        }
-        dl->PopClipRect();
-        vertices = dl->VtxBuffer.Size - before;
-        ImGui::TextDisabled("-120 s");
-        ImGui::SameLine();
-        right_caption("Now");
-        ImGui::TextDisabled("Range 0 - %.3g %s", high, unit);
-    }
-    ImGui::EndChild();
-    ImGui::PopID();
-    ImGui::PopStyleColor();
-    return vertices;
-}
 inline swtheme::RGB state_color(State s, const swtheme::Palette& c) {
     switch (s) {
     case State::Rendering: return c.success;
@@ -118,6 +17,34 @@ inline swtheme::RGB state_color(State s, const swtheme::Palette& c) {
     case State::Recovering: return c.error;
     default: return c.warning;
     }
+}
+namespace detail {
+using Samples = std::deque<Sample>;
+inline std::uint64_t tick_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).tick; }
+inline double fps_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.fps; }
+inline double target_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.target; }
+inline double gpu_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.gpuMean; }
+inline double gpuMax_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.gpuMax; }
+inline double interval_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.intervalMean; }
+inline double intervalMax_of(const void* p, std::size_t i) { return static_cast<const Samples*>(p)->at(i).row.intervalMax; }
+// A band marks every sample the engine was not presenting, which is the
+// suspension and failure history.
+inline unsigned band_of(const void* p, std::size_t i) {
+    const auto s = static_cast<const Samples*>(p)->at(i).row.state;
+    return s == State::Rendering || s == State::Static ? 0u : 1u;
+}
+inline swui::SeriesView view(const Samples& data, double (*a)(const void*, std::size_t), double (*b)(const void*, std::size_t)) {
+    swui::SeriesView v;
+    v.count = data.size();
+    v.windowMs = historyMs;
+    v.gapMs = 2500;
+    v.tick = tick_of;
+    v.primary = a;
+    v.secondary = b;
+    v.band = band_of;
+    v.data = &data;
+    return v;
+}
 }
 inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c) {
     ImGui::TextUnformatted("Pause history");
@@ -130,7 +57,7 @@ inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme
     for (size_t i = 0; i < data.size(); ++i) {
         auto& s = data[i];
         uint64_t until = i + 1 < data.size() && contiguous(s.tick, data[i + 1].tick) ? data[i + 1].tick : std::min(end, s.tick + 1000);
-        float x = x_for(s.tick, end, pos.x, w), right = x_for(until, end, pos.x, w);
+        float x = swui::x_for(s.tick, end, pos.x, w, historyMs), right = swui::x_for(until, end, pos.x, w, historyMs);
         if (right > x)
             dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(right, pos.y + h), ink(state_color(s.row.state, c)));
         else
@@ -159,9 +86,9 @@ inline int graphs(const History& history, unsigned slot, uint64_t end, const swt
         return 0;
     }
     const auto& data = history.series[slot];
-    int vertices = plot("Presentation rate", "FPS", "Target", data, end, [](const Row& v) { return v.fps; }, [](const Row& v) { return v.target; }, 1., c, "Number of wallpaper frames presented per second.");
-    vertices += plot("GPU execution time", "ms/frame", "Peak", data, end, [](const Row& v) { return v.gpuMean; }, [](const Row& v) { return v.gpuMax; }, .01, c, "Time spent executing wallpaper GPU commands, excluding desktop composition.");
-    vertices += plot("CPU draw-start interval", "ms", "Peak", data, end, [](const Row& v) { return v.intervalMean; }, [](const Row& v) { return v.intervalMax; }, 1., c, "Time between consecutive wallpaper draw starts. This is not display scanout timing.");
+    int vertices = swui::plot("Presentation rate", "FPS", "Target", detail::view(data, detail::fps_of, detail::target_of), end, 1., c, "Number of wallpaper frames presented per second.");
+    vertices += swui::plot("GPU execution time", "ms/frame", "Peak", detail::view(data, detail::gpu_of, detail::gpuMax_of), end, .01, c, "Time spent executing wallpaper GPU commands, excluding desktop composition.");
+    vertices += swui::plot("CPU draw-start interval", "ms", "Peak", detail::view(data, detail::interval_of, detail::intervalMax_of), end, 1., c, "Time between consecutive wallpaper draw starts. This is not display scanout timing.");
     timeline(data, end, c);
     return vertices;
 }

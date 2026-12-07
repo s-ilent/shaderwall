@@ -1,3 +1,4 @@
+
 // Dear ImGui is linked only into this short-lived GUI process.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -37,12 +38,14 @@
 #include <cstring>
 #include <cstddef>
 #include "pacing.h"
+#include "refresh_policy.h"
 #include "shader_source.h"
 #include "render_graph.h"
 #include "native_shader.h"
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 static HANDLE stopEvent = nullptr;
+
 static void check(HRESULT hr, const char* message) {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
@@ -50,7 +53,12 @@ static void check(HRESULT hr, const char* message) {
 #include "preview_hover.h"
 #include "cursor_policy.h"
 #include "library_win.h"
-#include "theme_imgui.h"
+#include "theme_model.h"
+#include "ui/theme_imgui.h"
+#include "ui/ui_icons.h"
+#include "ui/ui_document.h"
+#include "ui/ui_typography.h"
+#include "ui/ui_workspace.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
 #include "gallery_imgui.h"
@@ -81,6 +89,7 @@ std::wstring wide(const std::string& s) {
     return w;
 }
 std::string utf8(const std::wstring& s) { return fs::path(s).u8string(); }
+
 fs::path app_dir() { return shader_source::executable_dir(); }
 // Bounded diagnostic list for messages about repaired settings.
 std::string join_names(const std::vector<std::string>& names) {
@@ -111,6 +120,7 @@ fs::path dialog_path(IFileDialog* dialog) {
 }
 // Writes the application-owned render target to disk. This never touches the
 // desktop: the pixels come from the editor's own WARP backbuffer.
+
 inline void write_png(const swlibrary::fs::path& path, UINT width, UINT height, const unsigned char* bgra, UINT pitch) {
     using Microsoft::WRL::ComPtr;
     ComPtr<IWICImagingFactory> factory;
@@ -153,9 +163,15 @@ inline constexpr bool developerUI = false;
 #endif
 
 struct Appearance {
-    swtheme::Preferences prefs, saved;
+    // The portable document owns base, draft, the on-disk snapshot and the loaded
+    // flag. prefs and saved are references onto it, so every call site keeps its
+    // name; the type is therefore not copyable, and the self-test restores only
+    // the fields it edits.
+    swui::Document<swtheme::Preferences> document;
+    swtheme::Preferences& prefs = document.draft;
+    swtheme::Preferences& saved = document.base;
+    std::optional<std::string>& original = document.original;
     fs::path path;
-    std::optional<std::string> original;
     std::optional<swtheme::Preferences> applied;
     bool light = false, appliedLight = false;
     float dpi = 0;
@@ -166,18 +182,27 @@ struct Appearance {
         DWORD value = 0, size = sizeof value;
         return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS && value != 0;
     }
+
     void setup(HWND hwnd, const fs::path& config, bool custom) {
         if (!developerUI) {
-            prefs = saved = swtheme::Preferences{};
+            // The Appearance page is unavailable outside developer builds, so the
+            // file is never read and the theme stays at its defaults.
+            document.load_value(std::nullopt, swtheme::Preferences{});
             update(hwnd);
             return;
         }
         path = custom ? fs::path(config.wstring() + L".appearance.toml") : swsettings::default_path().parent_path() / L"appearance.toml";
-        original = sweditor::snapshot(path);
-        if (original) prefs = swtheme::parse(*original);
-        saved = prefs;
+        // Load through the document so it owns the snapshot and the loaded flag.
+        // An unreadable file keeps the defaults and reports through warning,
+        // matching how the profile and screensaver documents behave.
+        document.load(sweditor::snapshot(path), [](const std::string& bytes, swtheme::Preferences& out) { out = swtheme::parse(bytes); });
         update(hwnd);
     }
+    // Document-backed operations, so appearance has the same shape as the other
+    // settings documents. A host that supplies an already-parsed value bypasses
+    // parsing, which the self-test uses to establish a known starting state.
+    void adopt(const swtheme::Preferences& value, const std::optional<std::string>& bytes) { document.load_value(bytes, value); }
+    void revert() { document.revert(swtheme::same); }
     void update(HWND hwnd) {
         auto now = Clock::now();
         if (prefs.theme == "system" && now >= nextSystemPoll) {
@@ -188,34 +213,45 @@ struct Appearance {
         if (nextDpi <= 0) nextDpi = 1;
         const bool effectiveLight = prefs.theme == "system" && light;
         if (!applied || !swtheme::same(*applied, prefs) || effectiveLight != appliedLight || dpi != nextDpi) {
-            swtheme::apply(prefs, light, nextDpi);
+            swtheme::apply(swtheme::Style{colors(), prefs.compact, prefs.scale, nextDpi}, nextDpi);
             applied = prefs;
             appliedLight = effectiveLight;
             dpi = nextDpi;
         }
     }
-    void fonts() {
+    // Windows face discovery. The requested roles and their fallback order are
+    // policy and live in swui; this supplies the paths for this platform only.
+    static std::vector<swui::FaceRequest> windows_faces() {
+        wchar_t win[MAX_PATH]{};
+        const UINT n = GetWindowsDirectoryW(win, MAX_PATH);
+        if (!n || n >= MAX_PATH) return {};
+        const auto dir = fs::path(win) / L"Fonts";
+        return {swui::request("body", {(dir / L"segoeui.ttf").u8string()}),
+            swui::request("semibold", {(dir / L"seguisb.ttf").u8string()}),
+            swui::request("mono", {(dir / L"consola.ttf").u8string()})};
+    }
+    // Loads the first available candidate for each role. A role with no usable
+    // face leaves its handle null and the caller falls back.
+    void fonts(const std::vector<swui::FaceRequest>& faces = windows_faces()) {
         auto& io = ImGui::GetIO();
         // The atlas is dynamic (RendererHasTextures), so glyphs bake at the size
         // actually drawn and the size argument is not a bake size. It only seeds
         // LegacySize for the one-argument PushFont, which this editor never uses.
-        wchar_t win[MAX_PATH]{};
-        UINT n = GetWindowsDirectoryW(win, MAX_PATH);
-        if (n && n < MAX_PATH) {
-            auto dir = fs::path(win) / L"Fonts";
-            std::error_code ec;
-            auto regular = dir / L"segoeui.ttf";
-            if (fs::is_regular_file(regular, ec)) io.FontDefault = io.Fonts->AddFontFromFileTTF(regular.u8string().c_str());
-            ec.clear();
-            auto semiboldFace = dir / L"seguisb.ttf";
-            if (fs::is_regular_file(semiboldFace, ec)) {
-                semibold = io.Fonts->AddFontFromFileTTF(semiboldFace.u8string().c_str());
-                swtheme::semiboldFont = semibold;
+        for (const auto& face : faces) {
+            ImFont* loaded = nullptr;
+            for (const auto& candidate : face.candidates) {
+                if (candidate.empty()) continue;
+                std::error_code ec;
+                if (!fs::is_regular_file(fs::u8path(candidate), ec)) continue;
+                loaded = io.Fonts->AddFontFromFileTTF(candidate.c_str());
+                if (loaded) break;
             }
-            auto code = dir / L"consola.ttf";
-            ec.clear();
-            if (fs::is_regular_file(code, ec)) mono = io.Fonts->AddFontFromFileTTF(code.u8string().c_str());
+            if (loaded && face.role == "body") io.FontDefault = loaded;
+            if (loaded && face.role == "semibold") semibold = loaded;
+            if (loaded && face.role == "mono") mono = loaded;
         }
+        swui::semibold_handle() = swui::choose(semibold, swui::semibold_handle());
+        swtheme::semiboldFont = static_cast<ImFont*>(swui::semibold_handle());
         if (!io.FontDefault) io.FontDefault = io.Fonts->AddFontDefault();
     }
     swtheme::Palette colors() const { return swtheme::palette(prefs, light); }
@@ -232,6 +268,7 @@ struct Process {
         process.reset();
         return false;
     }
+
     void launch(const fs::path& exe, const std::wstring& args) {
         if (running()) throw std::runtime_error("Previous action is still running");
         if (!fs::is_regular_file(exe)) throw std::runtime_error("Executable not found: " + exe.u8string());
@@ -254,14 +291,22 @@ struct Editor {
     swscope::Notice detailsNotice;
     bool closePrompt = false, closeApproved = false, closeError = false;
     fs::path config, dir;
-    bool custom = false, loaded = false;
-    std::optional<std::string> original;
-    swmulti::Config base, draft;
+    bool custom = false;
+    // Each persisted settings file is a document. The reference members keep the
+    // existing field names working; the state itself lives in the document.
+    swui::Document<swmulti::Config> desktop;
+    swmulti::Config& base = desktop.base;
+    swmulti::Config& draft = desktop.draft;
+    bool& loaded = desktop.loaded;
+    std::optional<std::string>& original = desktop.original;
     fs::path saverPath;
-    std::optional<std::string> saverOriginal;
-    swsaver::Config saverBase, saverDraft;
-    bool saverLoaded = false, saverRepair = false;
-    std::string saverWarning;
+    swui::Document<swsaver::Config> saver;
+    swsaver::Config& saverBase = saver.base;
+    swsaver::Config& saverDraft = saver.draft;
+    bool& saverLoaded = saver.loaded;
+    bool& saverRepair = saver.repair;
+    std::optional<std::string>& saverOriginal = saver.original;
+    std::string& saverWarning = saver.warning;
     std::vector<Monitor> displays;
     std::vector<std::string> descriptions;
     std::vector<int> hdrStates;
@@ -298,10 +343,6 @@ struct Editor {
     swdiag::History diagnosticHistory;
     unsigned diagnosticSlot = 0;
     bool diagnosticCollect = true, diagnosticLeaseActive = false;
-    bool logRead = false, logReadFailed = false;
-    std::optional<swlog::Tail> sessionLog;
-    swlibrary::ImportJob importJob;
-    std::vector<swlibrary::Entry> library;
     std::string thumbnailPolicyCache;
     std::vector<swlibrary::Adoption> adoptionCache;
     // The shipped catalogue, loaded once when the window opens. It decides the
@@ -311,6 +352,14 @@ struct Editor {
     // Fingerprints of payloads shipped in earlier releases, so adoption still
     // recognises an untouched copy after a bundled shader has been updated.
     std::string shaderCatalogWarning;
+    // Render-time epoch. Production reads the system tick; the page export pins
+    // it so a rendering is reproducible and can be compared byte for byte.
+    std::optional<uint64_t> pinnedTick;
+    uint64_t tick_now() const { return pinnedTick.value_or(GetTickCount64()); }
+    bool logRead = false, logReadFailed = false;
+    std::optional<swlog::Tail> sessionLog;
+    swlibrary::ImportJob importJob;
+    std::vector<swlibrary::Entry> library;
     ID3D11ShaderResourceView* headerMark = nullptr;
     bool seedLibrary = false;
     std::vector<fs::path> thumbnailQueue;
@@ -328,6 +377,7 @@ struct Editor {
     bool stopPreview = false;
     void release_preview() { stopPreview = true; }
     // Called by Gui::frame once ImGui_ImplDX11_RenderDrawData has bound the view.
+
     void apply_preview_release() {
         if (!stopPreview) return;
         stopPreview = false;
@@ -352,6 +402,7 @@ struct Editor {
     std::optional<bool> startupRegistered;
     bool startupLauncherAvailable = false;
     Clock::time_point startupPoll{};
+
     explicit Editor(HWND w, fs::path p, bool c, ID3D11Device* d, ID3D11DeviceContext* ctx, Appearance& a, bool fixture = false) : hwnd(w), appearance(a), config(std::move(p)), dir(app_dir()), custom(c), device(d), context(ctx) {
         fixtureMode = fixture;
         // A missing or rejected catalogue must not block the editor; the
@@ -391,78 +442,68 @@ struct Editor {
             return false;
         }
     }
-    bool dirty() const { return loaded && !swmulti::same(base, draft); }
-    bool saver_dirty() const { return saverLoaded && !swsaver::same(saverBase, saverDraft); }
+    bool dirty() const { return desktop.dirty(swmulti::same); }
+    bool saver_dirty() const { return saver.dirty(swsaver::same); }
     bool appearance_enabled() const { return developerUI || fixtureMode; }
+
     bool appearance_dirty() const { return appearance_enabled() && !swtheme::same(appearance.saved, appearance.prefs); }
     bool any_dirty() const { return dirty() || saver_dirty() || appearance_dirty(); }
     bool save_appearance() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
         return action([&] {
-            sweditor::assert_unchanged(appearance.path, appearance.original);
-            auto bytes = swtheme::serialize(appearance.prefs);
-            swsettings::atomic_save_bytes(appearance.path, bytes);
-            appearance.original = std::move(bytes);
-            appearance.saved = appearance.prefs;
+            appearance.document.save(
+                [](swtheme::Preferences& p) { swtheme::validate(p); },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(appearance.path, snapshot); },
+                [](const swtheme::Preferences& p) { return swtheme::serialize(p); },
+                [](const swtheme::Preferences&, const swtheme::Preferences&) {},
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(appearance.path, bytes); },
+                [](const std::string&) {});
             status = "Appearance saved";
         },
             "Could not save appearance settings.");
     }
     bool revert_appearance() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
-        appearance.prefs = appearance.saved;
+        appearance.revert();
         notices.active = {};
         return true;
     }
-    bool saver_page_selected() const { return section == static_cast<int>(displays.size()) + 2; }
+    bool saver_page_selected() const { return page_id(section) == "screensaver"; }
     bool reload_saver() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         const bool ok = action([&] {
-            auto bytes = sweditor::snapshot(saverPath);
-            swsaver::Config next;
-            std::string warning;
-            if (bytes) {
-                try {
-                    next = swsaver::parse(*bytes);
-                } catch (const std::runtime_error& e) {
-                    warning = std::string("Invalid screensaver settings: ") + e.what() + ". Defaults shown; Apply replaces the file.";
-                }
-            }
-            saverOriginal = std::move(bytes);
-            saverBase = next;
-            saverDraft = std::move(next);
-            saverLoaded = true;
-            saverRepair = !warning.empty();
-            saverWarning = std::move(warning);
+            saver.load(sweditor::snapshot(saverPath), [](const std::string& bytes, swsaver::Config& out) { out = swsaver::parse(bytes); });
+            if (saver.repair) saver.warning = "Invalid screensaver settings: " + saver.warning + ". Defaults shown; Apply replaces the file.";
             release_preview();
             status.clear();
         },
             "Could not load screensaver settings.");
-        if (!ok) saverWarning = status;
+        if (!ok) saver.warning = status;
         return ok;
     }
+
     bool save_saver() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         return action([&] {
-            if (!saverLoaded) throw std::runtime_error("Load screensaver settings first");
-            swsaver::validate(saverDraft);
-            // A bundled id is checked against the install catalogue; a path must
-            // exist. Parameters only apply to a concrete file.
-            if (swsettings::is_bundled(saverDraft.shader)) {
-                const auto payload = swdefaults::find(shaderCatalog, swsettings::bundled_id(saverDraft.shader), dir);
-                if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(saverDraft.shader)));
-                swparam::validate_file_overrides(payload, saverDraft.parameters);
-            } else if (!saverDraft.shader.empty()) {
-                if (!fs::is_regular_file(fs::u8path(saverDraft.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
-                swparam::validate_file_overrides(fs::u8path(saverDraft.shader), saverDraft.parameters);
-            }
-            sweditor::assert_unchanged(saverPath, saverOriginal);
-            auto bytes = swsaver::serialize(saverDraft);
-            swsettings::atomic_save_bytes(saverPath, bytes);
-            saverOriginal = std::move(bytes);
-            saverBase = saverDraft;
-            saverRepair = false;
-            saverWarning.clear();
+            saver.save(
+                [&](swsaver::Config& c) {
+                    swsaver::validate(c);
+                    // A bundled id is checked against the install catalogue; a path must
+                    // exist. Parameters only apply to a concrete file.
+                    if (swsettings::is_bundled(c.shader)) {
+                        const auto payload = swdefaults::find(shaderCatalog, swsettings::bundled_id(c.shader), dir);
+                        if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(c.shader)));
+                        swparam::validate_file_overrides(payload, c.parameters);
+                    } else if (!c.shader.empty()) {
+                        if (!fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
+                        swparam::validate_file_overrides(fs::u8path(c.shader), c.parameters);
+                    }
+                },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(saverPath, snapshot); },
+                [](const swsaver::Config& c) { return swsaver::serialize(c); },
+                [](const swsaver::Config&, const swsaver::Config&) {},
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(saverPath, bytes); },
+                [](const std::string&) {});
             status = "Screensaver settings saved";
         },
             "Could not save screensaver settings.");
@@ -478,19 +519,56 @@ struct Editor {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
             auto bytes = sweditor::snapshot(config);
-            swmulti::Config next;
-            if (bytes)
-                next = swmulti::parse(*bytes);
-            else if (!custom && fs::exists(swsettings::default_path()))
-                next = swmulti::migrate(swsettings::load(swsettings::default_path()));
-            original = std::move(bytes);
-            base = next;
-            draft = std::move(next);
-            loaded = true;
+            if (!bytes && !custom && fs::exists(swsettings::default_path()))
+                desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path())));
+            else
+                desktop.load(bytes, [](const std::string& text, swmulti::Config& out) { out = swmulti::parse(text); });
             status.clear();
         },
             "Could not load wallpaper settings.");
     }
+    inline std::string edid_monitor_name(const std::wstring& device) {
+        DISPLAY_DEVICEW mon{};
+        mon.cb = sizeof mon;
+        if (!EnumDisplayDevicesW(device.c_str(), 0, &mon, EDD_GET_DEVICE_INTERFACE_NAME)) return {};
+        std::wstring path = mon.DeviceID;
+        const std::wstring prefix = L"\\\\?\\DISPLAY#";
+        if (path.rfind(prefix, 0) != 0) return {};
+        path = path.substr(prefix.size());
+        std::vector<std::wstring> parts;
+        size_t start = 0;
+        for (size_t i = 0; i <= path.size(); ++i)
+            if (i == path.size() || path[i] == L'#') {
+                parts.push_back(path.substr(start, i - start));
+                start = i + 1;
+            }
+        if (parts.size() < 2 || parts[0].empty() || parts[1].empty()) return {};
+        const std::wstring key = L"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\" + parts[0] + L"\\" + parts[1] + L"\\Device Parameters";
+        HKEY opened = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key.c_str(), 0, KEY_READ, &opened) != ERROR_SUCCESS) return {};
+        DWORD size = 0, type = 0;
+        if (RegQueryValueExW(opened, L"EDID", nullptr, &type, nullptr, &size) != ERROR_SUCCESS || type != REG_BINARY || size < 128) {
+            RegCloseKey(opened);
+            return {};
+        }
+        std::vector<unsigned char> edid(size);
+        const LONG read = RegQueryValueExW(opened, L"EDID", nullptr, &type, edid.data(), &size);
+        RegCloseKey(opened);
+        if (read != ERROR_SUCCESS || size < 128) return {};
+        for (size_t offset : {54u, 72u, 90u, 108u}) {
+            if (offset + 18 > size || edid[offset] || edid[offset + 1] || edid[offset + 3] != 0xFC) continue;
+            std::string name;
+            for (size_t i = offset + 5; i < offset + 18; ++i) {
+                const unsigned char c = edid[i];
+                if (c == 0x0A || c == 0x00) break;
+                name.push_back(static_cast<char>(c));
+            }
+            while (!name.empty() && (name.back() == ' ' || name.back() == '\r' || name.back() == '\n')) name.pop_back();
+            if (!name.empty()) return name;
+        }
+        return {};
+    }
+
     bool refresh() {
         return action([&] {
             auto next = monitors();
@@ -516,18 +594,22 @@ struct Editor {
             "Could not refresh displays.");
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
+
     bool save() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
-            if (!loaded) throw std::runtime_error("Load a valid profile first");
-            sweditor::validate_paths(draft, config, dir, shaderCatalog);
-            sweditor::assert_unchanged(config, original);
-            auto bytes = swmulti::serialize(draft);
-            const bool live = sweditor::live_compatible(base, draft);
-            swsettings::atomic_save_bytes(config, bytes);
-            original = std::move(bytes);
-            base = draft;
-            const bool signaled = live && sweditor::notify(config);
+            // Whether the change can apply live is decided against the committed
+            // state before the file is written, which is why it runs in the
+            // before-write hook rather than after the commit.
+            std::optional<bool> live;
+            desktop.save(
+                [&](swmulti::Config& c) { sweditor::validate_paths(c, config, dir, shaderCatalog); },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(config, snapshot); },
+                [](const swmulti::Config& c) { return swmulti::serialize(c); },
+                [&](const swmulti::Config& committed, const swmulti::Config& next) { live = sweditor::live_compatible(committed, next); },
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(config, bytes); },
+                [](const std::string&) {});
+            const bool signaled = live.value_or(false) && sweditor::notify(config);
             swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
             const bool absent = !owner.valid() && GetLastError() == ERROR_FILE_NOT_FOUND;
             status = signaled ? u8"Saved · Update requested" : absent ? u8"Saved · ShaderWall is not running"
@@ -535,6 +617,7 @@ struct Editor {
         },
             "Could not save wallpaper settings.");
     }
+
     void browse(swsettings::Settings& s, bool saverOnly = false) {
         action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{p.u8string()});if(s.shader!=p.u8string())s.parameters.clear();s.shader=p.u8string();status="Shader selected. Preview before saving if desired."; });
     }
@@ -639,8 +722,10 @@ struct Editor {
             error = true;
         }
     }
+
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
     // Keep existing copies intact: saved profiles may name their payload paths.
+
     void seed_library(const std::vector<swlibrary::Entry>& existing) {
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";
@@ -747,6 +832,7 @@ struct Editor {
             return true;
         }
     }
+
     void queue_thumbnails() {
         thumbnailQueue.clear();
         thumbnailPolicyCache = thumbnail_policy();
@@ -762,6 +848,7 @@ struct Editor {
     }
     // One thumbnail per slice keeps the dialog responsive; rendering happens on
     // the UI thread because the D3D11 immediate context is not shareable.
+
     void pump_thumbnails() {
         if (thumbnailQueue.empty() || !device || importJob.active() || (preview && !preview->ended)) return;
         const auto now = Clock::now();
@@ -789,6 +876,7 @@ struct Editor {
         }
         ++thumbnailDone;
     }
+
     void refresh_library() {
         // Finish or undo any adoption a crash interrupted, so the grid never shows
         // a folder that claims a catalogue id while holding a duplicate payload.
@@ -814,6 +902,7 @@ struct Editor {
         require(hr, "Import selection");
         return dialog_path(dlg.Get());
     }
+
     void poll_import() {
         if (!importJob.active()) return;
         try {
@@ -856,6 +945,7 @@ struct Editor {
     // Called while drawing, so it must not throw: an id that a later release
     // dropped is a missing wallpaper, not a failed frame. Callers that need the
     // reason call resolve() inside their own handler.
+
     int find_wallpaper(const swsettings::Settings& s) const noexcept {
         if (s.shader.empty()) return -1;
         const bool bundled = swsettings::is_bundled(s.shader);
@@ -912,30 +1002,12 @@ struct Editor {
         const auto sourceHelp = "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.";
         const auto mapHelp = "A JSON file mapping Shadertoy texture references to local files.";
         ImGui::BeginDisabled(importJob.active());
-        swui::form("import", {{"Shader file", [&](float w) {
-                                   const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
-                                   const bool beside = w > browseWidth + gap + swui::dp(64);
-                                   ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
-                                   ImGui::InputTextWithHint("##source", "No file selected", &importSource);
-                                   swui::help_tip(sourceHelp);
-                                   if (beside) ImGui::SameLine();
-                                   if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }, "Could not import wallpaper.");
-                               },
-                                  sourceHelp},
-                                 swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
+        swui::form("import",
+            {swui::path_field("Shader file", importSource, "No file selected", [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=p->u8string();importTitle=p->stem().u8string();importAssets.clear();} }, "Could not import wallpaper."); }, sourceHelp), swui::text("Name", importTitle, "", "The name displayed in the wallpaper Library.")});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {{"Asset map", [&](float w) {
-                                       const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = swui::button_width("Browse...");
-                                       const bool beside = w > browseWidth + gap + swui::dp(64);
-                                       ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
-                                       ImGui::InputTextWithHint("##assets", "Optional", &importAssets);
-                                       swui::help_tip(mapHelp);
-                                       if (beside) ImGui::SameLine();
-                                       if (ImGui::Button("Browse...")) importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); }, "Could not import wallpaper.");
-                                   },
-                                     mapHelp}});
+            swui::form("assets", {swui::path_field("Asset map", importAssets, "Optional", [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=p->u8string(); }, "Could not import wallpaper."); }, mapHelp)});
             swui::caption("Shadertoy imports support local assets only.");
         }
         bool validName = false, validSource = false;
@@ -972,6 +1044,10 @@ struct Editor {
         }
         ImGui::EndPopup();
     }
+    // The output filter labels are product vocabulary, so they live here rather
+    // than in the portable toolbar.
+    static constexpr const char* outputModes[] = {"All modes", "SDR", "HDR"};
+
     void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
@@ -983,19 +1059,22 @@ struct Editor {
             ImGui::TextDisabled("1 thumbnail failed. Refresh to retry.");
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%d thumbnails failed. Refresh to retry.", thumbnailFailed);
-        swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); });
+        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); }, "Search wallpapers");
         if (!adoption_candidates().empty()) {
             // Only reachable when a same-titled, byte-identical copy of a still
             // shipped wallpaper exists, which is the upgrade case it repairs.
             swui::row({swui::button("Adopt updated bundled wallpapers", [&] { adopt_bundled_updates(); }, true, nullptr, "Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.")});
         }
-        auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
+        auto indices = swgallery::filtered_entries(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
+        const auto views = swgallery::views_of(library);
         const int librarySelected = swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
             swui::caption(library.empty() ? "Import a wallpaper to get started." : "No matching wallpapers.");
         else {
-            const int choice = swgallery::grid_view(library, indices, librarySelected, appearance.colors(), [&](const auto& entry, ImVec2 lo, ImVec2 hi) {
-                return hover_image(entry.payload, {}, true, lo, hi, swgallery::lookup(galleryCache, device, entry));
+            const int choice = swgallery::grid_view(views, indices, librarySelected, appearance.colors(), [&](const auto& item, ImVec2 lo, ImVec2 hi) {
+                const auto* entry = swgallery::entry_for(library, item);
+                if (!entry) return swgallery::Image{ImTextureID_Invalid, true};
+                return hover_image(entry->payload, {}, true, lo, hi, swgallery::lookup(galleryCache, device, *entry));
             });
             if (choice != librarySelected && choice >= 0) libraryBrowseFolder = library.at(static_cast<size_t>(choice)).folder;
         }
@@ -1039,6 +1118,7 @@ struct Editor {
         }
         swui::row({swui::button("Refresh", [&] { refresh_session_log(); }, true, nullptr, "Read the latest session log entries."), swui::button("Copy log", [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status="Log copied.";notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, "Copy the displayed log entries to the clipboard."), swui::button("Open log folder", [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, "Could not open the log folder."); }, !fixtureMode, nullptr, "Open the folder containing the session log in File Explorer.")});
     }
+
     void diagnostics_panel(int display = -1) {
         auto now = Clock::now();
         if (now >= diagnosticPoll) {
@@ -1050,7 +1130,7 @@ struct Editor {
                 diagnosticLeaseActive = packet->frame.collecting == 1;
             }
         }
-        auto tick = GetTickCount64();
+        auto tick = tick_now();
         auto palette = appearance.colors();
         bool connected = diagnosticText && swdiag::fresh(diagnosticHistory.last, tick);
         if (!connected) {
@@ -1103,7 +1183,7 @@ struct Editor {
         if (swui::disclosure("Measurement details")) {
             ImGui::TextWrapped("Measurements are collected in one-second intervals. Missing samples appear as gaps. GPU execution time excludes desktop composition. CPU draw-start intervals do not measure display scanout. Additional GPU timing collection stops when Diagnostics is no longer visible.");
             if (diagnosticText) {
-                if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics(false).font);
+                if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
                 ImGui::TextWrapped("%s", diagnosticText->c_str());
                 if (appearance.mono) ImGui::PopFont();
             }
@@ -1118,6 +1198,7 @@ struct Editor {
     bool autostart(bool enable) {
         return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, "Could not update start at sign-in.");
     }
+
     void shader_parameters(const fs::path& p, swparam::Overrides& values) {
         const auto now = Clock::now();
         if (p != parameterPath || now >= parameterPoll) {
@@ -1175,6 +1256,7 @@ struct Editor {
     }
     // One configured entry today; the row can be repeated for a future collection.
     // No new playback state is introduced until the runtime supports cycling.
+
     void wallpaper_row(swsettings::Settings& s, bool saver = false) {
         const int chosen = find_wallpaper(s);
         const auto* entry = chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr;
@@ -1241,6 +1323,7 @@ struct Editor {
         }
     }
     // Selection edits only the caller's draft; no navigation or persistence here.
+
     bool select_wallpaper(swsettings::Settings& s, const swlibrary::Entry& entry, bool saver = false) {
         return action([&] {
             if (!fs::is_regular_file(entry.payload) || !sweditor::supported(entry.payload))
@@ -1264,6 +1347,7 @@ struct Editor {
             status = "Wallpaper selected. Apply to save the change.";
         });
     }
+
     void wallpaper_picker(swsettings::Settings& s, bool saver = false) {
         if (!libraryLoaded) {
             libraryLoaded = true;
@@ -1273,12 +1357,16 @@ struct Editor {
         wallpaper_row(s, saver);
         const int chosen = find_wallpaper(s);
         const auto palette = appearance.colors();
-        const int selected = swgallery::picker(library, wallpaperFilter, chosen, palette, [&](const auto& entry, ImVec2 lo, ImVec2 hi) {
-            const bool configured = chosen >= 0 && library.at(static_cast<size_t>(chosen)).folder == entry.folder;
-            return hover_image(entry.payload, configured ? s.parameters : swparam::Overrides{}, !saver, lo, hi, swgallery::lookup(galleryCache, device, entry), s.exposureEV);
+        const auto views = swgallery::views_of(library);
+        const int selected = swgallery::picker(views, wallpaperFilter, chosen, palette, [&](const auto& item, ImVec2 lo, ImVec2 hi) {
+            const auto* entry = swgallery::entry_for(library, item);
+            if (!entry) return swgallery::Image{ImTextureID_Invalid, true};
+            const bool configured = chosen >= 0 && library.at(static_cast<size_t>(chosen)).folder == entry->folder;
+            return hover_image(entry->payload, configured ? s.parameters : swparam::Overrides{}, !saver, lo, hi, swgallery::lookup(galleryCache, device, *entry), s.exposureEV);
         });
         if (selected >= 0 && selected != chosen) select_wallpaper(s, library.at(static_cast<size_t>(selected)), saver);
     }
+
     void monitor_settings(swsettings::Settings& s, int di) {
         wallpaper_picker(s);
         std::filesystem::path path;
@@ -1326,7 +1414,7 @@ struct Editor {
                 label = p.name;
                 break;
             }
-        const auto now = GetTickCount64();
+        const auto now = tick_now();
         if (!swdiag::fresh(diagnosticHistory.last, now)) return {};
         std::optional<unsigned> result;
         for (unsigned i = 0; i < swdiag::maxOutputs; ++i) {
@@ -1364,6 +1452,7 @@ struct Editor {
         auto slot = diagnostic_for_display(di);
         return slot ? swdiag::state_name(diagnosticHistory.series[*slot].back().row.state) : "Not reported";
     }
+
     void display_page(int di) {
         if (di < 0 || static_cast<size_t>(di) >= displays.size()) return;
         const auto& m = displays.at(static_cast<size_t>(di));
@@ -1420,6 +1509,7 @@ struct Editor {
         std::error_code ec;
         startupLauncherAvailable = fs::is_regular_file(dir / L"ShaderWallStartup.exe", ec) && !ec;
     }
+
     void general() {
         swui::section("Application");
         poll_startup();
@@ -1466,6 +1556,7 @@ struct Editor {
                 ImGui::PopID();
             }
     }
+
     void library_detail() {
         const int chosen = swlibrary::find_folder(library, libraryBrowseFolder);
         if (chosen < 0) {
@@ -1528,6 +1619,7 @@ struct Editor {
     void library_tab() {
         swui::split("library-browser", [&] { library_panel(); }, [&] { library_detail(); });
     }
+
     void screensaver_page() {
         if (!saverWarning.empty()) swui::caption(saverWarning.c_str());
         if (!saverLoaded) return;
@@ -1589,8 +1681,56 @@ struct Editor {
         swui::form("appearance", {{"Theme", [&](float w) {const char* current=p.theme=="system"?"Follow Windows":swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable("Follow Windows",p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, "Choose the appearance of the settings interface."}, swui::toggle("Custom accent", p.customAccent, "Override the theme's accent colour."), {"Accent colour", [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? "Colour used for selections, focus and primary controls." : "Enable Custom accent to change this colour."}, swui::toggle("Compact layout", p.compact, "Reduce spacing and control heights."), swui::range("UI scale (%)", p.scale, .85, 1.5, 100, "%.0f", "Adjust the size of text and controls independently of Windows display scaling.")});
         swui::row({swui::button("Restore defaults", [&] { p = swtheme::Preferences{}; }, true, nullptr, "Restore ShaderWall's default appearance."), swui::button("Import theme...", [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, "Could not import theme."); }, true, nullptr, "Load appearance settings from a file."), swui::button("Export theme...", [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, "Could not export theme."); }, true, nullptr, "Save the current appearance settings to a file.")});
     }
+    // Page order is defined once, in build_pages(). Navigation, the scope map and
+    // the export self-test resolve indices through these two helpers rather than
+    // recomputing "display count + N".
+    std::vector<swui::Page> build_pages() const {
+        std::vector<swui::Page> pages;
+        pages.reserve(displays.size() + 5);
+        pages.push_back({"general", "General"});
+        pages.push_back({"library", "Library"});
+        pages.push_back({"screensaver", "Screensaver"});
+        for (size_t i = 0; i < displays.size(); ++i) {
+            auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
+            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz), "Displays"});
+        }
+        if (appearance_enabled()) pages.push_back({"appearance", "Appearance", {}, "Settings"});
+        pages.push_back({"diagnostics", "Diagnostics", {}, "Utilities"});
+        return pages;
+    }
+    // The display pages occupy [first_display, first_display + display_count).
+    static size_t first_display(int displays) { return 3; }
+    int page_index(const char* id) const {
+        const auto pages = build_pages();
+        for (size_t i = 0; i < pages.size(); ++i)
+            if (pages[i].id == id) return static_cast<int>(i);
+        return 0;
+    }
+    std::string page_id(int index) const {
+        const auto pages = build_pages();
+        if (index < 0 || static_cast<size_t>(index) >= pages.size()) return {};
+        return pages[static_cast<size_t>(index)].id;
+    }
+    // Scope follows the page id, not an index offset from the display count, so
+    // reordering the list cannot hand one page another page's save controls.
+    swscope::Scope page_scope(int index) const {
+        if (index < 0) return swscope::Scope::Desktop;
+        if (display_for_page(index, static_cast<int>(displays.size())) >= 0) return swscope::Scope::Desktop;
+        const auto id = page_id(index);
+        if (id == "library") return swscope::Scope::Library;
+        if (id == "screensaver") return swscope::Scope::Screensaver;
+        if (id == "appearance") return swscope::Scope::Appearance;
+        if (id == "diagnostics") return swscope::Scope::Diagnostics;
+        return swscope::Scope::Desktop;
+    }
+    // The display page for a page index, or -1 when the index is not a display.
+    int display_for_page(int index, int displays) const {
+        const auto first = static_cast<int>(first_display(displays));
+        return index >= first && index < first + displays ? index - first : -1;
+    }
+
     void draw() {
-        notices.select(swscope::page(section, static_cast<int>(displays.size()), appearance_enabled()));
+        notices.select(page_scope(section));
         if (seedLibrary) {
             swscope::Notices::Guard scope(notices, swscope::Scope::Library);
             seedLibrary = false;
@@ -1607,13 +1747,14 @@ struct Editor {
             refreshRequested = false;
             auto old = activeDisplay;
             if (refresh()) {
-                const auto count = static_cast<int>(displays.size());
-                section = old == "library" ? count + 1 : old == "screensaver" ? count + 2
-                    : old == "appearance" && appearance_enabled()             ? count + 3
-                    : old == "diagnostics"                                    ? count + (appearance_enabled() ? 4 : 3)
-                                                                              : 0;
+                // Remap by page identity, not by "display count + N": the page
+                // list owns the order, and the display pages start at
+                // first_display() rather than at 1.
+                section = page_index(old.c_str());
+                if (page_id(section) != old) section = 0;
+                const auto first = static_cast<int>(first_display(static_cast<int>(displays.size())));
                 for (size_t i = 0; i < displays.size(); ++i)
-                    if (utf8(displays[i].id.empty() ? displays[i].name : displays[i].id) == old) section = static_cast<int>(i + 1);
+                    if (utf8(displays[i].id.empty() ? displays[i].name : displays[i].id) == old) section = first + static_cast<int>(i);
                 lastTab = -1;
             }
         }
@@ -1638,19 +1779,12 @@ struct Editor {
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGui::Begin("ShaderWall settings", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto palette = appearance.colors();
-        std::vector<swui::Tab> tabs;
-        tabs.reserve(displays.size() + 5);
-        tabs.push_back({"general", "General"});
-        for (size_t i = 0; i < displays.size(); ++i) {
-            auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            tabs.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), swui::NavigationGroup::Displays, std::to_string(displays[i].area.right - displays[i].area.left) + u8" × " + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz)});
-        }
-        tabs.push_back({"library", "Library"});
-        tabs.push_back({"screensaver", "Screensaver"});
-        if (appearance_enabled()) tabs.push_back({"appearance", "Appearance", swui::NavigationGroup::Settings});
-        tabs.push_back({"diagnostics", "Diagnostics", swui::NavigationGroup::Utilities});
+        // One list is the single source of page order. The dispatch below, the
+        // scope mapping and the export self-test read it instead of recomputing
+        // "display count + N" at four separate call sites.
+        const auto tabs = build_pages();
         if (section < 0 || static_cast<size_t>(section) >= tabs.size()) section = 0;
-        const auto scope = swscope::page(section, static_cast<int>(displays.size()), appearance_enabled());
+        const auto scope = page_scope(section);
         notices.select(scope);
         const bool desktop = scope == swscope::Scope::Desktop, saver = scope == swscope::Scope::Screensaver, theme = scope == swscope::Scope::Appearance;
         const bool modified = desktop ? dirty() : saver ? saver_dirty()
@@ -1674,26 +1808,39 @@ struct Editor {
                                                                                                                                        : "Save the current appearance settings.";
             actions.push_back(swui::button("Apply", [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? help : nullptr));
         }
-        swui::workspace(tabs, section, lastTab, reinterpret_cast<ImTextureID>(headerMark), SW_VERSION_LABEL, [&](int tab) {
-            auto id = tabs.at(static_cast<size_t>(tab)).id;
-            if (activeDisplay != id) {
+        swui::Chrome chrome;
+        chrome.appName = "ShaderWall";
+        chrome.version = SW_VERSION_LABEL;
+        chrome.mark = reinterpret_cast<ImTextureID>(headerMark);
+        chrome.icon = [](const swui::Page& page, ImVec2 pos, float size, ImU32 color) {
+            if (page.group == "Displays") return swui::icon::monitor(pos, size, color);
+            if (page.id == "library") return swui::icon::gallery(pos, size, color);
+            if (page.id == "screensaver") return swui::icon::clock(pos, size, color);
+            if (page.id == "appearance") return swui::icon::sliders(pos, size, color);
+            if (page.id == "diagnostics") return swui::icon::pulse(pos, size, color);
+            swui::icon::list(pos, size, color);
+        };
+        swui::workspace(tabs, section, lastTab, chrome, [&](int tab) {
+            const auto& page = tabs.at(static_cast<size_t>(tab));
+            if (activeDisplay != page.id) {
                 hover.clear();
+                release_preview();
                 galleryCache.clear();
-                if (id == "diagnostics") logRead = false;
-                activeDisplay = id;
+                if (page.id == "diagnostics") logRead = false;
+                activeDisplay = page.id;
             }
-            if (tab == 0) {
+            if (page.id == "general")
                 general_page();
-            } else if (tab == static_cast<int>(displays.size()) + 1)
+            else if (page.id == "library")
                 library_tab();
-            else if (tab == static_cast<int>(displays.size()) + 2)
+            else if (page.id == "screensaver")
                 screensaver_page();
-            else if (id == "appearance")
+            else if (page.id == "appearance")
                 appearance_panel();
-            else if (id == "diagnostics")
+            else if (page.id == "diagnostics")
                 diagnostics_panel();
             else
-                display_page(tab - 1); }, actions);
+                display_page(display_for_page(tab, static_cast<int>(displays.size()))); }, actions);
         if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(swscope::discard_message(discardScope));
             swui::row({swui::button("Discard", [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button("Cancel", [] { ImGui::CloseCurrentPopup(); })});
@@ -1848,6 +1995,7 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
 // @shaderwall param enum mode 1 "Mode" "A" "B"
 // @shaderwall param color tint 1 0 0 "Tint"
 // @shaderwall preset "Test appearance" gain .75 count 2 tint .5 0 0
+
 void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count)*.25, swParam_enabled && swParam_mode==1 ? swParam_tint.r : 0, 1);})";
         swpreview::Preview a(d, c, source), b(d, c, source);
         auto draw = [&](swpreview::Preview& p) {
@@ -2015,6 +2163,7 @@ struct Gui {
         dx = ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
         if (!dx) throw std::runtime_error("ImGui DX11 init failed");
     }
+
     void frame(bool test, bool layoutTest = false) {
         if (inFrame) return;
         struct FrameGuard {
@@ -2040,12 +2189,15 @@ struct Gui {
             ImGui::SetNextWindowSize(ImVec2(440, 480));
             ImGui::Begin("Private validation");
             ImGui::TextUnformatted("ShaderWall settings");
+            // The custom-painted toggle and primary button are gone, so this probe
+            // drives their portable replacements, including the disabled state.
             bool enabled = true;
-            swtheme::toggle("Adaptive performance", &enabled, appearance.colors());
+            swui::form("##validation-toggle", {swui::toggle("Adaptive performance", enabled)});
             ImGui::BeginDisabled();
-            swtheme::toggle("Disabled option", &enabled, appearance.colors());
+            swui::form("##validation-toggle-disabled", {swui::toggle("Disabled option", enabled)});
             ImGui::EndDisabled();
-            swtheme::primary("Apply", appearance.colors());
+            const auto validationPalette = appearance.colors();
+            swui::row({swui::button("Apply", [] {}, true, &validationPalette)});
             swdiag::History history;
             swdiag::Frame metric;
             metric.pid = 1;
@@ -2087,8 +2239,10 @@ struct Gui {
             (void)testGallery.get(cards[0].folder, [&](const auto&) { return testView; });
             (void)testGallery.get(cards[1].folder, [](const auto&) { return swgallery::Thumb{}; });
             if (ImGui::BeginChild("##test-gallery", ImVec2(0, 230), ImGuiChildFlags_Borders)) {
-                (void)swgallery::grid_view(cards, {0, 1}, 0, appearance.colors(), [&](const auto& entry, ImVec2, ImVec2) {
-                    return swgallery::lookup(testGallery, dev.Get(), entry);
+                const auto cardViews = swgallery::views_of(cards);
+                (void)swgallery::grid_view(cardViews, {0, 1}, 0, appearance.colors(), [&](const auto& item, ImVec2, ImVec2) {
+                    const auto* entry = swgallery::entry_for(cards, item);
+                    return entry ? swgallery::lookup(testGallery, dev.Get(), *entry) : swgallery::Image{ImTextureID_Invalid, true};
                 });
             }
             ImGui::EndChild();
@@ -2120,10 +2274,11 @@ struct Gui {
     }
 };
 Gui* gui = nullptr;
+
 LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
     if (m == sweditor::settings_activate) {
         if (gui && gui->editor && !gui->testing) {
-            if (a) gui->editor->section = static_cast<int>(gui->editor->displays.size()) + 2;
+            if (a) gui->editor->section = gui->editor->page_index("screensaver");
             if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
             const HWND popup = GetLastActivePopup(w);
             const HWND target = popup && IsWindowVisible(popup) ? popup : w;
@@ -2187,6 +2342,7 @@ LRESULT CALLBACK wnd(HWND w, UINT m, WPARAM a, LPARAM b) {
     return DefWindowProcW(w, m, a, b);
 }
 }
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     bool test = false, offlineTest = false;
     HWND hwnd = nullptr;
@@ -2256,7 +2412,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 AdjustWindowRect(&framed, WS_OVERLAPPEDWINDOW, FALSE);
                 SetWindowPos(hwnd, nullptr, 0, 0, framed.right - framed.left, framed.bottom - framed.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            auto probe = fs::temp_directory_path() / (L"ShaderWall-event-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".toml");
+            // A fixed name keeps the export reproducible: the General page prints
+            // this path. A plain self-test takes a process-unique name instead, so
+            // two concurrent runs cannot share a probe; both drop it on the way out.
+            auto probe = exportDir.empty() ? fs::temp_directory_path() / (L"ShaderWall-event-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".toml")
+                                           : fs::temp_directory_path() / L"ShaderWall-event-selftest.toml";
+            struct ProbeCleanup {
+                fs::path path;
+                ~ProbeCleanup() {
+                    std::error_code ec;
+                    fs::remove(path, ec);
+                    fs::remove(fs::path(path.wstring() + L".other"), ec);
+                }
+            } probeCleanup{probe};
             HANDLE event = CreateEventW(nullptr, FALSE, FALSE, sweditor::event_name(probe).c_str());
             if (!event) throw std::runtime_error("Hidden profile event creation failed");
             bool notified = sweditor::notify(probe) && WaitForSingleObject(event, 0) == WAIT_OBJECT_0 && WaitForSingleObject(event, 0) == WAIT_TIMEOUT;
@@ -2297,9 +2465,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             swtheme::Preferences themeCheck;
             themeCheck.scale = 1.25;
-            swtheme::apply(themeCheck, false, 1.5f);
+            swtheme::apply({swtheme::palette(themeCheck, false), themeCheck.compact, themeCheck.scale, 1.5f}, 1.5f);
             auto padding = ImGui::GetStyle().FramePadding;
-            swtheme::apply(themeCheck, false, 1.5f);
+            swtheme::apply({swtheme::palette(themeCheck, false), themeCheck.compact, themeCheck.scale, 1.5f}, 1.5f);
             if (ImGui::GetStyle().FramePadding.x != padding.x || ImGui::GetStyle().FramePadding.y != padding.y || ImGui::GetStyle().FontScaleDpi != 1.5f || ImGui::GetStyle().FontScaleMain != 1.25f) throw std::runtime_error("Appearance scale accumulated");
             state.appearance.applied.reset();
             for (const auto& t : swtheme::presets) {
@@ -2371,23 +2539,43 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.saverDraft.fps = 25;
                     if (fixture.save_saver() || !fixture.saver_dirty() || sweditor::snapshot(fixture.saverPath) != std::optional<std::string>{"invalid"}) throw std::runtime_error("Screensaver external edit was overwritten");
                     if (!fixture.reload_saver() || !fixture.saverRepair || fixture.saver_dirty() || !fixture.save_saver() || fixture.saverRepair) throw std::runtime_error("Explicit screensaver recovery failed");
-                    const auto priorAppearance = fixture.appearance;
-                    fixture.appearance.path = fs::path(probe.wstring() + L".appearance.toml");
-                    decltype(cleanup) cleanAppearance{fixture.appearance.path};
-                    fixture.appearance.original.reset();
-                    fixture.appearance.saved = fixture.appearance.prefs;
-                    fixture.appearance.prefs.compact = !fixture.appearance.saved.compact;
-                    if (!fixture.appearance_dirty() || !fixture.any_dirty() || fixture.dirty() || fixture.saver_dirty() || !fixture.save_appearance() || fixture.appearance_dirty() || sweditor::snapshot(probe)) throw std::runtime_error("Independent appearance save failed");
-                    const auto savedAppearance = fixture.appearance.saved;
-                    fixture.appearance.prefs.scale = savedAppearance.scale == 1.25 ? 1. : 1.25;
-                    if (!fixture.revert_appearance() || !swtheme::same(savedAppearance, fixture.appearance.prefs)) throw std::runtime_error("Appearance revert failed");
-                    swsettings::atomic_save_bytes(fixture.appearance.path, "external");
-                    fixture.appearance.prefs.compact = !savedAppearance.compact;
-                    if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
-                    fixture.appearance = priorAppearance;
+                    // Appearance is not copyable: it holds references into its
+                    // document, so the guard puts back the four fields this block
+                    // edits when it leaves scope. The block is closed before the
+                    // assertions below so they judge the restored state.
+                    {
+                        const auto priorPrefs = fixture.appearance.prefs;
+                        const auto priorSaved = fixture.appearance.saved;
+                        const auto priorPath = fixture.appearance.path;
+                        const auto priorOriginal = fixture.appearance.original;
+                        struct AppearanceRestore {
+                            Appearance& target;
+                            swtheme::Preferences prefs, saved;
+                            fs::path path;
+                            std::optional<std::string> original;
+                            ~AppearanceRestore() {
+                                target.adopt(saved, original);
+                                target.prefs = prefs;
+                                target.path = path;
+                            }
+                        } restoreAppearance{fixture.appearance, priorPrefs, priorSaved, priorPath, priorOriginal};
+                        fixture.appearance.path = fs::path(probe.wstring() + L".appearance.toml");
+                        decltype(cleanup) cleanAppearance{fixture.appearance.path};
+                        // Establish a known clean state through the document, which owns
+                        // the snapshot and the loaded flag.
+                        fixture.appearance.adopt(fixture.appearance.prefs, std::nullopt);
+                        fixture.appearance.prefs.compact = !fixture.appearance.saved.compact;
+                        if (!fixture.appearance_dirty() || !fixture.any_dirty() || fixture.dirty() || fixture.saver_dirty() || !fixture.save_appearance() || fixture.appearance_dirty() || sweditor::snapshot(probe)) throw std::runtime_error("Independent appearance save failed");
+                        const auto savedAppearance = fixture.appearance.saved;
+                        fixture.appearance.prefs.scale = savedAppearance.scale == 1.25 ? 1. : 1.25;
+                        if (!fixture.revert_appearance() || !swtheme::same(savedAppearance, fixture.appearance.prefs)) throw std::runtime_error("Appearance revert failed");
+                        swsettings::atomic_save_bytes(fixture.appearance.path, "external");
+                        fixture.appearance.prefs.compact = !savedAppearance.compact;
+                        if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
+                    }
                     // The restore guard must leave the fixture's own appearance
                     // untouched: the reference members make the type non-copyable,
-                    // so this block is the only thing putting the fields back.
+                    // so the guard is the only thing putting the fields back.
                     if (!swtheme::same(fixture.appearance.prefs, fixture.appearance.saved))
                         throw std::runtime_error("Appearance restore left the draft diverged from the saved state");
                     if (fixture.appearance_dirty())
@@ -2478,15 +2666,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 f.rows[0].intervalMax = 51;
                 f.rows[0].intervalSamples = 10;
                 f.rows[0].state = swdiag::State::Rendering;
-                f.tick = GetTickCount64();
+                f.tick = fixture.tick_now();
                 if (!fixture.diagnosticHistory.ingest(f)) throw std::runtime_error("Layout fixture invalid");
-                for (int page = 0; page < static_cast<int>(fixture.displays.size()) + 5; ++page) {
+                const int fixturePages = static_cast<int>(fixture.build_pages().size());
+                for (int page = 0; page < fixturePages; ++page) {
                     fixture.section = page;
                     for (int i = 0; i < 3; ++i) state.frame(true, true);
                     if (ImGui::GetDrawData()->TotalVtxCount <= 0 || fixture.lastTab != page) throw std::runtime_error("Editor layout did not render requested page");
                 }
                 if (!exportDir.empty()) {
                     swlibrary::fs::create_directories(exportDir);
+                    // Pin the render epoch so the exported charts are reproducible. The
+                    // diagnostics panel and the seeded history both read it.
+                    fixture.pinnedTick = 1'000'000;
                     state.appearance.prefs.scale = std::clamp<double>(exportScale, .85, 1.5);
                     state.appearance.applied.reset();
                     fixture.displays = monitors();
@@ -2496,7 +2688,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.libraryLoaded = true;
                     if (!fixture.library.empty()) fixture.libraryBrowseFolder = fixture.library.front().folder;
                     fixture.diagnosticHistory.clear();
-                    const uint64_t nowTick = GetTickCount64();
+                    // A fixed epoch makes the exported chart reproducible; the samples are
+                    // synthesised, so nothing else depends on the real clock here.
+                    const uint64_t nowTick = fixture.tick_now();
                     const uint64_t start = nowTick - 119000;
                     for (int s = 0; s < 120; ++s) {
                         swdiag::Frame h;
@@ -2519,12 +2713,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         h.rows[0].state = suspended ? swdiag::State::GlobalPause : swdiag::State::Rendering;
                         if (!fixture.diagnosticHistory.ingest(h)) throw std::runtime_error("Export history fixture invalid");
                     }
-                    std::vector<int> exportPages{0};
-                    for (size_t i = 0; i < fixture.displays.size(); ++i) exportPages.push_back(static_cast<int>(i + 1));
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 1);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 2);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 3);
-                    exportPages.push_back(static_cast<int>(fixture.displays.size()) + 4);
+                    std::vector<int> exportPages;
+                    for (int i = 0; i < static_cast<int>(fixture.build_pages().size()); ++i)
+                        if (fixture.page_id(i) != "appearance") exportPages.push_back(i); // the appearance preview is not a published page
                     for (int page : tallExport&& fixture.displays.size() ? std::vector<int>{1} : exportPages) {
                         fixture.section = page;
                         for (int i = 0; i < 3; ++i) state.frame(true, true);
@@ -2542,13 +2733,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         state.ctx->CopyResource(stage.Get(), shot.Get());
                         D3D11_MAPPED_SUBRESOURCE map{};
                         require(state.ctx->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &map), "Export map");
-                        const auto count = static_cast<int>(fixture.displays.size());
-                        const std::string name = page == 0 ? (tallExport ? "page-general-tall.png" : "page-general.png")
-                            : page == count + 1            ? "page-library.png"
-                            : page == count + 2            ? "page-screensaver.png"
-                            : page == count + 3            ? "page-appearance.png"
-                            : page == count + 4            ? "page-diagnostics.png"
-                                                           : "page-display-" + std::to_string(page) + ".png";
+                        // Names follow the page id, so reordering the list cannot silently
+                        // write a display screenshot over a named page.
+                        const int display = fixture.display_for_page(page, static_cast<int>(fixture.displays.size()));
+                        const std::string name = display >= 0 ? "page-display-" + std::to_string(display + 1) + ".png"
+                            : page == 0                       ? (tallExport ? "page-general-tall.png" : "page-general.png")
+                                                              : "page-" + fixture.page_id(page) + ".png";
                         write_png(exportDir / name, sd.Width, sd.Height, static_cast<const unsigned char*>(map.pData), map.RowPitch);
                         state.ctx->Unmap(stage.Get(), 0);
                     }
@@ -2557,7 +2747,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
         } else {
             Editor model(hwnd, config, custom, state.dev.Get(), state.ctx.Get(), state.appearance);
-            if (openSaver) model.section = static_cast<int>(model.displays.size()) + 2;
+            if (openSaver) model.section = model.page_index("screensaver");
             model.seedLibrary = true;
             try {
                 state.appearance.setup(hwnd, config, custom);

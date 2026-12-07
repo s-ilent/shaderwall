@@ -8,7 +8,7 @@ The settings editor ships five original palettes. Graphite is the default; Spect
 |---|---|
 | Palette | Preset, or Follow Windows. |
 | Custom accent | Enables the accent picker. |
-| Compact controls | Switches between compact and comfortable density. |
+| Compact controls | Switches between compact and comfortable density. Spacing, padding, corner radii, type sizes, control minimums and thumbnail size all follow it. |
 | UI scale | 0.85–1.5, multiplied onto the window DPI. |
 
 Changes preview live and the complete style is applied on the next frame, outside the ImGui frame. Accents are adjusted for visibility on control surfaces; the picker keeps the requested value. Density and scale are applied from a fresh baseline so repeated changes do not compound. Tabs use a scroll-fitting tab bar, and profile actions stay in a footer row below the scrolling content. The editor swapchain remains SDR and preview images are not tinted by the palette.
@@ -41,7 +41,9 @@ Supervised checks: each palette in light and dark, compact and comfortable densi
 ## References
 
 - [src/theme_model.h](../src/theme_model.h)
-- [src/theme_imgui.h](../src/theme_imgui.h)
+- [src/ui/theme_palette.h](../src/ui/theme_palette.h)
+- [src/ui/ui_typography.h](../src/ui/ui_typography.h)
+- [src/ui/theme_imgui.h](../src/ui/theme_imgui.h)
 - [src/settings_editor.cpp](../src/settings_editor.cpp)
 - [tests/theme_test.cpp](../tests/theme_test.cpp)
 - [docs/SETTINGS-EDITOR.md](SETTINGS-EDITOR.md)

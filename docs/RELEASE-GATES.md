@@ -32,7 +32,7 @@ The gate runs nine validators, then the Python suites and packaging checks:
 | `validate_saver.cmd` | Screensaver policy and the `/p` preview path with a private parent window. |
 | `validate_static.cmd` | Static classification through D3D reflection, including a feedback graph. |
 | `validate_performance.cmd` | Workload and visibility policy, process enumeration, aggregate timing. |
-| `validate_editor.cmd` | Editor models, layout, appearance, gallery, diagnostics and real ImGui draw/readback on WARP. |
+| `validate_editor.cmd` | Editor models, layout, appearance, gallery, diagnostics, the portable component layer, real ImGui draw/readback on WARP and a repeated page export that must be identical. |
 
 After the validators the gate compiles the compatibility corpus, creates pixel shaders on WARP without drawing, checks `--version`, creates both distribution ZIPs, verifies the archives and re-checks the extracted binaries with `--self-test`, `--list`, `--multi --list` and `--print-settings`.
 

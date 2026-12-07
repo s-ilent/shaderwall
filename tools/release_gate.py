@@ -24,6 +24,33 @@ import imgui_dependency as imgui
 
 ROOT=Path(__file__).resolve().parents[1]
 
+# Compiler tools the validators shell out to. compile_shader.py resolves each
+# from its SHADERWALL_* variable before searching PATH, so the gate locates them
+# and exports the path rather than requiring a particular shell environment.
+def find_tool(env_name, exe):
+    """Return an explicit path for exe, or None when it cannot be located.
+
+    An inherited value wins, so a caller can pin a specific SDK. Otherwise the
+    usual install roots are searched before falling back to PATH; the Windows SDK
+    is not on PATH by default, which is why PATH alone is not enough.
+    """
+    inherited=os.environ.get(env_name)
+    if inherited and Path(inherited).is_file():return inherited
+    roots=[Path(os.environ.get('ProgramFiles(x86)','C:/Program Files (x86)'))/'Windows Kits'/'10'/'bin',
+           Path(os.environ.get('ProgramFiles','C:/Program Files'))]
+    candidates=[]
+    for root in roots:
+        if root.is_dir():candidates.extend(sorted(root.glob('*/x64/'+exe),reverse=True))
+    for extra in ('VULKAN_SDK','VK_SDK_PATH'):
+        base=os.environ.get(extra)
+        if base and (Path(base)/'Bin'/exe).is_file():candidates.insert(0,Path(base)/'Bin'/exe)
+    for candidate in candidates:
+        if candidate.is_file():return str(candidate)
+    return shutil.which(exe)
+
+def tool_paths():
+    return {env:found for env,found in ((name,find_tool(name,exe)) for name,exe in (('SHADERWALL_FXC','fxc.exe'),('SHADERWALL_DXC','dxc.exe'),('SHADERWALL_GLSLANG','glslangValidator.exe'),('SHADERWALL_SPIRV_CROSS','spirv-cross.exe'))) if found}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--workspace',type=Path,default=Path(tempfile.gettempdir())/'shaderwall-gate-workspace',help='persistent build tree and compiler caches; sources are re-copied every run')
@@ -91,6 +118,7 @@ def main():
     manifest[rel.as_posix()] = hashlib.sha256(dest.read_bytes()).hexdigest()
     (out/'source-hashes.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     env=os.environ.copy();env['SHADERWALL_PYTHON']=sys.executable
+    env.update(tool_paths())
     env['LOCALAPPDATA']=str(out/'isolated-localappdata');Path(env['LOCALAPPDATA']).mkdir()
     # Keep the caches outside the re-copied source tree. LOCALAPPDATA stays
     # isolated so the binaries still write config only into the throwaway tree.

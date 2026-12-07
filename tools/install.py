@@ -4,6 +4,10 @@
 A running executable cannot be overwritten, but it can be renamed, which leaves
 the process holding the old file while the new one takes its place. That keeps a
 single install current without versioned copies.
+
+The target is derived from LOCALAPPDATA, matching run.cmd and start-menu.cmd, so
+an isolated environment deploys into that environment instead of the user's live
+install. This is what keeps the release gate from writing to the real install.
 """
 import os
 import pathlib
@@ -13,7 +17,22 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build' / 'bin'
-TARGET = pathlib.Path.home() / 'AppData' / 'Local' / 'ShaderWall' / 'app'
+
+
+def default_target():
+    """The install directory for the current environment.
+
+    LOCALAPPDATA is honoured when set, which is the normal case on Windows and
+    the mechanism an isolated build uses. Without it, fall back to the documented
+    user location so the script still works from a bare shell.
+    """
+    base = os.environ.get('LOCALAPPDATA')
+    if not base:
+        return pathlib.Path.home() / 'AppData' / 'Local' / 'ShaderWall' / 'app'
+    return pathlib.Path(base) / 'ShaderWall' / 'app'
+
+
+TARGET = default_target()
 
 
 def clear_superseded():

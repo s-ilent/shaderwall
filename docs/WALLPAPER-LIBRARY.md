@@ -76,7 +76,7 @@ Supervised checks: import GLSL and JSON with a real toolchain, fail a missing as
 - [src/library_model.h](../src/library_model.h)
 - [src/library_win.h](../src/library_win.h)
 - [src/gallery_model.h](../src/gallery_model.h)
-- [src/gallery_view.h](../src/gallery_view.h)
+- [src/ui/ui_gallery.h](../src/ui/ui_gallery.h)
 - [src/gallery_imgui.h](../src/gallery_imgui.h)
 - [src/settings_editor.cpp](../src/settings_editor.cpp)
 - [tools/pack_wallpaper.py](../tools/pack_wallpaper.py)

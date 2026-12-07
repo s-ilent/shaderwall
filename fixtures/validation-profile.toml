@@ -1,0 +1,15 @@
+version = 2
+mode = 'all'
+
+[defaults]
+fps = 20
+scale = 0.5
+hdr = false
+pause = true
+recovery = true
+
+[[monitors]]
+name = 'Validation display'
+device = '\\?\DISPLAY#VALIDATION#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}'
+fps = 20
+hdr = false

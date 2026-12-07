@@ -625,8 +625,12 @@ struct Editor {
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
-                const auto metadata = swcolor::authored_metadata(swlibrary::read(source, swlibrary::maxSource));
-                const bool hdr = metadata.description.color == swcolor::AuthoredColor::HDR_linear;
+                // Dispatch on the payload format: a graph declares its metadata
+                // above its passes and its pass bodies are HLSL, so the single-pass
+                // reader rejects it.
+                const auto ext = swlibrary::extension(source);
+                const auto color = swlibrary::authored_color_of(swlibrary::read(source, swlibrary::maxSource), ext);
+                const bool hdr = color == swcolor::AuthoredColor::HDR_linear;
                 swlibrary::Stage stage(root, swlibrary::new_id());
                 (void)stage.commit_linked(s.title, hdr, s.id, swlibrary::Entry{stage.final, source, s.title, hdr, s.id});
                 ++added;

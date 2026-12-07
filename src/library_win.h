@@ -66,6 +66,10 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
     } else {
         if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);
+        // A graph source is validated structurally here; its passes are compiled
+        // by the runtime on first load, so a corrupt graph is rejected at import
+        // rather than after it reaches the library.
+        if (ext == ".swg") (void)swg::parse_source(source);
         if (ext == ".hlsl") {
             const auto metadata = swcolor::authored_metadata(source);
             auto wrapped = swnative::wrap(source, metadata);
@@ -84,6 +88,8 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         hdr = package.hdr;
     } else if (outExt == ".hlsl")
         hdr = swcolor::authored_metadata(source).description.color == swcolor::AuthoredColor::HDR_linear;
+    else if (outExt == ".swg")
+        hdr = swg::parse_source(source).hdr;
     check_cancel(stop);
     return stage.commit(title, hdr);
 }

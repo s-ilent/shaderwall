@@ -4,6 +4,7 @@
 #include "defaults_config.h"
 #include "package.h"
 #include "authored_color.h"
+#include "graph_source.h"
 #include <algorithm>
 #include <optional>
 namespace swlibrary {
@@ -19,7 +20,7 @@ inline std::string output_extension(const fs::path& p) {
     auto e = extension(p);
     if (e == ".glsl") return ".swp";
     if (e == ".json") return ".swp";
-    if (e == ".hlsl" || e == ".dxbc" || e == ".swp") return e;
+    if (e == ".hlsl" || e == ".dxbc" || e == ".swp" || e == ".swg") return e;
     throw std::runtime_error("Unsupported library input extension");
 }
 inline bool ordinary(const fs::path& p) {
@@ -49,6 +50,20 @@ inline bool valid_id(const std::string& s) {
 }
 inline void validate_title(const std::string& s) {
     if (s.empty() || s.size() > 1024 || !swsettings::utf8(s)) throw std::runtime_error("Invalid wallpaper title");
+}
+// Authored colour contract and input schema for any loadable payload.
+// A graph declares its metadata above its passes and its pass bodies are HLSL, so
+// the single-pass reader rejects it; dispatch on the format instead so every
+// consumer of the library sees one answer.
+inline swcolor::AuthoredColor authored_color_of(const std::string& data, const std::string& ext) {
+    if (ext == ".swg") return swg::parse_source(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
+    if (ext == ".swp") return swp::parse(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
+    return swcolor::authored_metadata(data).description.color;
+}
+inline swparam::Schema schema_of(const std::string& data, const std::string& ext) {
+    if (ext == ".swg") return swg::parse_source(data).schema;
+    if (ext == ".swp") return swp::parse(data).schema;
+    return swcolor::authored_metadata(data).schema;
 }
 // These six exact titles were shipped as bundled native HLSL entries.
 // Keep the stored title and payload intact; normalize only the displayed name.
@@ -82,6 +97,7 @@ inline const char* inspector_source(const fs::path& payload) {
     if (ext == ".hlsl") return "HLSL";
     if (ext == ".dxbc") return "DXBC";
     if (ext == ".swp") return "SWP";
+    if (ext == ".swg") return "Graph source";
     return "Unknown";
 }
 inline InspectorRows inspector_metadata(const Entry& e) {
@@ -101,6 +117,15 @@ inline InspectorRows inspector_metadata(const Entry& e) {
         rows.emplace_back("Colour gamut", m.description.gamut == Gamut::Rec709 ? "Rec. 709" : m.description.gamut == Gamut::Rec2020 ? "Rec. 2020"
                                                                                                                                     : "Display P3");
         append_schema(m.schema);
+    } else if (ext == ".swg") {
+        if (!ordinary(e.payload)) throw std::runtime_error("Missing or nonregular graph source");
+        const auto data = read(e.payload, maxSource);
+        const auto graph = swg::parse_source(data);
+        if (graph.hdr != e.hdr) throw std::runtime_error("Library mode does not match graph metadata");
+        rows.emplace_back("Encoding", "Linear");
+        rows.emplace_back("Passes", std::to_string(graph.passes.size()));
+        if (!graph.buffers.empty()) rows.emplace_back("Buffers", std::to_string(graph.buffers.size()));
+        append_schema(graph.schema);
     } else if (ext == ".swp") {
         if (!ordinary(e.payload)) throw std::runtime_error("Missing or nonregular shader package");
         std::ifstream in(e.payload, std::ios::binary);
@@ -160,7 +185,7 @@ inline Entry entry(const fs::path& folder) {
         throw std::runtime_error("Linked wallpaper requires a catalogue");
     }
     fs::path payload;
-    for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
+    for (const auto* e : {".hlsl", ".dxbc", ".swp", ".swg"}) {
         auto p = folder / (std::string("wallpaper") + e);
         if (ordinary(p)) {
             if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
@@ -178,7 +203,7 @@ inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, co
     std::string id;
     if (!linked_id(folder, id)) {
         fs::path payload;
-        for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
+        for (const auto* e : {".hlsl", ".dxbc", ".swp", ".swg"}) {
             auto p = folder / (std::string("wallpaper") + e);
             if (ordinary(p)) {
                 if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
@@ -240,7 +265,10 @@ inline void validate_payload(const fs::path& p, bool hdr) {
     if (data.empty()) throw std::runtime_error("Empty wallpaper");
     if (e == ".swp")
         swp::require_authored_mode(swp::parse(data), hdr);
-    else if (e == ".hlsl" && (swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
+    else if (e == ".swg") {
+        const auto graph = swg::parse_source(data);
+        if (graph.hdr != hdr) throw std::runtime_error("Library metadata does not match authored graph");
+    } else if (e == ".hlsl" && (swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
         throw std::runtime_error("Library metadata does not match authored shader");
     else if (e == ".dxbc" && (data.size() < 32 || data.compare(0, 4, "DXBC")))
         throw std::runtime_error("Invalid DXBC header");

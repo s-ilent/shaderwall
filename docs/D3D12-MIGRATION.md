@@ -59,4 +59,69 @@ build\validation\d3d12_probe.exe --debug --vs build\probe.vs.dxil --ps build\pro
 
 Explicit debug layer required if requested; missing Graphics Tools must not count as pass. Probe outputs timestamps for plumbing only, not a benchmark. DXC is not yet vendored, pinned or loaded by runtime. Native source has not been compiled in this environment. Portable classifier tests passed on Linux with g++ C++17, warnings-as-errors, ASan/UBSan using synthetic containers; real DXBC/DXIL fixtures remain pending.
 
+## Stage 0 native validation record
+
+Recorded on this machine (Windows, Zig 0.17.1, MinGW target) after integrating the
+patch. The sections above remain the design; this records what actually ran, and
+supersedes the "pending" statements where they now disagree.
+
+Build (the optional targets are separate from the default product):
+
+    zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true -Dd3d12-probe=true
+
+The build tree must have free space and `zig` on PATH: build.zig shells out to
+`zig rc` for the .rc resources. Zig 0.17.1 accepts `--cache-dir` but not
+`--global-cache-dir` on `zig build`; use the `ZIG_GLOBAL_CACHE_DIR` environment
+variable to relocate the global cache.
+
+Results:
+
+| Check | WARP | RTX 3090 Ti |
+| --- | --- | --- |
+| shader_container_test | PASS | PASS |
+| probe SDR8 (B8G8R8A8_UNORM), encoding 0 | PASS exact | PASS exact |
+| probe relative-linear SDR16, encoding 1 | PASS 1.0 | PASS 1.0 |
+| probe absolute scRGB16, encoding 2 | PASS 2.0 | PASS 2.0 |
+| DXBC (fxc 10.1, vs_5_0/ps_5_0) | PASS | PASS |
+| DXIL signed (dxc 1.9.0.5512, SM 6.0) | PASS | PASS |
+| DXIL unsigned (-Vd) | rejected | rejected |
+| composition swapchain, 5 formats | skipped | constructed |
+| GPU-based validation | unavailable | unavailable |
+| debug layer | unavailable | unavailable |
+
+GPU timestamp frequency is 10 MHz on WARP and 1 GHz on the 3090 Ti (1 ns/tick);
+WARP's value is QPC-derived and carries no GPU-clock meaning. The timestamps are
+plumbing evidence only, not a benchmark. Actual swapchain formats: SDR8 ->
+B8G8R8A8_UNORM, SDR10 and PQ10 -> R10G10B10A2_UNORM, LinearSDR16 and ScRGB16 ->
+R16G16B16A16_FLOAT, all with two FLIP_SEQUENTIAL buffers and frame latency 1. PQ
+was accepted on this hardware, so the PQ->ScRGB16 fallback path was not
+exercised; it remains covered by inspection only.
+
+Unsigned DXIL fails CreateGraphicsPipelineState with E_INVALIDARG (0x80070057) on
+both WARP and hardware, so a signing story is a prerequisite for any runtime DXC
+work. The debug layer and GPU-based validation are unavailable because the
+Windows "Graphics Tools" optional feature is absent; installing it needs
+elevation:
+
+    DISM /Online /Add-Capability /CapabilityName:Tools.Graphics.DirectX~~~~0.0.1.0
+
+Deviations from the supplied implementation, all in the validating code rather
+than the API surface:
+
+- The offscreen check compared half-float pixels with `memcmp`, which fails on
+  the 3090 Ti for a correct image: the encoding path returns -0.0 (0x8000) for the
+  zero green channel where WARP and the AMD integrated adapter return +0.0
+  (0x0000). It now decodes the halves and compares with a tolerance.
+- `Device::wait` is bounded and polls `GetDeviceRemovedReason` instead of waiting
+  `INFINITE`; `Frame` latches recording/dead state so a failed submit cannot let
+  `begin()` reset an allocator the GPU still reads; `Surface` records a fence via
+  `retire()`, drains it on destruction, keeps requested separate from actual and
+  bounds its descriptor indexing.
+- The classifier bounds reads by the declared header length, so a padded or
+  sliced container is not rejected as invalid.
+
+Not established by any of this: physical HDR or PQ output correctness, anything
+about presentation (the swapchain is constructed and never shown), the D3D11
+comparison, and recovery from device removal.
+
 References: Microsoft Learn [swap chains](https://learn.microsoft.com/en-us/windows/win32/direct3d12/swap-chains), [composition creation](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgifactory2-createswapchainforcomposition), [composition device 2](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-dcompositioncreatedevice2), [D3D11 porting](https://learn.microsoft.com/en-us/windows/win32/direct3d12/porting-from-direct3d-11-to-direct3d-12), [DXC releases](https://github.com/microsoft/DirectXShaderCompiler/releases), [FXC to DXC](https://github.com/microsoft/DirectXShaderCompiler/wiki/Porting-shaders-from-FXC-to-DXC), [D3D12MA](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator).

@@ -42,6 +42,6 @@ del /q build\validation\pages-a\*.png 2>nul
 del /q build\validation\pages-b\*.png 2>nul
 start "" /wait build\bin\ShaderWallSettings.exe --export-pages build\validation\pages-a || exit /b 1
 start "" /wait build\bin\ShaderWallSettings.exe --export-pages build\validation\pages-b || exit /b 1
-"%SHADERWALL_PYTHON%" tools\compare_pages.py build\validation\pages-a build\validation\pages-b || exit /b 1
+"%SHADERWALL_PYTHON%" tools\compare_pages.py build\validation\pages-a build\validation\pages-b page-general.png page-display-1.png page-display-2.png page-library.png page-screensaver.png page-diagnostics.png || exit /b 1
 echo PASS: hidden ImGui WARP draw, preview pixels, shader replacement, diagnostics mapping, library, offline imports, appearance presets, gallery cache and reproducible page exports. No desktop capture or settings changes.
 exit /b 0

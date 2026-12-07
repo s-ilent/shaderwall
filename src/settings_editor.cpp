@@ -531,7 +531,7 @@ struct Editor {
     }
     bool reload() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
-        return action([&] {
+        const bool ok = action([&] {
             auto bytes = sweditor::snapshot(config);
             if (!bytes && !custom && fs::exists(swsettings::default_path()))
                 desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path())));
@@ -542,11 +542,14 @@ struct Editor {
                 // replace the file, rather than presenting the defaults as the
                 // state that was saved.
                 desktop.warning = "Invalid wallpaper settings: " + desktop.warning + ". Defaults shown; Apply replaces the file.";
-                notices.active.detail = desktop.warning;
             }
             status.clear();
         },
             "Could not load wallpaper settings.");
+        // action() clears the detail of a successful call, so the repair reason has
+        // to be published after it returns.
+        if (ok && desktop.repair) notices.active.detail = desktop.warning;
+        return ok;
     }
     inline std::string edid_monitor_name(const std::wstring& device) {
         DISPLAY_DEVICEW mon{};
@@ -1287,7 +1290,14 @@ struct Editor {
             }
         }
         if (!parameterNote.empty()) swui::caption(parameterNote.c_str());
-        (void)swui::parameter_controls(parameterSchema, values);
+        // Without a schema the controls would present every saved parameter as if
+        // the shader had rejected it. An unresolved shader says so instead; the
+        // built-in default simply has no parameters to show.
+        if (parameterSchemaKnown) {
+            (void)swui::parameter_controls(parameterSchema, values);
+        } else if (!parameterPath.empty()) {
+            swui::caption("Shader parameters are unavailable until the wallpaper can be loaded.");
+        }
     }
     // One configured entry today; the row can be repeated for a future collection.
     // No new playback state is introduced until the runtime supports cycling.
@@ -2562,6 +2572,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.draft = before;
                     if (fixture.dirty()) throw std::runtime_error("Restored profile remained dirty");
                     fixture.reload();
+                    // A profile that fails to parse keeps usable defaults and must
+                    // report why. action() clears the notice detail of a successful
+                    // call, so the repair reason has to survive the load. Self-test
+                    // mode has no profile file, so this writes one and removes it
+                    // again afterwards.
+                    {
+                        const auto valid = swmulti::serialize(fixture.draft);
+                        auto write = [&](const std::string& text) {
+                            std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+                            out << text;
+                        };
+                        write(valid);
+                        fixture.reload();
+                        if (fixture.desktop.repair) throw std::runtime_error("A valid profile was flagged for repair");
+                        write("not a profile");
+                        fixture.reload();
+                        if (!fixture.desktop.repair || fixture.notices.active.detail.empty()) throw std::runtime_error("Rejected profile did not report a repair reason");
+                        write(valid);
+                        fixture.reload();
+                        if (fixture.desktop.repair) throw std::runtime_error("Restored profile still flagged repair");
+                        std::error_code ec;
+                        fs::remove(probe, ec);
+                        fixture.reload();
+                    }
                     struct SaverProbeCleanup {
                         fs::path path;
                         ~SaverProbeCleanup() {
@@ -2720,9 +2754,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.pinnedTick = 1'000'000;
                     state.appearance.prefs.scale = std::clamp<double>(exportScale, .85, 1.5);
                     state.appearance.applied.reset();
-                    fixture.displays = monitors();
-                    fixture.descriptions.clear();
-                    for (const auto& m : fixture.displays) fixture.descriptions.push_back(utf8(swdisplay::name(m.name)));
+                    // A fixed topology: the export must not depend on the host's
+                    // monitors, or page names, sizes and HDR captions would differ
+                    // per machine. The ids match the fixture profile's devices, so
+                    // both outputs stay assigned.
+                    fixture.displays = {{{0, 0, 2560, 1440}, {0, 0, 2560, 1400}, L"\\\\?\\DISPLAY#DELD1B9", L"\\\\?\\DISPLAY#DELD1B9#5&11551abe&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", true, 60.},
+                        {{2560, 0, 4480, 1080}, {2560, 0, 4480, 1080}, L"\\\\?\\DISPLAY#EVE0001", L"\\\\?\\DISPLAY#EVE0001#5&11551abe&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", false, 60.}};
+                    fixture.descriptions = {"Dell S3225QC", "Spectrum One"};
+                    fixture.hdrStates = {0, 0};
                     fixture.library = swlibrary::scan(exportDir / L"library-fixture");
                     fixture.libraryLoaded = true;
                     if (!fixture.library.empty()) fixture.libraryBrowseFolder = fixture.library.front().folder;
@@ -2794,6 +2833,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 swscope::Notices::Guard scope(model.notices, swscope::Scope::Appearance);
                 model.status = std::string("Appearance preferences ignored: ") + e.what();
                 model.error = true;
+            }
+            // setup() stores the parse failure on the document; the notice detail is
+            // how the Appearance page reports the reason.
+            if (state.appearance.repair) {
+                swscope::Notices::Guard scope(model.notices, swscope::Scope::Appearance);
+                model.notices.active.detail = state.appearance.warning;
             }
             state.editor = &model;
             const auto tag = sweditor::settings_tag(config);

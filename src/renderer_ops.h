@@ -25,6 +25,14 @@ inline bool presented(const Renderer& r) { return r.cadence.presented; }
 inline void timing_reset(Renderer& r) { r.timing.reset(); }
 inline bool timing_valid(const Renderer& r) { return r.timing && r.timing->valid; }
 inline bool has_timing(const Renderer& r) { return bool(r.timing); }
+// Read-only view of the submission timing counters the benchmark records.
+struct TimingCounters {
+    unsigned skipped = 0, rejected = 0, pending = 0;
+};
+inline TimingCounters timing_counters(const Renderer& r) {
+    if (!r.timing) return {};
+    return {r.timing->skipped, r.timing->rejected, r.timing->pending()};
+}
 inline void enable_timing(Renderer& r) { r.timing = std::make_unique<GpuTiming>(r.dev.Get()); }
 inline void reset_timing_counters(Renderer& r) {
     if (!r.timing) return;
@@ -56,6 +64,10 @@ inline bool presented(const sw12::SingleRenderer& r) { return r.cadence.presente
 inline void timing_reset(sw12::SingleRenderer& r) { r.timing.reset(); }
 inline bool timing_valid(const sw12::SingleRenderer& r) { return r.timing && r.timing->valid; }
 inline bool has_timing(const sw12::SingleRenderer& r) { return bool(r.timing); }
+inline TimingCounters timing_counters(const sw12::SingleRenderer& r) {
+    if (!r.timing) return {};
+    return {r.timing->skipped, r.timing->rejected, r.timing->pending()};
+}
 inline void enable_timing(sw12::SingleRenderer& r) { r.enable_timing(); }
 inline void reset_timing_counters(sw12::SingleRenderer& r) {
     if (!r.timing) return;

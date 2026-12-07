@@ -1,5 +1,8 @@
 #pragma once
 #include "shader_compiler.h"
+#include "console_output.h"
+#include "utf8_path.h"
+#include <print>
 #include "static_reflection.h"
 #include "native_inputs.h"
 #include "wallpaper_exposure.h"
@@ -265,7 +268,7 @@ struct Renderer {
         check(dx->GetAdapter(&adapter), "adapter");
         check(adapter->GetDesc(&desc), "adapter description");
         if (instrument) adapter.As(&memoryAdapter);
-        std::wcout << L"Adapter: " << desc.Description << L'\n';
+        std::print("Adapter: {}\n", swcon::narrow(desc.Description));
         ComPtr<IDXGIFactory2> factory;
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
         SurfaceCandidate initial;

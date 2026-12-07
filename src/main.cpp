@@ -10,9 +10,11 @@
 #include <wtsapi32.h>
 #include <wrl/client.h>
 #include <filesystem>
+#include "console_output.h"
 #include "utf8_path.h"
 #include <fstream>
 #include <iostream>
+#include <print>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -398,7 +400,7 @@ int wmain(int argc, wchar_t** argv) {
         if (!(saveSettings || printSettings) || numericMonitor) {
             displays = monitors();
             if (!(saveSettings || printSettings))
-                for (size_t i = 0; i < displays.size(); ++i) std::wcout << i << L": " << displays[i].name << L" " << displays[i].area.right - displays[i].area.left << L"x" << displays[i].area.bottom - displays[i].area.top << (displays[i].primary ? L" (primary)" : L"") << L'\n';
+                for (size_t i = 0; i < displays.size(); ++i) std::print("{}: {} {}x{}{}\n", i, swcon::narrow(displays[i].name), displays[i].area.right - displays[i].area.left, displays[i].area.bottom - displays[i].area.top, displays[i].primary ? " (primary)" : "");
             if (list) return 0;
             if (!numericMonitor) index = select_monitor(displays, targetName);
             if (index < 0 || size_t(index) >= displays.size()) throw std::runtime_error("Selected monitor unavailable or ambiguous; use --list and --monitor N|primary");
@@ -419,7 +421,7 @@ int wmain(int argc, wchar_t** argv) {
                 (void)shader_source::kind(path);
                 swparam::validate_file_overrides(path, settings.parameters);
                 swsettings::atomic_save(config, settings);
-                std::wcout << L"Settings saved: " << config.wstring() << L'\n';
+                std::print("Settings saved: {}\n", swutf8::path(config));
             } else
                 std::cout << swsettings::serialize(settings);
             return 0;
@@ -665,7 +667,7 @@ int wmain(int argc, wchar_t** argv) {
             if (benchmark) {
                 shader_source::write(snapshotPath, benchmarkSource->source);
                 if (!compiledPath.empty()) shader_source::write(compiledPath, benchmarkSource->compiled_bytes());
-                std::wcout << L"Benchmark output: " << prefix.wstring() << L"; minimize console, keep desktop idle.\n";
+                std::print("Benchmark output: {}; minimize console, keep desktop idle.\n", swutf8::path(prefix));
                 beginPhase();
                 results.save(nv->status, nv->pci, false, warmup, phaseSeconds);
             } else {

@@ -45,6 +45,7 @@ static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string(what) + " failed (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "renderer.h"
+#include "deployment_win.h"
 #ifdef SW_D3D12_CONSUMERS
 #include "d3d12_single.h"
 using SaverRenderer = sw12::SingleRenderer;
@@ -212,7 +213,10 @@ bool open_editor(HWND parent) {
 #else
         auto editor = shader_source::executable_dir() / L"ShaderWallSettingsNative12.exe";
 #endif
-        if (!fs::is_regular_file(editor)) editor = shader_source::executable_dir() / L"ShaderWallSettingsD3D12.exe";
+        if (swdeploy::same_filename(swdeploy::module_filename(), L"ShaderWall.scr"))
+            editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
+        else if (!fs::is_regular_file(editor))
+            editor = shader_source::executable_dir() / L"ShaderWallSettingsD3D12.exe";
         if (!fs::is_regular_file(editor)) editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
 #else
         const auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";

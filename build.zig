@@ -108,6 +108,11 @@ pub fn build(b: *std.Build) void {
     const d3d12_probe = b.option(bool, "d3d12-probe", "Build experimental D3D12 validators only") orelse false;
     if (d3d12_probe) {
         testProgram(b, target, optimize, .{
+            .name = "deployment_names_test",
+            .out_name = "deployment_names_test.exe",
+            .sources = &.{"tests/deployment_names_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
             .name = "d3d12_probe",
             .out_name = "d3d12_probe.exe",
             .sources = &.{"tests/d3d12_probe.cpp"},

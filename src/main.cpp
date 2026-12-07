@@ -232,6 +232,7 @@ static bool covered(const Monitor& monitor) {
 #include "cursor_win.h"
 #ifdef SW_D3D12_EXPERIMENT
 #include "d3d12_single.h"
+#include "d3d12_backend_check.h"
 #endif
 #include "multi_controller.h"
 #include "version.h"
@@ -250,6 +251,9 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "ShaderWall " SW_VERSION_LABEL "\n";
             return 0;
         }
+#ifdef SW_D3D12_EXPERIMENT
+        if (argc == 2 && std::wstring(argv[1]) == L"--backend-check") return sw12::backend_check();
+#endif
         if (swmulti_win::requested(argc, argv)) return swmulti_win::entry(argc, argv);
         fs::path config;
         bool noConfig = false, customConfig = false, saveSettings = false, printSettings = false;

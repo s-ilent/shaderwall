@@ -18,6 +18,9 @@ enum class Kind { Hlsl,
     Glsl,
     Json,
     Dxbc,
+#ifdef SW_DXC_EXPERIMENT
+    Dxil,
+#endif
     Package,
     Graph };
 inline Kind kind(const Path& path) {
@@ -27,6 +30,9 @@ inline Kind kind(const Path& path) {
     if (ext == L".glsl") return Kind::Glsl;
     if (ext == L".json") return Kind::Json;
     if (ext == L".dxbc") return Kind::Dxbc;
+#ifdef SW_DXC_EXPERIMENT
+    if (ext == L".dxil") return Kind::Dxil;
+#endif
     if (ext == L".swp") return Kind::Package;
     if (ext == L".swg") return Kind::Graph;
     throw std::runtime_error("Shader extension must be .hlsl, .glsl, .json, .dxbc, .swp or .swg");
@@ -37,6 +43,9 @@ inline const wchar_t* extension(Kind k) {
     case Kind::Glsl: return L".glsl";
     case Kind::Json: return L".json";
     case Kind::Dxbc: return L".dxbc";
+#ifdef SW_DXC_EXPERIMENT
+    case Kind::Dxil: return L".dxil";
+#endif
     case Kind::Package: return L".swp";
     case Kind::Graph: return L".swg";
     }
@@ -185,9 +194,13 @@ struct Loaded {
     // The renderer owns the device, so it asks for this rather than compiling.
     swp::Package graphPackage;
     bool hasGraph = false;
-    // A raw DXBC file is already the compiled bytecode. Keep only one copy,
-    // while retaining the original source for benchmark snapshots.
-    const std::string& compiled_bytes() const { return type == Kind::Dxbc ? source : bytecode; }
+    // Raw bytecode needs only one copy, retained for benchmark snapshots.
+    const std::string& compiled_bytes() const {
+#ifdef SW_DXC_EXPERIMENT
+        if (type == Kind::Dxil) return source;
+#endif
+        return type == Kind::Dxbc ? source : bytecode;
+    }
 };
 inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
     const auto k = kind(path);
@@ -298,6 +311,11 @@ inline bool exposure_supported(const Path& path) {
     // against the current wrapper, so they can carry the exposure binding.
     if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json || k == Kind::Graph) return true;
     if (k == Kind::Dxbc) return inspect_bindings(read(path)).exposure;
+#ifdef SW_DXC_EXPERIMENT
+    // The editor still uses DXBC. Actual DXIL exposure support is checked by
+    // the renderer's DXIL reflection when it loads the shader.
+    if (k == Kind::Dxil) return false;
+#endif
     const auto package = swp::parse(read(path));
     for (const auto& p : package.passes)
         if (p.id == 4) return swexposure::reflected_bytecode(p.code);

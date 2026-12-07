@@ -170,6 +170,43 @@ pub fn build(b: *std.Build) void {
             .extra_libs = &.{"d3d12"},
         });
     }
+    // Opt-in comparison product. Provision the pinned archive explicitly; no
+    // runtime downloads and no changes to the ordinary release allowlist.
+    const dxc_experiment = b.option(bool, "dxc-experiment", "Build the SM6 DXC comparison renderer") orelse false;
+    if (dxc_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12DXC",
+            .out_name = "ShaderWallD3D12DXC.exe",
+            .sources = &.{"src/main.cpp"},
+            .flags = &.{"-DSW_D3D12_EXPERIMENT", "-DSW_DXC_EXPERIMENT"},
+            .resources = &.{resource(b, null, "src/version.rc")},
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "dxc_policy_test",
+            .out_name = "dxc_policy_test.exe",
+            .sources = &.{"tests/dxc_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "dxc_runtime_test",
+            .out_name = "dxc_runtime_test.exe",
+            .sources = &.{"tests/dxc_runtime_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        for ([_]std.Build.InstallDir{ .bin, .{ .custom = "validation" } }) |dir| {
+            for ([_][]const u8{ "dxcompiler.dll", "dxil.dll" }) |name| {
+                const src = b.fmt("third_party/dxc/bin/x64/{s}", .{name});
+                const install = b.addInstallFileWithDir(b.path(src), dir, name);
+                b.getInstallStep().dependOn(&install.step);
+            }
+            const notice = b.addInstallFileWithDir(b.path("third_party/dxc/DXC-NOTICES.txt"), dir, "DXC-NOTICES.txt");
+            b.getInstallStep().dependOn(&notice.step);
+            const manifest = b.addInstallFileWithDir(b.path("third_party/dxc/manifest.json"), dir, "DXC-manifest.json");
+            b.getInstallStep().dependOn(&manifest.step);
+        }
+    }
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",

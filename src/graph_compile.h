@@ -22,6 +22,9 @@
 #include "native_shader.h"
 #include "package.h"
 #include "shader_parameters.h"
+#ifdef SW_DXC_EXPERIMENT
+#include "dxc_runtime.h"
+#endif
 
 namespace swgc {
 namespace fs = std::filesystem;
@@ -199,6 +202,13 @@ struct CompileError : std::runtime_error {
 };
 
 inline std::string compile_pass(const std::string& source, const std::string& passName) {
+#ifdef SW_DXC_EXPERIMENT
+    try {
+        return swdxc::runtime().compile(source, "ps_6_0", L"main_ps");
+    } catch (const std::exception& e) {
+        throw CompileError("Graph pass " + passName + " failed to compile: " + e.what(), passName);
+    }
+#else
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main_ps", "ps_5_0",
         D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
@@ -211,6 +221,7 @@ inline std::string compile_pass(const std::string& source, const std::string& pa
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Graph compiler did not return DXBC");
     if (bytes.size() > maxBytecode) throw std::runtime_error("Graph pass bytecode exceeds 8 MiB");
     return bytes;
+#endif
 }
 
 // Compile every pass and return a package the executor can consume directly.
@@ -251,7 +262,11 @@ inline std::string hex64(uint64_t v) {
 }
 
 inline std::string cache_key(const std::string& wrapped) {
+#ifdef SW_DXC_EXPERIMENT
+    const std::string header = std::string(cacheSchema) + "|" + swdxc::cache_identity("ps_6_0", "main_ps");
+#else
     const std::string header = std::string(cacheSchema) + "|ps_5_0|strict|opt3|";
+#endif
     return hex64(fnv1a(header.data(), header.size())) + hex64(fnv1a(wrapped.data(), wrapped.size()));
 }
 
@@ -265,7 +280,17 @@ inline bool read_cached(const fs::path& file, std::string& code) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return false;
     code.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+#ifdef SW_DXC_EXPERIMENT
+    if (swshader::container(code) != swshader::Container::Dxil) return false;
+    try {
+        swdxc::runtime().validate(code);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+#else
     return code.size() >= 32 && code.compare(0, 4, "DXBC") == 0;
+#endif
 }
 
 // Replace atomically so a crash mid-write cannot leave a half entry behind.
@@ -303,7 +328,11 @@ inline swp::Package compile_cached(const swg::GraphSource& graph, const std::str
         const std::string label = p.id == 4 ? std::string("Image") : std::string(1, static_cast<char>('A' + p.id));
         fs::path file;
         if (allowCache && !cacheDir.empty()) {
+#ifdef SW_DXC_EXPERIMENT
+            file = cacheDir / (graphId + "-" + std::to_string(p.id) + "-" + cache_key(text) + ".dxil");
+#else
             file = cacheDir / (graphId + "-" + std::to_string(p.id) + "-" + cache_key(text) + ".dxbc");
+#endif
             if (read_cached(file, p.code)) {
                 if (hits) ++*hits;
                 continue;

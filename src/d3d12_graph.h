@@ -2,6 +2,10 @@
 #include "d3d12_graph_texture.h"
 #include "shader_container.h"
 #include "d3d12_pipeline.h"
+#ifdef SW_DXC_EXPERIMENT
+#include "dxc_reflection.h"
+#include "static_reflection.h"
+#endif
 namespace sw12 {
 inline ComPtr<ID3D12RootSignature> graph_root(Device& gpu) {
     D3D12_ROOT_PARAMETER p[GraphLayout::blocks + 2]{};
@@ -157,14 +161,35 @@ class Graph12 {
   public:
     swgraph::Binding bindings{};
     std::array<bool, 5> ids{};
+#ifdef SW_DXC_EXPERIMENT
+    bool immutable = true;
+#endif
     Graph12(Device& device, UINT width, UINT height, const swp::Package& package, const std::string& vs, DXGI_FORMAT imageFormat, GraphShared* cache = nullptr) : gpu(device), w(width), h(height), shared(cache ? *cache : local) {
         root = shared.signature(gpu);
         const auto plan = swp::plan(package);
         std::array<bool, 20> used{}, mips{};
         // Validate all shaders and create PSOs before allocating graph textures.
         for (const auto& p : package.passes) {
-            if (swshader::container(p.code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 graph requires SM5 DXBC");
-            Pass q{p.id, p.channels, swgraph::inspect(p, package.schema), {}};
+            const auto kind = swshader::container(p.code);
+            swgraph::Binding binding;
+#ifdef SW_DXC_EXPERIMENT
+            if (kind == swshader::Container::Dxil) {
+                const auto inspected = swdxc::inspect(p.code, &package.schema, &p);
+                swdxc::require_supported(inspected, gpu.device.Get());
+                binding = inspected.binding;
+                immutable &= inspected.immutable;
+            } else
+#endif
+            {
+                if (kind != swshader::Container::Dxbc) throw std::runtime_error("D3D12 graph requires supported shader bytecode");
+                binding = swgraph::inspect(p, package.schema);
+#ifdef SW_DXC_EXPERIMENT
+                immutable &= swstatic::is_static(p.code.data(), p.code.size(), true, binding.parameters);
+                for (const auto& ch : p.channels)
+                    if (ch.kind == 1 && ch.index >= p.id) immutable = false;
+#endif
+            }
+            Pass q{p.id, p.channels, binding, {}};
             q.pipeline = shared.acquire(gpu, vs, p.code, p.id == 4 ? imageFormat : swgraph::dxgi_format(p.format));
             ids[p.id] = true;
             bindings.date |= q.binding.date;

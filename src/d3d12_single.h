@@ -83,9 +83,20 @@ struct AdapterGpu : Device {
         enabled = true;
         return adapter;
     }
+    static std::string fullscreen_vertex(Device& gpu) {
+#ifdef SW_DXC_EXPERIMENT
+        const auto caps = swdxc::capabilities(gpu.device.Get());
+        if (!caps.sm6()) throw std::runtime_error("DXC experiment requires Shader Model 6.0; use ShaderWallD3D12.exe for DXBC");
+        std::cout << "DXC " << swdxc::release << ": SM=0x" << std::hex << caps.shaderModel << std::dec << " waves=" << caps.waves() << " native16=" << caps.fp16() << '\n';
+        return swdxc::runtime().compile(swnative::vertexSource, "vs_6_0");
+#else
+        (void)gpu;
+        return compile_bytes(swnative::vertexSource, "vs_5_0");
+#endif
+    }
     explicit AdapterGpu(IDXGIAdapter1* adapter, bool debug = false, bool warp = false)
         : Device(configure_debug(adapter, debug), warp, false), root(single_root(*this, false)),
-          vertex(compile_bytes(swnative::vertexSource, "vs_5_0")), debugEnabled(debug) {}
+          vertex(fullscreen_vertex(*this)), debugEnabled(debug) {}
 };
 struct SingleRenderer {
     using SurfaceFormat = swcolor::SurfaceFormat;
@@ -353,15 +364,29 @@ struct SingleRenderer {
         return changed;
     }
     void install(std::string code, swparam::Schema nextSchema, const swparam::Overrides& overrides, bool native) {
-        if (swshader::container(code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 single-output experiment requires SM5 DXBC");
-        const auto nextBindings = shader_source::inspect_bindings(code, native ? &nextSchema : nullptr);
+        const auto kind = swshader::container(code);
+        shader_source::Bindings nextBindings;
+        bool isStatic = false;
+#ifdef SW_DXC_EXPERIMENT
+        if (kind == swshader::Container::Dxil) {
+            const auto inspected = swdxc::inspect(code, native ? &nextSchema : nullptr);
+            swdxc::require_supported(inspected, dev.Get());
+            const auto& b = inspected.binding;
+            nextBindings = {b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
+            isStatic = inspected.immutable;
+        } else
+#endif
+        {
+            if (kind != swshader::Container::Dxbc) throw std::runtime_error("D3D12 single-output experiment requires supported shader bytecode");
+            nextBindings = shader_source::inspect_bindings(code, native ? &nextSchema : nullptr);
+            isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
+        }
         if (!native && !overrides.empty()) throw std::runtime_error("Shader parameters require native HLSL in this experiment");
         auto nextValues = swparam::pack_overrides(nextSchema, overrides);
         collect_completed();
         auto nextPipeline = acquire_pipeline(code, target_format(*chain), nextBindings.lut);
         auto nextLut = acquire_lut(displayInfo, nextBindings);
         auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
-        const bool isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
         // A failed compile, reflection or PSO creation never replaces the old shader.
         // The old PSO, texture, descriptor heap and compute pipeline remain
         // owned by their submitted frame slots until GPU completion.
@@ -381,7 +406,11 @@ struct SingleRenderer {
     }
     void load_text(const std::string& source, const swparam::Overrides& overrides = {}) {
         auto metadata = swcolor::authored_metadata(source);
+#ifdef SW_DXC_EXPERIMENT
+        auto code = swdxc::runtime().compile(swnative::wrap(source, metadata), "ps_6_0");
+#else
         auto code = compile_bytes(swnative::wrap(source, metadata), "ps_5_0");
+#endif
         install(std::move(code), std::move(metadata.schema), overrides, true);
     }
     void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& overrides = {}) {
@@ -400,7 +429,11 @@ struct SingleRenderer {
             const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
             auto nextLut = acquire_lut(displayInfo, nextBindings);
             auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
+#ifdef SW_DXC_EXPERIMENT
+            const bool isStatic = next->immutable;
+#else
             const bool isStatic = swstatic::package_static(package, nextBindings.parameters);
+#endif
             // No GPU commands are submitted during candidate preparation.
             graph = std::move(next);
             pipeline.reset();
@@ -417,6 +450,9 @@ struct SingleRenderer {
             std::cout << (isStatic ? "Graph cadence: static (render once)\n" : "Graph cadence: continuous\n");
             return;
         }
+#ifdef SW_DXC_EXPERIMENT
+        if (shader.type == shader_source::Kind::Dxil && swshader::container(shader.compiled_bytes()) != swshader::Container::Dxil) throw std::runtime_error("Expected DXIL in .dxil file");
+#endif
         install(shader.compiled_bytes(), {}, overrides, false);
     }
     void load(const fs::path& path, const swparam::Overrides& overrides = {}) { load_prepared(shader_source::prepare(path, stopEvent), overrides); }

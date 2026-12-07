@@ -5,6 +5,8 @@
 #include "d3d12_timing.h"
 #include "shader_container.h"
 #include "d3d12_native_layout.h"
+#include "d3d12_frame_leases.h"
+#include "d3d12_lut.h"
 #include <climits>
 
 namespace sw12 {
@@ -32,23 +34,38 @@ inline std::string compile_bytes(const std::string& source, const char* target) 
     auto code = ::compile(source, target);
     return {static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()};
 }
-inline ComPtr<ID3D12RootSignature> single_root(Device& gpu) {
-    D3D12_ROOT_PARAMETER p[NativeLayout::Count]{};
+inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
+    D3D12_ROOT_PARAMETER p[NativeLayout::Count + 1]{};
     for (UINT i = 0; i < NativeLayout::Count; ++i) {
         p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         p[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         p[i].Descriptor.ShaderRegister = NativeLayout::registers[i];
     }
+    D3D12_DESCRIPTOR_RANGE range{};
+    range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors = 2;
+    range.BaseShaderRegister = 8;
+    p[NativeLayout::Count].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[NativeLayout::Count].DescriptorTable = {1, &range};
+    p[NativeLayout::Count].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC samplers[2]{};
+    for (UINT i = 0; i < 2; ++i) {
+        auto& sampler = samplers[i];
+        sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.MaxAnisotropy = 1;
+        sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        sampler.BorderColor = D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
+        sampler.MaxLOD = D3D12_FLOAT32_MAX;
+        sampler.ShaderRegister = 8 + i;
+        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
     D3D12_ROOT_SIGNATURE_DESC desc{};
-    desc.NumParameters = NativeLayout::Count;
+    desc.NumParameters = NativeLayout::Count + (useLut ? 1u : 0u);
     desc.pParameters = p;
-    ComPtr<ID3DBlob> code, errors;
-    auto hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &code, &errors);
-    if (errors) std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
-    require(hr, "D3D12 native root serialization");
-    ComPtr<ID3D12RootSignature> result;
-    require(gpu.device->CreateRootSignature(0, code->GetBufferPointer(), code->GetBufferSize(), IID_PPV_ARGS(&result)), "D3D12 native root");
-    return result;
+    desc.NumStaticSamplers = useLut ? 2u : 0u;
+    desc.pStaticSamplers = useLut ? samplers : nullptr;
+    return make_root(gpu, desc);
 }
 inline ComPtr<ID3D12PipelineState> single_pipeline(Device& gpu, ID3D12RootSignature* root, const std::string& vs, const std::string& ps, DXGI_FORMAT fmt) {
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
@@ -92,8 +109,20 @@ struct SingleRenderer {
     std::array<std::unique_ptr<Frame>, Surface::count> frames;
     Event slotEvent;
     uint64_t armed = 0, last = 0;
-    ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> pipeline;
+    ComPtr<ID3D12RootSignature> root, lutRoot;
+    using Pipeline = ComPtr<ID3D12PipelineState>;
+    std::shared_ptr<Pipeline> pipeline;
+    swimmutable::Cache<Pipeline> pipelines;
+    LutCache lutCache;
+    std::shared_ptr<Lut> lut;
+    std::shared_ptr<LutBaker> baker;
+    struct InFlight {
+        std::shared_ptr<Pipeline> pipeline;
+        std::shared_ptr<Lut> lut;
+        std::shared_ptr<LutBaker> baker;
+    };
+    FrameLeases<InFlight, Surface::count> leases;
+    unsigned lutBakes = 0;
     ComPtr<ID3D12Resource> upload;
     unsigned char* mapped = nullptr;
     std::string vertex, pixel;
@@ -116,7 +145,7 @@ struct SingleRenderer {
         chain = std::make_unique<Surface>(gpu, w, h, format);
         surface = chain->actual;
         ready = chain->ready;
-        root = single_root(gpu);
+        root = single_root(gpu, false);
         vertex = compile_bytes(swnative::vertexSource, "vs_5_0");
         for (auto& frame : frames) frame = std::make_unique<Frame>(gpu);
         upload = buffer(gpu, NativeLayout::bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -159,7 +188,33 @@ struct SingleRenderer {
     SingleRenderer(const SingleRenderer&) = delete;
     SingleRenderer& operator=(const SingleRenderer&) = delete;
     static DXGI_FORMAT target_format(const Surface& s) { return s.buffers[0]->GetDesc().Format; }
-    bool needs_frame(bool continuous = false) const noexcept { return cadence.needs_frame(continuous); }
+    void collect_completed() noexcept {
+        if (leases.pending()) leases.collect(gpu.fence->GetCompletedValue());
+    }
+    bool needs_frame(bool continuous = false) noexcept {
+        collect_completed();
+        return cadence.needs_frame(continuous);
+    }
+    ID3D12RootSignature* graphics_root(bool useLut) {
+        if (!useLut) return root.Get();
+        if (!lutRoot) lutRoot = single_root(gpu, true);
+        return lutRoot.Get();
+    }
+    std::shared_ptr<Pipeline> acquire_pipeline(const std::string& code, DXGI_FORMAT format, bool useLut) {
+        auto* signature = graphics_root(useLut);
+        // The vertex shader and root layouts are fixed for this device. Exact
+        // pixel bytecode and RTV format identify the remaining PSO state.
+        std::string key(reinterpret_cast<const char*>(&format), sizeof(format));
+        key.push_back(useLut ? 1 : 0);
+        key += code;
+        return pipelines.get(std::move(key), [&] { return single_pipeline(gpu, signature, vertex, code, format); });
+    }
+    std::shared_ptr<Lut> acquire_lut(const swcolor::DisplayInfo& info, const shader_source::Bindings& binding) {
+        if (!binding.lut) return {};
+        const auto key = swcolor::lut_bake_target(info, binding.lutSlot);
+        if (lut && swcolor::same_lut_bake_target(lut->key, key)) return lut;
+        return lutCache.acquire(gpu, info, binding.lutSlot);
+    }
     double vram() const {
         DXGI_QUERY_VIDEO_MEMORY_INFO i{};
         return memoryAdapter && SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) ? double(i.CurrentUsage) / 1048576. : na();
@@ -199,7 +254,9 @@ struct SingleRenderer {
         next.padding[1] = displayInfo.padding[1];
         next.encoding = swcolor::surface_encoding(surface);
         if (swcolor::same_info(next, displayInfo)) return;
+        auto nextLut = acquire_lut(next, bindings);
         displayInfo = next;
+        lut = std::move(nextLut);
         cadence.presented = false;
     }
     // All replacement resources are prepared before changing the composition
@@ -211,8 +268,15 @@ struct SingleRenderer {
         const bool changed = request != requestedSurface;
         if (changed) {
             auto candidate = std::make_unique<Surface>(gpu, w, h, swcolor::surface_attempt(requestedSurface, surface, request));
-            auto nextPipeline = single_pipeline(gpu, root.Get(), vertex, pixel, target_format(*candidate));
+            auto nextPipeline = acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
+            auto nextDisplay = swcolor::shader_info(target.display);
+            nextDisplay.padding[1] = displayInfo.padding[1];
+            nextDisplay.encoding = swcolor::surface_encoding(candidate->actual);
+            auto nextLut = acquire_lut(nextDisplay, bindings);
+            // Presentation owns old buffers outside our fence timeline; keep
+            // the conservative drain for surface changes, not shader reloads.
             if (submittedWork) gpu.wait(gpu.signal());
+            collect_completed();
             try {
                 require(composition->visual->SetContent(candidate->swap.Get()), "D3D12 replacement content");
                 require(composition->device->Commit(), "D3D12 replacement commit");
@@ -223,7 +287,9 @@ struct SingleRenderer {
                 throw;
             }
             chain.swap(candidate);
-            pipeline.Swap(nextPipeline);
+            pipeline.swap(nextPipeline);
+            displayInfo = nextDisplay;
+            lut = std::move(nextLut);
             surface = chain->actual;
             requestedSurface = request;
             ready = chain->ready;
@@ -235,15 +301,20 @@ struct SingleRenderer {
     void install(std::string code, swparam::Schema nextSchema, const swparam::Overrides& overrides, bool native) {
         if (swshader::container(code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 single-output experiment requires SM5 DXBC");
         const auto nextBindings = shader_source::inspect_bindings(code, native ? &nextSchema : nullptr);
-        if (nextBindings.lut) throw std::runtime_error("D3D12 authored HDR LUT is not implemented yet; use an SDR-authored shader (HDR presentation is supported)");
         if (!native && !overrides.empty()) throw std::runtime_error("Shader parameters require native HLSL in this experiment");
         auto nextValues = swparam::pack_overrides(nextSchema, overrides);
-        auto nextPipeline = single_pipeline(gpu, root.Get(), vertex, code, target_format(*chain));
+        collect_completed();
+        auto nextPipeline = acquire_pipeline(code, target_format(*chain), nextBindings.lut);
+        auto nextLut = acquire_lut(displayInfo, nextBindings);
+        auto nextBaker = nextBindings.lut ? lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
         const bool isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
         // A failed compile, reflection or PSO creation never replaces the old shader.
-        gpu.wait(last);
+        // The old PSO, texture, descriptor heap and compute pipeline remain
+        // owned by their submitted frame slots until GPU completion.
         pixel.swap(code);
-        pipeline.Swap(nextPipeline);
+        pipeline.swap(nextPipeline);
+        lut = std::move(nextLut);
+        baker = std::move(nextBaker);
         schema = std::move(nextSchema);
         values.swap(nextValues);
         bindings = nextBindings;
@@ -292,8 +363,14 @@ struct SingleRenderer {
         const UINT index = chain->index();
         auto& frame = *frames[index];
         if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
+        collect_completed();
         auto* list = frame.list.Get();
         auto* back = chain->buffers[index].Get();
+        // Capture the resources before recording; even a failed queue signal
+        // must not release objects referenced by executed commands.
+        leases.hold(index, {pipeline, lut, baker});
+        const bool bake = lut && !lut->baked;
+        if (bake) baker->record(list, *lut);
         transition(list, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
         float date[4]{};
         if (bindings.date) {
@@ -305,8 +382,10 @@ struct SingleRenderer {
             date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
         }
         NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
-        list->SetGraphicsRootSignature(root.Get());
-        list->SetPipelineState(pipeline.Get());
+        if (lut && !bake) lut->bind_heap(list);
+        list->SetGraphicsRootSignature(graphics_root(bindings.lut));
+        list->SetPipelineState(pipeline->Get());
+        if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
         for (UINT i = 0; i < NativeLayout::Count; ++i)
             list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
         const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
@@ -322,6 +401,11 @@ struct SingleRenderer {
         transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
         submittedWork = true;
         last = frame.submit(gpu);
+        leases.submitted(index, last);
+        if (bake) {
+            lut->baked = true;
+            ++lutBakes;
+        }
         if (timing) timing->submitted(slot, last, data.frame, phase);
         const auto before = Clock::now();
         const auto result = chain->swap->Present(1, 0);

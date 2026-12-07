@@ -6,7 +6,7 @@
 #include "immutable_cache.h"
 #include "lut_cache_key.h"
 #include "display_color.h"
-#include "native_shader.h"
+#include "color_lut_source.h"
 namespace swcolor {
 // Device-local resources. The immediate context is used serially by the host.
 struct LutTexture {
@@ -24,17 +24,7 @@ class LutBaker {
   public:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     explicit LutBaker(ID3D11Device* dev) {
-        const std::string source = std::string(swnative::header) + swnative::colorLibrary + "\n#define SW_LUT_SIZE " + std::to_string(lutSize) + "\n" + pqLibrary + gt7Common + gt7Library + R"(
-RWTexture3D<float4> swLutOut : register(u0);
-[numthreads(4,4,4)]
-void main(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= SW_LUT_SIZE)) return;
-    float white=swLutWhite(), peak=swLutPeak();
-    float3 q=float3(id)/(SW_LUT_SIZE-1);
-    float3 c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
-    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._lutDomain != 0u)/peak,1.0);
-}
-)";
+        const auto source = lut_baker_source();
         Blob code, errors;
         HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
         if (FAILED(hr) && errors) throw std::runtime_error("Colour LUT baker: " + std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()));

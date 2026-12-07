@@ -142,6 +142,17 @@ pub fn build(b: *std.Build) void {
             .out_name = "d3d12_native_layout_test.exe",
             .sources = &.{"tests/d3d12_native_layout_test.cpp"},
         });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_frame_leases_test",
+            .out_name = "d3d12_frame_leases_test.exe",
+            .sources = &.{"tests/d3d12_frame_leases_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_lut_test",
+            .out_name = "d3d12_lut_test.exe",
+            .sources = &.{"tests/d3d12_lut_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
     }
     product(b, target, optimize, .{
         .name = "ShaderWall",

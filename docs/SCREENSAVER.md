@@ -41,7 +41,9 @@ Presentation uses the same display policy as wallpapers: SDR on ordinary display
 
 The fullscreen saver holds `Local\ShaderWall.FullscreenSaver.v1` from before renderer creation until teardown. The wallpaper workload path checks that mutex at most every 250 ms and suspends drawing while it is held. The mutex is session-local, is released by Windows if the process dies, and is not held for preview or configuration. There is no handshake that waits for already-submitted wallpaper frames.
 
-The saver exits on input, display topology change, suspension or display-off notification, and rendering errors. It does not restart Explorer, change power settings, block sleep, lock or unlock the session, capture the desktop or simulate input.
+Dismissal follows input that reaches the saver: the pointer moving past a 4 px threshold, or a key, button or wheel message to one of its windows, plus losing the foreground. Windows' last-input timestamp is deliberately not consulted, because cursor bookkeeping elsewhere in a session can rewrite it many times a second without producing any input event; a saver that trusted it would close on its first frame while showing nothing. That same bookkeeping also keeps the session from going idle, so Windows may never start the saver by itself.
+
+The saver also exits on display topology change, suspension or display-off notification, and rendering errors. It does not restart Explorer, change power settings, block sleep, lock or unlock the session, capture the desktop or simulate input.
 
 ## Validation
 

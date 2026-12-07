@@ -50,8 +50,6 @@ constexpr wchar_t cls[] = L"ShaderWallSaverWindow";
 const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
 bool full = false, armed = false;
 POINT anchor{};
-DWORD initialInput = 0;
-bool inputKnown = false;
 void stop() {
     if (stopEvent) SetEvent(stopEvent);
 }
@@ -68,12 +66,15 @@ void pump() {
         DispatchMessageW(&m);
     }
 }
+// Dismissal follows input that actually reaches this process. The system's
+// last-input timestamp is not a usable signal: cursor bookkeeping elsewhere in
+// the session rewrites it many times a second without producing an input event,
+// which would dismiss the saver on its first armed frame. A pointer that moves
+// past the threshold, or a key, button or wheel event, still ends it.
 void mouse_check() {
     if (!full || !armed) return;
     POINT p{};
     if (GetCursorPos(&p) && swsaver::moved(p.x, p.y, anchor.x, anchor.y)) stop();
-    LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
-    if (inputKnown && GetLastInputInfo(&input) && input.dwTime != initialInput) stop();
 }
 LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     switch (m) {
@@ -86,7 +87,9 @@ LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         if (full && armed && !a) stop();
         break;
     case WM_KEYDOWN:
+    case WM_KEYUP:
     case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
     case WM_CHAR:
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
@@ -291,11 +294,6 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
     if (!full && (!parent || !IsWindow(parent))) return 1;
     if (full && !GetCursorPos(&anchor)) return 1;
     swsaver_coord::Lease saverLease(full);
-    if (full) {
-        LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
-        inputKnown = GetLastInputInfo(&input) != FALSE;
-        initialInput = input.dwTime;
-    }
     shader_source::Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!event.h) throw std::runtime_error("Cannot create saver stop event");
     stopEvent = event.h;

@@ -4,6 +4,7 @@
 #endif
 #include "cli.h"
 #include "console_output.h"
+#include "backend_pool.h"
 #include "renderer_error.h"
 #include "utf8_path.h"
 #include <print>
@@ -47,27 +48,16 @@ inline void startup(bool enable) {
 }
 inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
 inline std::wstring widen(const std::string& s) { return swutf8::widen(s).wstring(); }
-#ifdef SW_D3D12_EXPERIMENT
-using MultiRenderer = sw12::SingleRenderer;
-using MultiGpu = sw12::AdapterGpu;
-inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
-#else
-using MultiRenderer = Renderer;
-using MultiGpu = SharedGpu;
-inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }
-#endif
-// The device creation mode is not a renderer type, so it lives outside the backend block.
-inline bool multiDebug = false;
+using swbackend::gpu_healthy;
+using swbackend::multiDebug;
+using swbackend::MultiGpu;
+using swbackend::MultiRenderer;
 // These two were duplicated per backend; the operation header owns the difference now.
 inline void enable_timing(MultiRenderer& r) { swops::enable_timing(r); }
 inline bool has_surface(const MultiRenderer& r) { return swops::has_surface(r); }
-using GpuKey = std::pair<LONG, DWORD>;
+using GpuKey = swbackend::GpuKey;
 struct GpuPool {
-#ifdef SW_D3D12_EXPERIMENT
-    sw12::AdapterPool<GpuKey, MultiGpu> devices;
-#else
-    std::map<GpuKey, std::weak_ptr<MultiGpu>> devices;
-#endif
+    swbackend::Pool devices;
     std::shared_ptr<MultiGpu> get(const Monitor& m) {
         ComPtr<IDXGIFactory1> f;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&f)), "adapter enumeration factory");
@@ -87,20 +77,7 @@ struct GpuPool {
                     DXGI_ADAPTER_DESC1 info{};
                     check(adapter->GetDesc1(&info), "adapter description");
                     GpuKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart};
-#ifdef SW_D3D12_EXPERIMENT
-                    return devices.get(key, gpu_healthy, [&] {
-                        auto gpu = std::make_shared<MultiGpu>(adapter.Get(), multiDebug);
-                        std::wcout << L"Shared D3D12 adapter device: " << info.Description << L'\n';
-                        return gpu;
-                    });
-#else
-                    auto old = devices[key].lock();
-                    if (old && gpu_healthy(*old)) return old;
-                    auto gpu = std::make_shared<MultiGpu>(adapter.Get());
-                    devices[key] = gpu;
-                    std::print("Shared adapter device: {}\n", swcon::narrow(info.Description));
-                    return gpu;
-#endif
+                    return devices.acquire(key, adapter.Get(), info);
                 }
             }
         }

@@ -47,6 +47,14 @@ static void check(HRESULT hr, const char* message) {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "embedded_preview.h"
+#ifdef SW_D3D12_EDITOR_PREVIEW
+#include "d3d12_preview_bridge.h"
+using LivePreview = swpreview::Bridge;
+inline constexpr wchar_t experimental_saver_name[] = L"ShaderWallD3D12.scr";
+#else
+using LivePreview = swpreview::Preview;
+inline constexpr wchar_t experimental_saver_name[] = L"ShaderWall.scr";
+#endif
 #include "preview_hover.h"
 #include "cursor_policy.h"
 #include "library_win.h"
@@ -246,7 +254,11 @@ struct Editor {
     std::string& status = notices.active.text;
     bool& error = notices.active.error;
     Process start;
-    std::unique_ptr<swpreview::Preview> preview;
+    std::unique_ptr<LivePreview> preview;
+#ifdef SW_D3D12_EDITOR_PREVIEW
+    std::unique_ptr<LivePreview> thumbnailShot;
+    fs::path thumbnailInFlight;
+#endif
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     fs::path previewPath, libraryBrowseFolder;
@@ -544,7 +556,8 @@ struct Editor {
         try {
             if (!preview || previewPath != path) {
                 if (!prepare_hover(path)) return thumbnail;
-                if (!preview) preview = std::make_unique<swpreview::Preview>(device, context);
+                if (!preview) preview = std::make_unique<LivePreview>(device, context);
+                preview->update_exposure(exposureEV);
                 if (!preview->load(*hoverPrepared, values)) return thumbnail;
                 previewPath = path;
                 previewExposure = exposureEV;
@@ -647,6 +660,10 @@ struct Editor {
         }
     }
     void queue_thumbnails() {
+#ifdef SW_D3D12_EDITOR_PREVIEW
+        thumbnailShot.reset();
+        thumbnailInFlight.clear();
+#endif
         thumbnailQueue.clear();
         for (const auto& e : library) {
             if (swlibrary::has_thumbnail(e.folder)) continue;
@@ -660,6 +677,25 @@ struct Editor {
     // One thumbnail per slice keeps the dialog responsive; rendering happens on
     // the UI thread because the D3D11 immediate context is not shareable.
     void pump_thumbnails() {
+#ifdef SW_D3D12_EDITOR_PREVIEW
+        // Consume an outstanding copy before deciding whether to start another.
+        // Do not synchronously capture a texture that D3D12 has not finished.
+        if (!thumbnailInFlight.empty()) {
+            try {
+                if (!thumbnailShot->complete()) return;
+                if (thumbnailShot->pixels.size() != swlibrary::thumbBytes) throw std::runtime_error("Invalid thumbnail readback");
+                swsettings::atomic_save_bytes(thumbnailInFlight / L"thumbnail.rgba", thumbnailShot->pixels);
+                galleryCache.invalidate(thumbnailInFlight);
+            } catch (const std::exception&) {
+                ++thumbnailFailed;
+                thumbnailShot.reset();
+            }
+            ++thumbnailDone;
+            thumbnailInFlight.clear();
+            if (thumbnailQueue.empty()) thumbnailShot.reset();
+            return;
+        }
+#endif
         if (thumbnailQueue.empty() || !device || importJob.active() || (preview && !preview->ended)) return;
         const auto now = Clock::now();
         if (now < thumbnailNext) return;
@@ -669,13 +705,25 @@ struct Editor {
         try {
             const auto item = swlibrary::entry(folder, shaderCatalog, app_dir());
             auto loaded = shader_source::prepare(item.payload, stopEvent, true);
+#ifdef SW_D3D12_EDITOR_PREVIEW
+            if (!thumbnailShot) thumbnailShot = std::make_unique<LivePreview>(device, context);
+            if (!thumbnailShot->load(loaded)) throw std::runtime_error("Thumbnail preview still busy");
+            thumbnailShot->tick(Clock::now());
+            thumbnailInFlight = folder;
+            return;
+#else
             swpreview::Preview shot(device, context, loaded);
             shot.tick(Clock::now());
             const auto pixels = swlibrary::capture(device, context, shot.image.Get());
             if (pixels.size() != swlibrary::thumbBytes) throw std::runtime_error("Invalid thumbnail readback");
             swsettings::atomic_save_bytes(folder / L"thumbnail.rgba", pixels);
             galleryCache.invalidate(folder);
+#endif
         } catch (const std::exception&) {
+#ifdef SW_D3D12_EDITOR_PREVIEW
+            thumbnailShot.reset();
+            thumbnailInFlight.clear();
+#endif
             ++thumbnailFailed;
         }
         ++thumbnailDone;
@@ -1359,7 +1407,7 @@ struct Editor {
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
-        swui::row({swui::button("Preview", [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, "Could not preview wallpaper."); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button("Restore defaults", [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        swui::row({swui::button("Preview", [&] { action([&] {swspreview::launch(dir / experimental_saver_name, saverDraft, saverPreviewProcess);release_preview(); }, "Could not preview wallpaper."); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button("Restore defaults", [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
     }
     void general_page() {
         general();
@@ -2183,7 +2231,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 if (exportDir.empty()) {
                     auto source = shader_source::Loaded{shader_source::Kind::Hlsl,
                         "void mainImage(out float4 c,float2 p){c=float4(p.x/320.0,p.y/180.0,0.5,1);}", {}};
-                    fixture.preview = std::make_unique<swpreview::Preview>(state.dev.Get(), state.ctx.Get(), source);
+                    fixture.preview = std::make_unique<LivePreview>(state.dev.Get(), state.ctx.Get(), source);
                     fixture.preview->tick(Clock::now());
                     fixture.section = 1;
                     for (int i = 0; i < 2; ++i) state.frame(true, true);

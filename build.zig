@@ -230,6 +230,30 @@ pub fn build(b: *std.Build) void {
         .gui = true,
         .wide_entry = true,
     });
+    const d3d12_consumers = b.option(bool, "d3d12-consumers", "Build experimental D3D12 saver and editor wallpaper previews") orelse false;
+    if (d3d12_consumers) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12Saver",
+            .out_name = "ShaderWallD3D12.scr",
+            .sources = &.{"src/saver.cpp"},
+            .flags = &.{"-DSW_D3D12_CONSUMERS"},
+            .resources = &.{ resource(b, "SW_SAVER", "src/version.rc"), resource(b, null, "src/saver.rc") },
+            .gui = true,
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_preview_policy_test",
+            .out_name = "d3d12_preview_policy_test.exe",
+            .sources = &.{"tests/d3d12_preview_policy_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_preview_test",
+            .out_name = "d3d12_preview_test.exe",
+            .sources = &.{"tests/d3d12_preview_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
     if (has_imgui) {
         const settings_sources = b.allocator.alloc([]const u8, 1 + imgui_sources.len) catch @panic("out of memory");
         settings_sources[0] = "src/settings_editor.cpp";
@@ -244,6 +268,19 @@ pub fn build(b: *std.Build) void {
             .wide_entry = true,
             .imgui = true,
         });
+        if (d3d12_consumers) {
+            product(b, target, optimize, .{
+                .name = "ShaderWallSettingsD3D12",
+                .out_name = "ShaderWallSettingsD3D12.exe",
+                .sources = settings_sources,
+                .flags = if (developer_ui) &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_DEVELOPER_UI", "-DSW_D3D12_EDITOR_PREVIEW"} else &.{"-DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD", "-DSW_D3D12_EDITOR_PREVIEW"},
+                .resources = &.{resource(b, "SW_SETTINGS", "src/version.rc")},
+                .gui = true,
+                .wide_entry = true,
+                .imgui = true,
+                .extra_libs = &.{"d3d12"},
+            });
+        }
         const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
         b.getInstallStep().dependOn(&notice.step);
     }

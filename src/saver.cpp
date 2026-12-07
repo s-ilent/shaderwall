@@ -45,6 +45,15 @@ static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string(what) + " failed (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "renderer.h"
+#ifdef SW_D3D12_CONSUMERS
+#include "d3d12_single.h"
+using SaverRenderer = sw12::SingleRenderer;
+using SaverGpu = sw12::AdapterGpu;
+static bool saverDebug = false;
+#else
+using SaverRenderer = Renderer;
+using SaverGpu = SharedGpu;
+#endif
 namespace {
 constexpr wchar_t cls[] = L"ShaderWallSaverWindow";
 const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
@@ -138,8 +147,8 @@ BOOL CALLBACK enumerate(HMONITOR h, HDC, LPRECT, LPARAM p) {
     return TRUE;
 }
 struct AdapterPool {
-    std::map<std::pair<LONG, DWORD>, std::weak_ptr<SharedGpu>> cache;
-    std::shared_ptr<SharedGpu> get(const std::wstring& name) {
+    std::map<std::pair<LONG, DWORD>, std::weak_ptr<SaverGpu>> cache;
+    std::shared_ptr<SaverGpu> get(const std::wstring& name) {
         ComPtr<IDXGIFactory1> factory;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "adapter factory");
         for (UINT a = 0;; ++a) {
@@ -159,8 +168,13 @@ struct AdapterPool {
                     check(adapter->GetDesc1(&d), "adapter description");
                     auto key = std::make_pair(d.AdapterLuid.HighPart, d.AdapterLuid.LowPart);
                     auto gpu = cache[key].lock();
+#ifdef SW_D3D12_CONSUMERS
+                    if (!gpu || gpu->poisoned || FAILED(gpu->device->GetDeviceRemovedReason())) {
+                        gpu = std::make_shared<SaverGpu>(adapter.Get(), saverDebug);
+#else
                     if (!gpu) {
-                        gpu = std::make_shared<SharedGpu>(adapter.Get());
+                        gpu = std::make_shared<SaverGpu>(adapter.Get());
+#endif
                         cache[key] = gpu;
                     }
                     return gpu;
@@ -173,8 +187,8 @@ struct AdapterPool {
 struct Output {
     HWND window = nullptr;
     HPOWERNOTIFY power = nullptr;
-    std::unique_ptr<Renderer> renderer;
-    std::shared_ptr<SharedGpu> gpu;
+    std::unique_ptr<SaverRenderer> renderer;
+    std::shared_ptr<SaverGpu> gpu;
     bool reserved = false;
     std::unique_ptr<swhdr::MonitorProbe> colorProbe;
     int width = 0, height = 0;
@@ -192,7 +206,12 @@ fs::path catalog_path() { return shader_source::executable_dir() / L"defaults.to
 #ifndef SW_SAVER_TEST
 bool open_editor(HWND parent) {
     try {
+#ifdef SW_D3D12_CONSUMERS
+        auto editor = shader_source::executable_dir() / L"ShaderWallSettingsD3D12.exe";
+        if (!fs::is_regular_file(editor)) editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
+#else
         const auto editor = shader_source::executable_dir() / L"ShaderWallSettings.exe";
+#endif
         if (!fs::is_regular_file(editor)) return false;
         const auto directory = editor.parent_path();
         SHELLEXECUTEINFOW launch{};
@@ -240,7 +259,12 @@ void initialize(Output& o, const swsaver::Config& cfg) {
     o.frame = 0;
     const auto w = static_cast<UINT>(std::max(1., std::round(o.width * cfg.scale))), h = static_cast<UINT>(std::max(1., std::round(o.height * cfg.scale)));
     const auto target = saver_presentation(o, cfg);
-    auto r = std::make_unique<Renderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.format(), o.gpu);
+#ifdef SW_D3D12_CONSUMERS
+    if (!o.gpu) o.gpu = std::make_shared<SaverGpu>(nullptr, saverDebug);
+    auto r = std::make_unique<SaverRenderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.format(), o.gpu, false);
+#else
+    auto r = std::make_unique<SaverRenderer>(o.window, w, h, static_cast<UINT>(o.width), static_cast<UINT>(o.height), false, target.format(), o.gpu);
+#endif
     r->set_display(target.display);
     const auto& path = cfg.shader;
     if (path.empty())
@@ -323,7 +347,11 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
             o->colorProbe = std::make_unique<swhdr::MonitorProbe>(d.name);
         }
         try {
+#ifdef SW_D3D12_CONSUMERS
+            if (!d.name.empty()) o->gpu = adapters.get(d.name);
+#else
             if (full) o->gpu = adapters.get(d.name);
+#endif
             initialize(*o, cfg);
         } catch (const std::exception& e) {
             diagnostic(e);
@@ -405,6 +433,10 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
             DWORD ready = o->reserved ? WAIT_OBJECT_0 : WaitForSingleObject(o->renderer->ready, 0);
             if (ready == WAIT_FAILED) throw std::runtime_error("Saver frame wait failed");
             if (ready != WAIT_OBJECT_0) continue;
+#ifdef SW_D3D12_CONSUMERS
+            o->reserved = true;
+            if (!o->renderer->slot_ready()) continue;
+#endif
             o->reserved = false;
             auto t = Clock::now();
             double dt = o->frame ? std::chrono::duration<double>(t - o->last).count() : 0;
@@ -428,6 +460,11 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
                 else if (!o->reserved) {
                     waits.push_back(o->renderer->ready);
                     owners.push_back(o.get());
+#ifdef SW_D3D12_CONSUMERS
+                } else if (!o->renderer->slot_ready()) {
+                    waits.push_back(o->renderer->slot_wait_handle());
+                    owners.push_back(o.get());
+#endif
                 } else
                     until = now;
             }
@@ -448,6 +485,10 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         if (result > WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + 1 + owners.size()) owners[result - WAIT_OBJECT_0 - 1]->reserved = true;
     }
     armed = false;
+#ifdef SW_D3D12_CONSUMERS
+    for (auto& o : outputs)
+        if (o->renderer) o->renderer->verify_debug();
+#endif
     return 0;
 }
 std::wstring edit(HWND w, int id) {
@@ -542,6 +583,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             throw;
         }
         LocalFree(raw);
+#ifdef SW_D3D12_CONSUMERS
+        auto debug = std::find(args.begin(), args.end(), L"--d3d12-debug");
+        if (debug != args.end()) {
+            saverDebug = true;
+            args.erase(debug);
+        }
+#endif
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (args.size() == 3 && args[0] == L"--preview-config") {
             auto cfg = swspreview::read(reinterpret_cast<HANDLE>(swsaver::handle(args[1])), static_cast<size_t>(swsaver::handle(args[2])));

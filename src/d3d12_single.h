@@ -9,6 +9,7 @@
 #include "d3d12_lut.h"
 #include "d3d12_graph.h"
 #include <climits>
+#include "d3d12_preview_policy.h"
 
 namespace sw12 {
 inline ComPtr<IDXGIAdapter1> monitor_adapter(const std::wstring& name) {
@@ -98,6 +99,48 @@ struct AdapterGpu : Device {
         : Device(configure_debug(adapter, debug), warp, false), root(single_root(*this, false)),
           vertex(fullscreen_vertex(*this)), debugEnabled(debug) {}
 };
+// Offscreen previews use the exact same shader/graph recorder, but do not own
+// a DXGI swapchain or a DComp visual. One readback is outstanding at a time.
+struct OffscreenTarget {
+    ComPtr<ID3D12Resource> texture, readback;
+    ComPtr<ID3D12DescriptorHeap> rtv;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT rows = 0;
+    UINT64 rowBytes = 0, bytes = 0;
+    OffscreenTarget(Device& gpu, UINT w, UINT h) {
+        if (!w || !h || w > 4096 || h > 4096) throw std::runtime_error("Invalid offscreen dimensions");
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width = w;
+        d.Height = h;
+        d.DepthOrArraySize = d.MipLevels = 1;
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        require(gpu.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_SOURCE, nullptr, IID_PPV_ARGS(&texture)), "Offscreen render target");
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        hd.NumDescriptors = 1;
+        require(gpu.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&rtv)), "Offscreen RTV heap");
+        gpu.device->CreateRenderTargetView(texture.Get(), nullptr, view());
+        gpu.device->GetCopyableFootprints(&d, 0, 1, 0, &footprint, &rows, &rowBytes, &bytes);
+        if (rows != h || rowBytes != UINT64(w) * 4 || !bytes) throw std::runtime_error("Invalid offscreen footprint");
+        readback = buffer(gpu, bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    }
+    D3D12_CPU_DESCRIPTOR_HANDLE view() const { return rtv->GetCPUDescriptorHandleForHeapStart(); }
+    void copy(ID3D12GraphicsCommandList* list) {
+        D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+        src.pResource = texture.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.pResource = readback.Get();
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        dst.PlacedFootprint = footprint;
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+};
 struct SingleRenderer {
     using SurfaceFormat = swcolor::SurfaceFormat;
     std::shared_ptr<AdapterGpu> shared;
@@ -115,6 +158,8 @@ struct SingleRenderer {
         using std::runtime_error::runtime_error;
     };
     std::unique_ptr<Surface> chain;
+    std::unique_ptr<OffscreenTarget> offscreen;
+    bool unread = false;
     std::unique_ptr<Composition> composition;
     std::array<std::unique_ptr<Frame>, Surface::count> frames;
     Event slotEvent;
@@ -152,17 +197,23 @@ struct SingleRenderer {
 
     SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug)
         : SingleRenderer(hwnd, width, height, outputW, outputH, instrument, format, std::make_shared<AdapterGpu>(monitor_adapter(monitor).Get(), debug), adaptive) {}
-    SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {})
+    SingleRenderer(HWND hwnd, UINT width, UINT height, UINT outputW, UINT outputH, bool instrument, SurfaceFormat format, std::shared_ptr<AdapterGpu> owner, bool useAdaptive, std::unique_ptr<Surface> prepared = {}, bool offscreenMode = false)
         : shared(std::move(owner)), gpu(*shared), dev(gpu.device), w(width), h(height), surface(format), requestedSurface(format),
           instrumented(instrument), adaptive(useAdaptive), outputWidth(outputW), outputHeight(outputH), vertex(shared->vertex), debugEnabled(shared->debugEnabled) {
         require(gpu.adapter->GetDesc(&desc), "D3D12 adapter description");
         if (instrument) gpu.adapter.As(&memoryAdapter);
         const bool stageOnly = bool(prepared);
-        chain = prepared ? std::move(prepared) : std::make_unique<Surface>(gpu, w, h, format);
-        surface = chain->actual;
-        ready = chain->ready;
+        if (offscreenMode) {
+            if (prepared || hwnd || format != SurfaceFormat::SDR8) throw std::runtime_error("Invalid offscreen renderer configuration");
+            offscreen = std::make_unique<OffscreenTarget>(gpu, w, h);
+            displayInfo = swcolor::shader_info(swcolor::preview_display());
+        } else {
+            chain = prepared ? std::move(prepared) : std::make_unique<Surface>(gpu, w, h, format);
+            surface = chain->actual;
+            ready = chain->ready;
+        }
         if (stageOnly) return; // No frame resources are needed for staging shader state.
-        for (auto& frame : frames) frame = std::make_unique<Frame>(gpu);
+        for (UINT i = 0; i < (offscreen ? 1u : Surface::count); ++i) frames[i] = std::make_unique<Frame>(gpu);
         upload = buffer(gpu, NativeLayout::bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         if (instrument || adaptive) timing = std::make_shared<Timing>(gpu);
         if (hwnd) composition = std::make_unique<Composition>(hwnd, *chain, w, h, outputW, outputH);
@@ -203,6 +254,26 @@ struct SingleRenderer {
     SingleRenderer(const SingleRenderer&) = delete;
     SingleRenderer& operator=(const SingleRenderer&) = delete;
     static DXGI_FORMAT target_format(const Surface& s) { return s.buffers[0]->GetDesc().Format; }
+    DXGI_FORMAT target_format() const { return offscreen ? DXGI_FORMAT_R8G8B8A8_UNORM : target_format(*chain); }
+    UINT frame_index() const { return offscreen ? 0u : chain->index(); }
+    bool read_preview(std::string& pixels) {
+        if (!offscreen || !unread || gpu.completed() < last) return false;
+        const auto& target = *offscreen;
+        D3D12_RANGE range{SIZE_T(target.footprint.Offset), SIZE_T(target.bytes)};
+        void* data = nullptr;
+        require(target.readback->Map(0, &range, &data), "Offscreen readback map");
+        D3D12_RANGE noWrite{0, 0};
+        try {
+            pixels = preview_rgba(data, size_t(target.bytes), size_t(target.footprint.Offset), target.footprint.Footprint.RowPitch, w, h);
+        } catch (...) {
+            target.readback->Unmap(0, &noWrite);
+            throw;
+        }
+        target.readback->Unmap(0, &noWrite);
+        unread = false;
+        collect_completed();
+        return true;
+    }
     void collect_completed() noexcept {
         if (leases.pending() || graph) {
             const auto completed = gpu.fence->GetCompletedValue();
@@ -284,6 +355,7 @@ struct SingleRenderer {
     void reconfigure(UINT width, UINT height, UINT outW, UINT outH, SurfaceFormat request,
         const shader_source::Loaded* shader, const swparam::Overrides* overrides = nullptr,
         const swcolor::DisplayDescription* display = nullptr) {
+        if (offscreen) throw std::runtime_error("Offscreen renderer cannot reconfigure presentation");
         if (graph && (width != w || height != h) && !shader) throw std::runtime_error("Graph resize requires its source");
         auto candidate = std::make_unique<Surface>(gpu, width, height, swcolor::surface_attempt(requestedSurface, surface, request));
         std::unique_ptr<SingleRenderer> staged;
@@ -384,7 +456,7 @@ struct SingleRenderer {
         if (!native && !overrides.empty()) throw std::runtime_error("Shader parameters require native HLSL in this experiment");
         auto nextValues = swparam::pack_overrides(nextSchema, overrides);
         collect_completed();
-        auto nextPipeline = acquire_pipeline(code, target_format(*chain), nextBindings.lut);
+        auto nextPipeline = acquire_pipeline(code, target_format(), nextBindings.lut);
         auto nextLut = acquire_lut(displayInfo, nextBindings);
         auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
         // A failed compile, reflection or PSO creation never replaces the old shader.
@@ -424,7 +496,7 @@ struct SingleRenderer {
             auto nextSchema = package.schema;
             auto nextValues = swparam::pack_overrides(nextSchema, overrides);
             collect_completed();
-            auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(*chain), &shared->graphs);
+            auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(), &shared->graphs);
             const auto& b = next->bindings;
             const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
             auto nextLut = acquire_lut(displayInfo, nextBindings);
@@ -462,10 +534,10 @@ struct SingleRenderer {
     // from a DXGI reservation, and only armed for an output already reserved.
     bool slot_ready() {
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
-        return gpu.completed() >= frames[chain->index()]->last;
+        return gpu.completed() >= frames[frame_index()]->last;
     }
     HANDLE slot_wait_handle() {
-        const auto value = frames[chain->index()]->last;
+        const auto value = frames[frame_index()]->last;
         if (armed != value) {
             require(gpu.fence->SetEventOnCompletion(value, slotEvent.handle), "D3D12 frame slot event");
             armed = value;
@@ -492,23 +564,26 @@ struct SingleRenderer {
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();
-        const UINT index = chain->index();
+        if (offscreen && unread) throw std::runtime_error("Offscreen result not consumed");
+        const UINT index = frame_index();
         auto& frame = *frames[index];
         if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
         collect_completed();
         auto* list = frame.list.Get();
-        auto* back = chain->buffers[index].Get();
+        auto* back = offscreen ? offscreen->texture.Get() : chain->buffers[index].Get();
+        const auto view = offscreen ? offscreen->view() : chain->view(index);
+        const auto resting = offscreen ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_PRESENT;
         // Capture the resources before recording; even a failed queue signal
         // must not release objects referenced by executed commands.
         leases.hold(index, {pipeline, lut, baker, graph, timing});
         const bool bake = lut && !lut->baked;
         if (bake) baker->record(list, *lut);
-        transition(list, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        transition(list, back, resting, D3D12_RESOURCE_STATE_RENDER_TARGET);
         if (graph) graph->initialize(list);
         const int slot = timing && phase >= 0 ? timing->start(list) : -1;
         if (graph) {
             const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
-            graph->record(list, index, input, chain->view(index), displayInfo, values, cursor, lut.get(), timing.get(), slot);
+            graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
         } else {
             float date[4]{};
             if (bindings.date) {
@@ -528,7 +603,6 @@ struct SingleRenderer {
                 list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
             const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
             const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
-            const auto view = chain->view(index);
             list->RSSetViewports(1, &vp);
             list->RSSetScissorRects(1, &rect);
             list->OMSetRenderTargets(1, &view, FALSE, nullptr);
@@ -536,7 +610,8 @@ struct SingleRenderer {
             list->DrawInstanced(3, 1, 0, 0);
         }
         if (timing) timing->end(list, slot);
-        transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+        transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, resting);
+        if (offscreen) offscreen->copy(list);
         submittedWork = true;
         try {
             last = frame.submit(gpu);
@@ -552,9 +627,14 @@ struct SingleRenderer {
         }
         if (timing) timing->submitted(slot, last, data.frame, phase);
         const auto before = Clock::now();
-        const auto result = chain->swap->Present(1, 0);
-        check(result, "D3D12 Present");
-        if (result == S_OK) cadence.presented_ok();
+        if (offscreen) {
+            unread = true;
+            cadence.presented_ok();
+        } else {
+            const auto result = chain->swap->Present(1, 0);
+            check(result, "D3D12 Present");
+            if (result == S_OK) cadence.presented_ok();
+        }
         if (submit) *submit = std::chrono::duration<double, std::milli>(before - start).count();
         if (present) *present = std::chrono::duration<double, std::milli>(Clock::now() - before).count();
     }

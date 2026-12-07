@@ -83,8 +83,13 @@ struct GraphTexture {
         d.Format = format;
         d.SampleDesc.Count = 1;
         d.Flags = render ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
+        // A render target that is cleared at record time needs the creation-time clear value,
+        // otherwise the debug layer warns that no fast clear path was declared and the driver
+        // may fall back to a slower clear. The zeros match the clear recorded below.
+        D3D12_CLEAR_VALUE clear{};
+        if (render) clear.Format = format;
         require(gpu.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d,
-                    asset ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, IID_PPV_ARGS(&texture)),
+                    asset ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_RENDER_TARGET, render ? &clear : nullptr, IID_PPV_ARGS(&texture)),
             "Graph texture allocation");
         srv = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, false);
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};

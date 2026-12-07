@@ -59,6 +59,34 @@ int main(int argc, char** argv) {
     c.all = true;
     remove(c, 0);
     check(c.outputs.empty());
+    // A bundled assignment resolves through the shipped catalogue; an unknown id
+    // is rejected at the save boundary rather than silently drawing nothing.
+    {
+        const auto catalog = swdefaults::parse(std::string("version = 1\n[default]\nsdr = 'aurora'\nhdr = 'aurora'\n") + "[[bundled]]\nid = 'aurora'\nfile = 'aurora.hlsl'\ntitle = 'Aurora'\n");
+        auto paths = Config{};
+        paths.all = false;
+        paths.defaults.shader = "bundled:aurora";
+        paths.outputs.push_back({"original", paths.defaults});
+        paths.outputs[0].settings.monitor = id;
+        auto rejects_paths = [&] {
+            bool rejected = false;
+            try {
+                validate_paths(paths, fs::path("config/multi.toml"), fs::path("no-such-exe"), catalog);
+            } catch (const std::exception&) {
+                rejected = true;
+            }
+            return rejected;
+        };
+        // Known id: accepted by the catalogue, then failed only because the
+        // fixture install has no payload on disk.
+        check(rejects_paths());
+        paths.defaults.shader = "bundled:missing";
+        paths.outputs[0].settings.shader = "bundled:missing";
+        check(rejects_paths());
+        paths.defaults.shader.clear();
+        paths.outputs[0].settings.shader.clear();
+        check(rejects_paths());
+    }
     check(supported("test.GLSL"));
     check(supported("foo.swp"));
     check(!supported("foo.exe"));

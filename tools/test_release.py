@@ -12,6 +12,24 @@ import pack_wallpaper as p
 
 ROOT=Path(__file__).resolve().parents[1]
 
+# Minimal catalogue for synthetic stages: two entries, one per output mode.
+CATALOG_TOML = '''version = 1
+
+[default]
+sdr = "aurora"
+hdr = "hdr-aurora"
+
+[[bundled]]
+id = "aurora"
+file = "aurora.hlsl"
+title = "Aurora"
+
+[[bundled]]
+id = "hdr-aurora"
+file = "hdr-aurora.hlsl"
+title = "Aurora HDR"
+'''
+
 def fake_pe(subsystem=3,machine=0x8664,dll=b'kernel32.dll'):
     # Synthetic structural fixture. Not executable, not a real Windows build.
     b=bytearray(1024);b[:2]=b'MZ';struct.pack_into('<I',b,60,128);b[128:132]=b'PE\0\0'
@@ -33,6 +51,8 @@ class ReleaseTests(unittest.TestCase):
             p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("Synthetic document")
         (s/'shaders'/'aurora.hlsl').write_text('void mainImage(out float4 c,float2 p){c=1;}')
         (s/'shaders'/'hdr-aurora.hlsl').write_text('void mainImage(out float4 c,float2 p){c=1;}')
+        # The shipped catalogue names the bundled files packaging must require.
+        (s/r.CATALOG).write_text(CATALOG_TOML)
         if variant=='import':
             for name in r.TOOLS:
                 p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("# synthetic tool")

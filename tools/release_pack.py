@@ -12,11 +12,15 @@ import re
 import stat
 import struct
 import sys
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
+# Released at the package root beside the executable; authored under shaders/.
+CATALOG = 'defaults.toml'
+CATALOG_SOURCE = 'shaders/defaults.toml'
 EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
 LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
@@ -104,6 +108,65 @@ def staged_files(stage):
     return files
 
 
+def read_catalog_text(raw):
+    """Parse catalogue bytes; packaging only needs the file list it names."""
+    try:
+        data = tomllib.loads(raw.decode('utf-8'))
+    except (UnicodeError, tomllib.TOMLDecodeError) as e:
+        raise ValueError(f'malformed catalogue: {e}') from e
+    if data.get('version') != 1:
+        raise ValueError('version mismatch')
+    default = data.get('default')
+    bundled = data.get('bundled')
+    if not isinstance(default, dict) or not isinstance(bundled, list) or not bundled:
+        raise ValueError('requires [default] and [[bundled]]')
+    entries = {}
+    for item in bundled:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ('id', 'file', 'title')):
+            raise ValueError('malformed bundled entry')
+        if item['id'] in entries:
+            raise ValueError(f"duplicate bundled id: {item['id']}")
+        entries[item['id']] = item
+    files = []
+    for mode in ('sdr', 'hdr'):
+        if default.get(mode) not in entries:
+            raise ValueError(f'default {mode} names no bundled entry')
+        name = entries[default[mode]]['file']
+        if name not in files:
+            files.append(name)
+    for item in entries.values():
+        if item['file'] not in files:
+            files.append(item['file'])
+    return {'files': files, 'default': default, 'entries': entries}
+
+def read_catalog(path):
+    """Parse the shipped shader catalogue for packaging checks.
+
+    The application applies the full schema; here the point is that a release
+    cannot ship a catalogue naming files it did not include.
+    """
+    try:
+        return read_catalog_text(path.read_bytes())
+    except OSError as e:
+        raise ValueError(f'Cannot read shader catalogue {path}: {e}') from e
+
+
+def catalog_shaders(files, required):
+    """Require every shader the shipped catalogue names.
+
+    A schema-1 archive predates the catalogue and keeps its historical pair, so
+    only schema-2 packaging can assert the catalogue's own file list.
+    """
+    if CATALOG not in files:
+        required |= {'shaders/aurora.hlsl', 'shaders/hdr-aurora.hlsl'}
+        return
+    try:
+        catalog = read_catalog_text(files[CATALOG])
+    except ValueError as e:
+        raise ValueError(f'Invalid shader catalogue: {e}') from e
+    required |= {'shaders/' + name for name in catalog['files']}
+
+
 def allowed_shader(rel, variant, allow_test=False):
     p=PurePosixPath(rel)
     if len(p.parts)!=2 or p.parts[0]!='shaders' or (p.name in TEST_SHADERS and not allow_test):
@@ -124,7 +187,8 @@ def create(stage, out, variant=None):
     if stage.name!=expected:
         raise ValueError(f'Stage directory must be named {expected}')
     files=staged_files(stage)
-    required=set(EXES)|set(DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if variant=='import' else set())
+    required=set(EXES)|set(DOCS)|set(NOTICES)|{CATALOG}|(set(TOOLS) if variant=='import' else set())
+    catalog_shaders(files, required)
     missing=required-set(files)
     if missing: raise ValueError('Missing required files: '+', '.join(sorted(missing)))
     unexpected=[n for n in files if n not in required and not allowed_shader(n,'with-import-tools' if variant=='import' else 'runtime')]
@@ -172,7 +236,14 @@ def verify(path):
         actual_docs={n for n in logical if n in ('README.md','LICENSE','GT7-LICENSE.txt','TOMLPLUSPLUS-LICENSE.txt') or n.startswith('docs/')}
         legacy=actual_docs==set(LEGACY_DOCS)
         if not legacy and actual_docs!=set(DOCS):raise ValueError('Unexpected or missing documentation')
-        required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|{'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}|(set(TOOLS) if m['variant']=='with-import-tools' else set())
+        required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|(set(TOOLS) if m['variant']=='with-import-tools' else set())
+        # A schema-1 archive predates the catalogue; verify still accepts its
+        # historical pair. Schema-2 archives must carry the catalogue itself.
+        if m['schema']==1:
+            required|={'shaders/aurora.hlsl','shaders/hdr-aurora.hlsl'}
+        else:
+            required.add(CATALOG)
+            catalog_shaders({n:z.read(logical[n]) for n in logical if n==CATALOG}, required)
         if not required<=set(logical):raise ValueError('Missing required files')
         for n in logical:
             if n in required:continue

@@ -51,7 +51,7 @@ def main():
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md'):
+        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
@@ -121,7 +121,11 @@ def main():
         step('staged-multi-list',[package/'ShaderWall.exe','--multi','--no-config','--list'],cwd=out)
         step('staged-default-shader',[package/'ShaderWall.exe','--no-config','--print-settings'],cwd=out)
         settings=tomllib.loads((out/'staged-default-shader.log').read_text(encoding='utf-8'))
-        if Path(settings['shader']).resolve()!=(package/'shaders'/'aurora.hlsl').resolve():raise RuntimeError('Default shader does not resolve relative to executable')
+        # The staged catalogue decides which file the default resolves to, so a
+        # changed bundled set does not need a gate edit.
+        catalog=rp.read_catalog(package/rp.CATALOG)
+        expected=(package/'shaders'/catalog['entries'][catalog['default']['hdr']]['file']).resolve()
+        if Path(settings['shader']).resolve()!=expected:raise RuntimeError('Default shader does not resolve through the shipped catalogue')
         step('verify-package',[py,build/'tools'/'release_pack.py','verify',archive]);return 0
     except (OSError,RuntimeError,ValueError,KeyError) as e:print('Gate:',e,file=sys.stderr);save();return 1
 if __name__=='__main__':sys.exit(main())

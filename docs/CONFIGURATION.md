@@ -41,6 +41,31 @@ Appearance settings use `version = 1`; `theme`, `density`, `scale`,
 The CLI and settings UI still accept semicolon-separated application names;
 only the persisted `pause_apps` representation is a TOML array.
 
+## Bundled shader catalogue
+
+`defaults.toml` ships beside `ShaderWall.exe` and describes the shader set the release includes. It is release data, not user configuration: editing it is how a bundled shader is added, renamed or retargeted, and no file in `%LOCALAPPDATA%\ShaderWall` needs to change.
+
+```toml
+version = 1
+
+[default]
+sdr = "aurora"
+hdr = "aurora"
+
+[[bundled]]
+id = "aurora"
+file = "aurora.hlsl"
+title = "Aurora"
+```
+
+`[default]` selects the shader used when a profile stores `shader = ''`, per output mode. `[[bundled]]` lists the wallpapers offered to the library. `id` is a stable lower-case ASCII token, `file` is a bare filename under `shaders` with a `.hlsl`, `.dxbc` or `.swp` extension, and `title` is the display name. Ids, files and titles must each be unique, and every `[default]` value must name a declared id.
+
+A profile or screensaver assignment may store `shader = 'bundled:<id>'` instead of a path. The id is resolved through the catalogue at load time, so the assignment follows updates to the bundled shader and survives moving the installation. `--print-settings` reports the resolved absolute path; `--save-settings` and the editor store the value as written.
+
+If the file is missing, the application falls back to the built-in `aurora.hlsl` default with no bundled library entries. If it is present but invalid, the same fallback applies and a warning is written to stderr, which the quiet session log records. An unknown `bundled:<id>` is an error on that output only.
+
+The catalogue is validated when the release is packaged, so a file naming a shader that was not included fails the build rather than the first launch.
+
 ## Dependency
 
 toml++ 3.4.0, MIT, pinned to commit `30172438cee64926dc41fdd9c11fb3ba5b2ba9de`.

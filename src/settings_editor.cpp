@@ -59,6 +59,7 @@ static void check(HRESULT hr, const char* message) {
 #include "parameter_controls.h"
 #include "saver_policy.h"
 #include "saver_preview_win.h"
+#include "defaults_config.h"
 #include "editor_scope.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 namespace {
@@ -273,6 +274,10 @@ struct Editor {
     std::optional<swlog::Tail> sessionLog;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
+    // The shipped catalogue, loaded once when the window opens. It decides the
+    // built-in default, the bundled library entries and bundled: references.
+    swdefaults::Config shaderCatalog = swdefaults::legacy();
+    std::string shaderCatalogWarning;
     ID3D11ShaderResourceView* headerMark = nullptr;
     bool seedLibrary = false;
     std::vector<fs::path> thumbnailQueue;
@@ -316,6 +321,13 @@ struct Editor {
     Clock::time_point startupPoll{};
     explicit Editor(HWND w, fs::path p, bool c, ID3D11Device* d, ID3D11DeviceContext* ctx, Appearance& a, bool fixture = false) : hwnd(w), appearance(a), config(std::move(p)), dir(app_dir()), custom(c), device(d), context(ctx) {
         fixtureMode = fixture;
+        // A missing or rejected catalogue must not block the editor; the
+        // fallback is the historical built-in default and no bundled entries.
+        {
+            auto loaded = swdefaults::load_optional(dir / L"defaults.toml");
+            shaderCatalog = std::move(loaded.config);
+            shaderCatalogWarning = std::move(loaded.warning);
+        }
         if (!fixture)
             refresh();
         else
@@ -400,9 +412,17 @@ struct Editor {
         return action([&] {
             if (!saverLoaded) throw std::runtime_error("Load screensaver settings first");
             swsaver::validate(saverDraft);
-            if (!saverDraft.shader.empty() && !fs::is_regular_file(fs::u8path(saverDraft.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
+            // A bundled id is checked against the install catalogue; a path must
+            // exist. Parameters only apply to a concrete file.
+            if (swsettings::is_bundled(saverDraft.shader)) {
+                const auto payload = swdefaults::find(shaderCatalog, swsettings::bundled_id(saverDraft.shader), dir);
+                if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(saverDraft.shader)));
+                swparam::validate_file_overrides(payload, saverDraft.parameters);
+            } else if (!saverDraft.shader.empty()) {
+                if (!fs::is_regular_file(fs::u8path(saverDraft.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
+                swparam::validate_file_overrides(fs::u8path(saverDraft.shader), saverDraft.parameters);
+            }
             sweditor::assert_unchanged(saverPath, saverOriginal);
-            swparam::validate_file_overrides(fs::u8path(saverDraft.shader), saverDraft.parameters);
             auto bytes = swsaver::serialize(saverDraft);
             swsettings::atomic_save_bytes(saverPath, bytes);
             saverOriginal = std::move(bytes);
@@ -514,7 +534,7 @@ struct Editor {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
             if (!loaded) throw std::runtime_error("Load a valid profile first");
-            sweditor::validate_paths(draft, config, dir);
+            sweditor::validate_paths(draft, config, dir, shaderCatalog);
             sweditor::assert_unchanged(config, original);
             auto bytes = swmulti::serialize(draft);
             const bool live = sweditor::live_compatible(base, draft);
@@ -630,44 +650,14 @@ struct Editor {
         }
     }
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
-    // Bundled wallpapers are offered once each. A title recorded in seeded.txt or
-    // already present is skipped, so deleting one stays deleted while a new seed
-    // still arrives with an upgrade.
+    // Bundled wallpapers are offered once each. A title or id recorded in
+    // seeded.txt, or already present in the library, is skipped, so deleting one
+    // stays deleted while a new catalogue entry still arrives with an upgrade.
+    // Entries are linked, not copied: the folder records the catalogue id and the
+    // payload is read from the install directory, so a bundled update reaches the
+    // user's library without rewriting anything.
     void seed_library(const std::vector<swlibrary::Entry>& existing) {
-        struct Seed {
-            const wchar_t* file;
-            const char* title;
-        };
-        static const Seed seeds[] = {
-            {L"aurora.hlsl", "Aurora"},
-            {L"gradient.hlsl", "Gradient"},
-            {L"static-gradient.hlsl", "Static Gradient"},
-            {L"caustic-folds.hlsl", "Caustics: Folds"},
-            {L"caustic-jacobian.hlsl", "Caustics: Jacobian"},
-            {L"caustic-voronoi.hlsl", "Caustics: Voronoi"},
-            {L"caustic-basin.hlsl", "Caustics: Basin"},
-            {L"hdr-aurora.hlsl", "Aurora HDR"},
-            {L"silk.hlsl", "Silk"},
-            {L"contour.hlsl", "Contour"},
-            {L"mercury.hlsl", "Mercury"},
-            {L"phosphor.hlsl", "Phosphor"},
-            {L"spectra-oil-slick.hlsl", "Oil Slick"},
-            {L"spectra-newton.hlsl", "Newton"},
-            {L"spectra-fire.hlsl", "Fire"},
-            {L"spectra-plasma.hlsl", "Plasma"},
-            {L"spectra-biolume.hlsl", "Biolume"},
-            {L"prism.hlsl", "Prism"},
-            {L"vector.hlsl", "Vector"},
-            {L"modular.hlsl", "Modular"},
-            {L"interference.hlsl", "Interference"},
-            {L"spectra-ferro.hlsl", "Ferro"},
-            {L"cirrus.hlsl", "Cirrus"},
-            {L"horizon.hlsl", "Horizon"},
-            {L"paper.hlsl", "Paper"},
-            {L"ambient.hlsl", "Ambient"},
-            {L"starfield.hlsl", "Starfield"},
-            {L"sky.hlsl", "Sky"},
-            {L"orbit.hlsl", "Orbit"}};
+        const auto& seeds = shaderCatalog.entries;
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";
         std::vector<std::string> offered;
@@ -676,7 +666,10 @@ struct Editor {
             std::string line;
             while (std::getline(in, line)) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (!line.empty()) offered.push_back(swlibrary::display_title(line, "wallpaper.hlsl"));
+                if (line.empty()) continue;
+                // Older installs recorded bare titles; newer ones record bundled:<id>.
+                const auto id = swsettings::is_bundled(line) ? std::string(swsettings::bundled_id(line)) : std::string{};
+                offered.push_back(id.empty() ? swlibrary::display_title(line, "wallpaper.hlsl") : id);
             }
         }
         auto contains = [](const std::vector<std::string>& v, const std::string& s) {
@@ -684,54 +677,65 @@ struct Editor {
                 if (item == s) return true;
             return false;
         };
-        // Titles are user-editable text; a stray newline must not create a duplicate.
-        auto trim = [](std::string s) {
-            while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t'))
-                s.pop_back();
-            size_t start = 0;
-            while (start < s.size() && (s[start] == ' ' || s[start] == '\t')) ++start;
-            return s.substr(start);
-        };
-        auto present = [&](const std::string& title) {
+        auto present = [&](const std::string& key, const std::string& title) {
             for (const auto& e : existing)
-                if (trim(e.title) == title) return true;
+                if (swdefaults::trim_title(e.title) == title || (!e.bundledId.empty() && e.bundledId == key)) return true;
             return false;
         };
-        const fs::path dir = app_dir() / L"shaders";
-        int added = 0, failed = 0;
+        int added = 0, failed = 0, migrated = 0;
         std::string firstError;
         for (const auto& s : seeds) {
-            const std::string title = s.title;
-            if (present(title) || contains(offered, title)) continue;
-            const fs::path source = dir / s.file;
+            const auto& record = s.id;
+            if (present(record, s.title) || contains(offered, record) || contains(offered, s.title)) continue;
+            const fs::path source = shaderCatalog.payload(s, app_dir());
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
-                swlibrary::import_wallpaper(root, app_dir(), source, {}, s.title, stopEvent);
-                ++added;
-                offered.push_back(title);
+                const auto metadata = swcolor::authored_metadata(swlibrary::read(source, swlibrary::maxSource));
+                const bool hdr = metadata.description.color == swcolor::AuthoredColor::HDR_linear;
+                // Convert an identical pre-existing copy so the user keeps their
+                // title, mode and thumbnail while the payload becomes linked.
+                bool converted = false;
+                for (const auto& e : existing) {
+                    if (e.bundledId == s.id || swdefaults::trim_title(e.title) != s.title) continue;
+                    if (!swlibrary::same_bytes(e.payload, source)) continue;
+                    swlibrary::write(e.folder / "bundled.txt", s.id);
+                    std::filesystem::remove(e.payload, ec);
+                    converted = true;
+                    ++migrated;
+                    break;
+                }
+                if (!converted) {
+                    swlibrary::Stage stage(root, swlibrary::new_id());
+                    (void)stage.commit_linked(s.title, hdr, s.id, swlibrary::Entry{stage.final, source, s.title, hdr, s.id});
+                    ++added;
+                }
+                offered.push_back(record);
             } catch (const std::exception& e) {
                 ++failed;
-                if (firstError.empty()) firstError = title + ": " + e.what();
+                if (firstError.empty()) firstError = s.title + ": " + e.what();
             }
-        }
-        // Record every seed that now exists so a later deletion is respected.
-        for (const auto& s : seeds) {
-            const std::string title = s.title;
-            if (contains(offered, title) || !present(title)) continue;
-            offered.push_back(title);
         }
         if (!offered.empty()) {
             const fs::path temp = fs::path(marker.wstring() + L".tmp");
             {
                 std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-                for (const auto& title : offered) out << title << '\n';
+                for (const auto& key : offered) {
+                    // Keep the historical title form for the entries the old
+                    // marker already listed; ids are canonical for new ones.
+                    const auto* match = shaderCatalog.find(key);
+                    if (match)
+                        out << swsettings::bundled_prefix << match->id << '\n';
+                    else
+                        out << key << '\n';
+                }
             }
             std::error_code ec;
             fs::rename(temp, marker, ec);
         }
-        if (added || failed) {
+        if (added || migrated || failed) {
             status = "Added " + std::to_string(added) + " bundled wallpapers to the library.";
+            if (migrated) status += " Linked " + std::to_string(migrated) + " existing copies to the bundled set.";
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
@@ -770,7 +774,7 @@ struct Editor {
         ++thumbnailDone;
     }
     void refresh_library() {
-        auto next = swlibrary::scan(library_root());
+        auto next = swlibrary::scan(library_root(), shaderCatalog, app_dir());
         library = std::move(next);
         libraryLoaded = true;
         queue_thumbnails();
@@ -818,9 +822,27 @@ struct Editor {
             importFailed = !cancelled;
         }
     }
+    // A bundled assignment matches its linked entry by catalogue id; a path
+    // assignment matches the payload the entry currently resolves to.
+    std::filesystem::path resolve(const swsettings::Settings& s, bool saver = false) const {
+        if (saver) {
+            if (!swsettings::is_bundled(s.shader)) return s.shader.empty() ? fs::path{} : fs::u8path(s.shader);
+            auto p = swdefaults::find(shaderCatalog, swsettings::bundled_id(s.shader), dir);
+            if (p.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(s.shader)));
+            return p;
+        }
+        return swsettings::resolve_shader(s, config, dir, swdefaults::default_payload(shaderCatalog, dir, s.hdr),
+            swsettings::is_bundled(s.shader) ? swdefaults::find(shaderCatalog, swsettings::bundled_id(s.shader), dir) : fs::path{});
+    }
     int find_wallpaper(const swsettings::Settings& s) const {
         if (s.shader.empty()) return -1;
-        auto key = swmulti::fold(swsettings::resolve_shader(s, config, dir).lexically_normal().u8string());
+        const bool bundled = swsettings::is_bundled(s.shader);
+        if (bundled) {
+            const auto id = std::string(swsettings::bundled_id(s.shader));
+            for (size_t i = 0; i < library.size(); ++i)
+                if (library[i].bundledId == id) return static_cast<int>(i);
+        }
+        auto key = swmulti::fold(resolve(s).lexically_normal().u8string());
         for (size_t i = 0; i < library.size(); ++i)
             if (swmulti::fold(library[i].payload.lexically_normal().u8string()) == key) return static_cast<int>(i);
         return -1;
@@ -1099,7 +1121,12 @@ struct Editor {
         if (ImGui::GetContentRegionAvail().x >= swui::dp(170)) {
             swgallery::thumbnail_view(ImVec2(swui::dp(80), swui::dp(45)), appearance.colors(), [&](ImVec2 lo, ImVec2 hi) {
                 auto image = entry ? swgallery::lookup(galleryCache, device, *entry) : swgallery::Image{ImTextureID_Invalid, true};
-                const auto path = saver ? fs::u8path(s.shader) : swsettings::resolve_shader(s, config, dir);
+                std::filesystem::path path;
+                try {
+                    path = resolve(s, saver);
+                } catch (const std::exception&) {
+                    return image;
+                }
                 return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? "No thumbnail" : s.shader.empty() ? "Built-in"
                                                                                                                                                                         : "External");
             ImGui::SameLine();
@@ -1109,8 +1136,16 @@ struct Editor {
             ImGui::TextWrapped("%s", entry->title.c_str());
             swui::caption(entry->hdr ? "HDR" : "SDR");
         } else {
-            ImGui::TextWrapped("%s", s.shader.empty() ? (saver ? "Built-in dim animation" : "Built-in shader") : fs::u8path(s.shader).filename().u8string().c_str());
-            swui::caption(s.shader.empty() ? "Built-in" : "External shader file");
+            // A bundled id has no linked entry when the catalogue lacks it or the
+            // user has not opened the Library yet; show the catalogue title.
+            const auto* bundled = swsettings::is_bundled(s.shader) ? shaderCatalog.find(swsettings::bundled_id(s.shader)) : nullptr;
+            const auto label = bundled ? std::string(bundled->title)
+                : s.shader.empty()     ? std::string{}
+                                       : fs::u8path(s.shader).filename().u8string();
+            ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? "Built-in dim animation" : "Built-in shader")
+                                                                                       : "");
+            swui::caption(s.shader.empty() ? "Built-in" : bundled ? "Bundled"
+                                                                  : "External shader file");
         }
         ImGui::EndGroup();
         ImGui::EndGroup();
@@ -1129,10 +1164,12 @@ struct Editor {
         return action([&] {
             if (!fs::is_regular_file(entry.payload) || !sweditor::supported(entry.payload))
                 throw std::runtime_error("Wallpaper file is missing or unsupported");
-            const auto current = saver ? fs::u8path(s.shader) : swsettings::resolve_shader(s, config, dir);
-            if (swmulti::fold(current.lexically_normal().u8string()) == swmulti::fold(entry.payload.lexically_normal().u8string())) return;
+            // A linked entry stores the catalogue id, so a bundled update follows
+            // this assignment without the profile pinning an install path.
+            const std::string value = entry.bundledId.empty() ? entry.payload.u8string() : std::string(swsettings::bundled_prefix) + entry.bundledId;
+            if (s.shader == value) return;
             auto next = s;
-            next.shader = entry.payload.u8string();
+            next.shader = value;
             next.parameters.clear();
             if (saver) {
                 auto candidate = saverDraft;
@@ -1163,7 +1200,13 @@ struct Editor {
     }
     void monitor_settings(swsettings::Settings& s, int di) {
         wallpaper_picker(s);
-        const auto path = swsettings::resolve_shader(s, config, dir);
+        std::filesystem::path path;
+        try {
+            path = resolve(s);
+        } catch (const std::exception&) {
+            // An unresolvable bundled id is reported when the profile is saved or
+            // previewed; the controls simply have no shader metadata to show.
+        }
         shader_parameters(path, s.parameters);
         swui::section("Rendering");
         const auto extension = swlibrary::extension(path);
@@ -1396,7 +1439,13 @@ struct Editor {
         selection.shader = saverDraft.shader;
         selection.parameters = saverDraft.parameters;
         wallpaper_picker(selection, true);
-        const auto path = fs::u8path(selection.shader);
+        std::filesystem::path path;
+        try {
+            path = resolve(selection, true);
+        } catch (const std::exception&) {
+            // An unresolvable bundled id is reported on Apply; the controls just
+            // have no shader metadata to show until it is corrected.
+        }
         shader_parameters(path, selection.parameters);
         swui::section("Rendering");
         swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps, saver_refresh()), swui::render_scale(saverDraft.scale), swui::allow_hdr(saverDraft.allowHDR)});
@@ -1436,7 +1485,7 @@ struct Editor {
             swscope::Notices::Guard scope(notices, swscope::Scope::Library);
             seedLibrary = false;
             libraryLoaded = true;
-            action([&] {library=swlibrary::scan(library_root());seed_library(library);library=swlibrary::scan(library_root());queue_thumbnails(); });
+            action([&] {library=swlibrary::scan(library_root(), shaderCatalog, app_dir());seed_library(library);library=swlibrary::scan(library_root(), shaderCatalog, app_dir());queue_thumbnails(); });
         }
         poll_saver_preview();
         retire_hover_job();

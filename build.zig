@@ -157,6 +157,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "shader_parameters_test", .wide = false },
         .{ .name = "shader_presets_test", .wide = false },
         .{ .name = "shader_output_test", .wide = false },
+        .{ .name = "defaults_config_test", .wide = false },
         .{ .name = "package_metadata_test", .wide = false },
         .{ .name = "cursor_policy_test", .wide = false },
         .{ .name = "parameter_profile_test", .wide = false },
@@ -216,6 +217,10 @@ pub fn build(b: *std.Build) void {
 
     const shaders = b.addInstallDirectory(.{ .source_dir = b.path("shaders"), .install_dir = .bin, .install_subdir = "shaders" });
     b.getInstallStep().dependOn(&shaders.step);
+    // The bundled shader catalogue ships beside the executable, not inside the
+    // shaders directory the runtime resolves payloads from.
+    const catalog = b.addInstallFileWithDir(b.path("shaders/defaults.toml"), .bin, "defaults.toml");
+    b.getInstallStep().dependOn(&catalog.step);
     const fixtures = b.addInstallDirectory(.{ .source_dir = b.path("fixtures"), .install_dir = .bin, .install_subdir = "fixtures" });
     b.getInstallStep().dependOn(&fixtures.step);
 }

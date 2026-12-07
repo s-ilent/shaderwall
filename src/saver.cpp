@@ -33,6 +33,7 @@
 #include "settings_win.h"
 #include "saver_policy.h"
 #include "saver_preview_win.h"
+#include "defaults_config.h"
 #include "parameter_file.h"
 #include "cli.h"
 #include "saver_coord.h"
@@ -186,6 +187,8 @@ struct Output {
     }
 };
 fs::path config_path() { return swsettings::default_path().parent_path() / L"screensaver.toml"; }
+// The shipped catalogue sits beside the executable, not in the user profile.
+fs::path catalog_path() { return shader_source::executable_dir() / L"defaults.toml"; }
 #ifndef SW_SAVER_TEST
 bool open_editor(HWND parent) {
     try {
@@ -244,7 +247,16 @@ void initialize(Output& o, const swsaver::Config& cfg) {
         r->load_text(swsaver::default_shader);
     else {
         try {
-            r->load(fs::u8path(path), cfg.parameters);
+            if (swsettings::is_bundled(path)) {
+                // Resolve the catalogue id against the install this build runs
+                // from, so a bundled screensaver follows shipped updates.
+                const auto catalog = swdefaults::load_optional(catalog_path());
+                if (!catalog.warning.empty()) diagnostic(std::runtime_error(catalog.warning));
+                const auto payload = swdefaults::find(catalog.config, swsettings::bundled_id(path), shader_source::executable_dir());
+                if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(path)));
+                r->load(payload, cfg.parameters);
+            } else
+                r->load(fs::u8path(path), cfg.parameters);
         } catch (const std::exception& e) {
             diagnostic(e);
             r->load_text(swsaver::default_shader);
@@ -490,8 +502,20 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                 c.allowHDR = IsDlgButtonChecked(w, IDC_ENABLE_HDR) == BST_CHECKED;
                 c.packedHDR = IsDlgButtonChecked(w, IDC_PACKED_HDR) == BST_CHECKED;
                 swsaver::validate(c);
-                if (!c.shader.empty() && !fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected shader file does not exist");
-                swparam::validate_file_overrides(fs::u8path(c.shader), c.parameters);
+                // A bundled id is checked against the install catalogue; a path
+                // must exist so the saver never starts on a missing file.
+                auto resolved = c.shader;
+                if (!resolved.empty()) {
+                    if (swsettings::is_bundled(resolved)) {
+                        const auto catalog = swdefaults::load(catalog_path());
+                        const auto* entry = catalog.find(swsettings::bundled_id(resolved));
+                        if (!entry) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(resolved)));
+                        resolved = catalog.payload(*entry, shader_source::executable_dir()).u8string();
+                    }
+                    const auto file = fs::u8path(resolved);
+                    if (!fs::is_regular_file(file)) throw std::runtime_error("Selected shader file does not exist");
+                    swparam::validate_file_overrides(file, c.parameters);
+                }
                 swsettings::atomic_save_bytes(config_path(), swsaver::serialize(c));
                 EndDialog(w, 0);
                 return TRUE;

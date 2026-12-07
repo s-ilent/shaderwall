@@ -62,6 +62,12 @@ inline void validate(const Config& c) {
     if (!swrefresh::valid_fps(c.fps) || !std::isfinite(c.scale) || c.scale < .1 || c.scale > 1) throw std::runtime_error("FPS must be 1..1000 and scale 0.1..1");
     if (!swsettings::utf8(c.shader)) throw std::runtime_error("Invalid shader path");
     if (c.shader.empty()) return;
+    // A bundled reference is an id into the shipped catalogue, so it stays
+    // stable across installs and follows a bundled update like a profile does.
+    if (swsettings::is_bundled(c.shader)) {
+        if (!swsettings::bundled_id_valid(swsettings::bundled_id(c.shader))) throw std::runtime_error("Invalid bundled shader id");
+        return;
+    }
     auto path = std::filesystem::u8path(c.shader);
     auto ext = path.extension().string();
     for (auto& ch : ext)

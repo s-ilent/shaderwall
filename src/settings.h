@@ -1,5 +1,4 @@
 #pragma once
-#include "wallpaper_exposure.h"
 // Portable typed settings; TOML syntax is handled by toml++.
 #include <string>
 #include <sstream>
@@ -7,6 +6,11 @@
 #include <locale>
 #include <set>
 #include <stdexcept>
+#include <cstdint>
+#include <cctype>
+#include <algorithm>
+#include <cstddef>
+#include <string_view>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +21,7 @@
 #include "file_io.h"
 #include "config_toml.h"
 #include "parameter_toml.h"
+#include "wallpaper_exposure.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -66,6 +71,16 @@ inline bool utf8(const std::string& s) {
     }
     return true;
 }
+// Profile syntax: "bundled:<id>" names an entry in the shipped catalogue. The
+// id is resolved on every load, so a bundled shader update reaches existing
+// profiles without rewriting them.
+inline constexpr std::string_view bundled_prefix = "bundled:";
+inline bool is_bundled(std::string_view value) { return value.rfind(bundled_prefix, 0) == 0; }
+inline std::string_view bundled_id(std::string_view value) { return value.substr(bundled_prefix.size()); }
+inline bool bundled_id_valid(std::string_view id) {
+    if (id.empty() || id.size() > 32) return false;
+    return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
 inline void validate(const Settings& s) {
     swparam::validate_overrides(s.parameters);
     if (!swexposure::valid(s.exposureEV)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");
@@ -76,6 +91,9 @@ inline void validate(const Settings& s) {
     (void)swperf::names(s.pauseApps);
     if (!utf8(s.shader) || !utf8(s.monitor) || s.monitor.empty()) throw std::runtime_error("Invalid UTF-8 or control character in settings path/monitor");
     if (s.monitor != "primary" && s.monitor.rfind("\\\\?\\", 0) != 0) throw std::runtime_error("Settings monitor must be primary or a monitor interface path (use --monitor N --save-settings)");
+    // A bundled reference is an id into the shipped catalogue, never a path, so
+    // its charset matches the catalogue's canonical ids.
+    if (is_bundled(s.shader) && !bundled_id_valid(bundled_id(s.shader))) throw std::runtime_error("Invalid bundled shader id: " + std::string(bundled_id(s.shader)));
 }
 // TOML arrays at the storage boundary; the existing editor and CLI still use
 // the same semicolon-delimited executable list internally.
@@ -185,8 +203,23 @@ inline std::string serialize(const Settings& s) {
     return swconfig::serialize(t, max_bytes);
 }
 inline Settings load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "settings file")); }
+// Without a catalogue the historical built-in default is used. The catalogue
+// overload below is what the application and editor call; this one stays for
+// portable tests and for callers that only need path arithmetic.
 inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe) {
     if (s.shader.empty()) return exe / "shaders" / "aurora.hlsl";
+    if (is_bundled(s.shader)) return exe / "shaders" / "aurora.hlsl";
+    auto p = std::filesystem::u8path(s.shader);
+    return p.is_absolute() ? p : (config.parent_path() / p).lexically_normal();
+}
+// `default_shader` is the catalogue payload for this assignment's output mode,
+// or empty when no catalogue was found; empty shader then keeps the built-in.
+inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe, const std::filesystem::path& default_shader, const std::filesystem::path& bundled_shader) {
+    if (s.shader.empty()) return default_shader.empty() ? exe / "shaders" / "aurora.hlsl" : default_shader;
+    if (is_bundled(s.shader)) {
+        if (bundled_shader.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(bundled_id(s.shader)));
+        return bundled_shader;
+    }
     auto p = std::filesystem::u8path(s.shader);
     return p.is_absolute() ? p : (config.parent_path() / p).lexically_normal();
 }

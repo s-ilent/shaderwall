@@ -227,6 +227,7 @@ static bool covered(const Monitor& monitor) {
 }
 #include "occlusion_win.h"
 #include "performance_win.h"
+#include "defaults_config.h"
 #include "renderer.h"
 #include "cursor_win.h"
 #include "multi_controller.h"
@@ -364,8 +365,15 @@ int wmain(int argc, wchar_t** argv) {
         settings.pause = pause;
         settings.recovery = recovery;
         swsettings::validate(settings);
+        // The shipped catalogue decides the built-in default and resolves any
+        // bundled: assignment. A missing or rejected file degrades to the
+        // historical default; it never stops the wallpaper.
+        const auto exeDir = shader_source::executable_dir();
+        const auto shaderCatalog = swdefaults::load_optional(exeDir / L"defaults.toml");
+        if (!shaderCatalog.warning.empty()) std::cerr << shaderCatalog.warning << '\n';
         if (!explicitShader)
-            path = swsettings::resolve_shader(settings, config, shader_source::executable_dir());
+            path = swsettings::resolve_shader(settings, config, exeDir, swdefaults::default_payload(shaderCatalog.config, exeDir, settings.hdr),
+                swsettings::is_bundled(settings.shader) ? swdefaults::find(shaderCatalog.config, swsettings::bundled_id(settings.shader), exeDir) : fs::path{});
         else
             settings.parameters.clear();
         path = fs::absolute(path).lexically_normal();
@@ -400,8 +408,11 @@ int wmain(int argc, wchar_t** argv) {
             if (targetName.empty()) throw std::runtime_error("Selected monitor has no unique interface path; select primary instead");
             if (numericMonitor && select_monitor(displays, targetName) != index) throw std::runtime_error("Selected monitor interface path is ambiguous");
             settings.monitor = fs::path(targetName).u8string();
-            // Empty shader keeps the built-in SDR/HDR default dynamic. Explicit and configured paths become absolute.
-            if (explicitShader || !settings.shader.empty() || printSettings) settings.shader = path.u8string();
+            // Empty shader keeps the shipped default dynamic, and a bundled id
+            // stays an id so it follows the catalogue; only an explicit or
+            // already-configured path becomes absolute. --print-settings reports
+            // the resolved path because it is a diagnostic.
+            if (explicitShader || (!settings.shader.empty() && !swsettings::is_bundled(settings.shader)) || printSettings) settings.shader = path.u8string();
             if (saveSettings) {
                 if (!fs::is_regular_file(path)) throw std::runtime_error("Cannot save missing shader file");
                 (void)shader_source::kind(path);

@@ -40,7 +40,11 @@ def stage(variant, build, out):
     for source in sorted(shader_dir.iterdir()):
         if source.is_file() and source.name not in rp.TEST_SHADERS and source.suffix.lower() in allowed:
             copy(source, target / 'shaders' / source.name)
-    for required in ('aurora.hlsl', 'hdr-aurora.hlsl'):
+    # The catalogue describes the bundled set, so the stage follows it rather
+    # than a hard-coded pair of default shader files.
+    copy(rp.ROOT / rp.CATALOG_SOURCE, target / rp.CATALOG)
+    catalog = rp.read_catalog(rp.ROOT / rp.CATALOG_SOURCE)
+    for required in catalog['files']:
         if not (target / 'shaders' / required).is_file():
             raise ValueError(f'Missing default shader: shaders/{required}')
 

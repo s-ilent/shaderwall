@@ -1,6 +1,7 @@
 #pragma once
 #include "cli.h"
 #include "win_handle.h"
+#include "defaults_config.h"
 #include "resolution_policy.h"
 #include "session_log_win.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
@@ -480,6 +481,15 @@ inline int run(swmulti::Config config, const Options& opts) {
     unsigned totalPresents = 0;
     std::set<std::wstring> warned;
     const auto exeDir = shader_source::executable_dir();
+    // One catalogue read per runtime. A rejected file degrades to the built-in
+    // default for the whole session instead of failing every output.
+    const auto shaderCatalog = swdefaults::load_optional(exeDir / L"defaults.toml");
+    if (!shaderCatalog.warning.empty()) std::cerr << shaderCatalog.warning << '\n';
+    auto resolve_assignment = [&](const swsettings::Settings& settings) {
+        return fs::absolute(swsettings::resolve_shader(settings, opts.config, exeDir, swdefaults::default_payload(shaderCatalog.config, exeDir, settings.hdr),
+                                swsettings::is_bundled(settings.shader) ? swdefaults::find(shaderCatalog.config, swsettings::bundled_id(settings.shader), exeDir) : fs::path{}))
+            .lexically_normal();
+    };
     // At most one stop event, one readiness handle per output and one timer.
     // Reuse the lists rather than allocating on every scheduler wake.
     std::vector<HANDLE> handles;
@@ -491,7 +501,7 @@ inline int run(swmulti::Config config, const Options& opts) {
         p->key = key;
         p->label = label;
         p->adapterBudget = config.adapterBudget;
-        p->path = fs::absolute(swsettings::resolve_shader(settings, opts.config, exeDir)).lexically_normal();
+        p->path = resolve_assignment(settings);
         p->settings = std::move(settings);
         p->automatic = automatic;
         p->attempt = Clock::now();
@@ -639,7 +649,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     }
                     std::vector<fs::path> paths;
                     paths.reserve(targets.size());
-                    for (auto* target : targets) paths.push_back(fs::absolute(swsettings::resolve_shader(*target, opts.config, exeDir)).lexically_normal());
+                    for (auto* target : targets) paths.push_back(resolve_assignment(*target));
                     for (size_t i = 0; i < outputs.size(); ++i) {
                         auto& p = outputs[i];
                         auto* target = targets[i];

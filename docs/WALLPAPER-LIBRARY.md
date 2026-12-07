@@ -4,20 +4,25 @@ The editor keeps a local wallpaper collection at `%LOCALAPPDATA%\ShaderWall\libr
 
 ## Seeding
 
-When the library is empty and the editor starts, it imports the eight bundled HLSL wallpapers from `shaders`:
+The bundled set is described by `defaults.toml`, which ships beside the executable rather than inside the user profile. Each `[[bundled]]` entry names a catalogue id, a file under `shaders` and a title. Adding, renaming or updating a bundled wallpaper therefore edits that one shipped file and the shader sources: no code change and no profile change.
 
-| Title | File |
+An entry is **linked**, not copied. The library folder holds the user's title, the explicit SDR or HDR mode, an optional `thumbnail.rgba`, and a `bundled.txt` recording the catalogue id. The payload is read from the install directory on every scan, so a bundled update appears in the library without rewriting anything, and the library never diverges from the shipped artwork.
+
+| Situation | Behaviour |
 |---|---|
-| Aurora | `aurora.hlsl` |
-| Gradient | `gradient.hlsl` |
-| Static Gradient | `static-gradient.hlsl` |
-| Caustics: Folds | `caustic-folds.hlsl` |
-| Caustics: Jacobian | `caustic-jacobian.hlsl` |
-| Caustics: Voronoi | `caustic-voronoi.hlsl` |
-| Caustics: Basin | `caustic-basin.hlsl` |
-| Aurora HDR | `hdr-aurora.hlsl` |
+| No entry, no marker line | A linked folder is created and `bundled:<id>` is appended to `seeded.txt` |
+| Marker lists the id, or the title is present | Skipped, so a deliberate deletion stays deleted |
+| Pre-existing copy with identical bytes | Converted in place: `bundled.txt` is written and the duplicate payload is removed. Title, mode and thumbnail are kept |
+| Pre-existing copy with different bytes | Left untouched and recorded without linking, so no duplicate card appears and nothing retries forever. Delete the card and its marker line to adopt the linked version |
+| Catalogue id removed, or its file missing | The folder is skipped as malformed; browsing continues |
+
+`seeded.txt` holds one line per offered entry. Older installs wrote bare titles and are still read correctly.
 
 Missing thumbnails are rendered one at a time while the dialog is open, so a fresh install shows images instead of an empty grid. Import failures are reported with the first error.
+
+## Assigning a bundled wallpaper
+
+A profile, or the screensaver, stores `shader = 'bundled:<id>'` for a linked entry and an absolute payload path for a local import. The id is resolved through `defaults.toml` whenever the shader is loaded, so the assignment follows the install: moving the application or updating a bundled shader needs no profile edit. An id that no longer exists is reported on that output and leaves the others running. See [configuration](CONFIGURATION.md) for the schema.
 
 ## Gallery
 

@@ -230,7 +230,18 @@ pub fn build(b: *std.Build) void {
     }
     // Opt-in comparison product. Provision the pinned archive explicitly; no
     // runtime downloads and no changes to the ordinary release allowlist.
+    // Standalone offscreen GPU microbenchmark. No swapchain, composition or controller.
+    const gpu_microbench = b.option(bool, "gpu-microbench", "Build the standalone offscreen GPU microbenchmark") orelse false;
     const dxc_experiment = b.option(bool, "dxc-experiment", "Build the SM6 DXC comparison renderer") orelse false;
+    if (gpu_microbench) {
+        testProgram(b, target, optimize, .{
+            .name = "gpu_microbench",
+            .out_name = "gpu_microbench.exe",
+            .sources = &.{"tests/gpu_microbench.cpp"},
+            .flags = if (dxc_experiment) &.{"-DSW_MICROBENCH_DXC"} else &.{},
+            .extra_libs = &.{"d3d12"},
+        });
+    }
     if (dxc_experiment) {
         product(b, target, optimize, .{
             .name = "ShaderWallD3D12DXC",

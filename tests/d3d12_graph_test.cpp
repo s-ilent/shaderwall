@@ -157,23 +157,35 @@ void debug_errors(sw12::Device& gpu) {
         std::vector<std::max_align_t> storage((n + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
         auto* m = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
         require(q->GetMessage(i, m, &n), "Graph debug message");
-        expect(m->Severity != D3D12_MESSAGE_SEVERITY_ERROR && m->Severity != D3D12_MESSAGE_SEVERITY_CORRUPTION, m->pDescription);
+        expect(m->Severity > D3D12_MESSAGE_SEVERITY_WARNING, m->pDescription);
     }
 }
 }
 int main(int argc, char** argv) {
     try {
-        bool hardware = false, debug = false;
+        bool hardware = false, debug = false, replay = false, gbv = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--hardware")
                 hardware = true;
             else if (arg == "--debug")
                 debug = true;
+            else if (arg == "--graph-replay")
+                replay = true;
+            else if (arg == "--gpu-validation")
+                gbv = debug = true;
             else
                 throw std::runtime_error("Unknown graph test option");
         }
-        sw12::Device gpu(nullptr, !hardware, debug);
+        if (gbv) {
+            ComPtr<ID3D12Debug> layer;
+            require(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)), "Graph debug layer");
+            layer->EnableDebugLayer();
+            ComPtr<ID3D12Debug1> extended;
+            require(layer.As(&extended), "Graph GPU validation");
+            extended->SetEnableGPUBasedValidation(TRUE);
+        }
+        sw12::Device gpu(nullptr, !hardware, debug && !gbv);
         auto p = package();
         auto vsCode = sw12::compile_bytes(swnative::vertexSource, "vs_5_0");
         sw12::Graph12 graph(gpu, side, side, p, vsCode, DXGI_FORMAT_R32G32B32A32_FLOAT);
@@ -184,7 +196,10 @@ int main(int argc, char** argv) {
         UINT64 rowBytes = 0, total = 0;
         gpu.device->GetCopyableFootprints(&desc, 0, 1, 0, &fp, &rows, &rowBytes, &total);
         auto readback = sw12::buffer(gpu, total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
-        sw12::Frame cmd(gpu);
+        std::array<std::unique_ptr<sw12::Frame>, 2> commands{
+            std::make_unique<sw12::Frame>(gpu), std::make_unique<sw12::Frame>(gpu)};
+        std::array<bool, 2> cached{};
+        unsigned replayHits = 0;
         ComPtr<ID3D11Device> dev;
         ComPtr<ID3D11DeviceContext> ctx;
         require(D3D11CreateDevice(hardware ? gpu.adapter.Get() : nullptr, hardware ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "D3D11 graph reference device");
@@ -222,23 +237,37 @@ int main(int argc, char** argv) {
             std::vector<float> pixels11(side * side * 4);
             for (UINT y = 0; y < side; ++y) std::memcpy(pixels11.data() + size_t(y) * side * 4, static_cast<const unsigned char*>(r11.pData) + size_t(y) * r11.RowPitch, side * 16);
             ctx->Unmap(staging.Get(), 0);
-            expect(cmd.begin(gpu), "Graph command slot");
-            auto* list = cmd.list.Get();
-            graph.initialize(list);
-            if (f) sw12::transition(list, output.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            const int query = timing.start(list);
-            expect(query >= 0, "Graph query slot");
-            graph.record(list, f % 2, data, output.rtv.cpu(0), display, {}, {}, nullptr, &timing, query);
-            timing.end(list, query);
-            sw12::transition(list, output.texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
-            src.pResource = output.texture.Get();
-            src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.pResource = readback.Get();
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            dst.PlacedFootprint = fp;
-            list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-            const auto fence = cmd.submit(gpu);
+            const UINT slot = f % 2;
+            auto& cmd = *commands[slot];
+            const bool hit = replay && cached[slot];
+            int query = -1;
+            if (hit) {
+                expect(gpu.completed() >= cmd.last && graph.replay_parity() == slot, "Graph replay parity/fence");
+                graph.refresh_replay(slot, data, display, {}, {});
+                timing.resume_fixed(slot, graph.replay_pass_mask());
+                query = static_cast<int>(slot);
+            } else {
+                expect(cmd.begin(gpu), "Graph command slot");
+                auto* list = cmd.list.Get();
+                graph.initialize(list);
+                if (f) sw12::transition(list, output.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                query = replay ? timing.start_fixed(list, slot) : timing.start(list);
+                expect(query >= 0, "Graph query slot");
+                graph.record(list, f % 2, data, output.rtv.cpu(0), display, {}, {}, nullptr, &timing, query);
+                timing.end(list, query);
+                sw12::transition(list, output.texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+                src.pResource = output.texture.Get();
+                src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                dst.pResource = readback.Get();
+                dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                dst.PlacedFootprint = fp;
+                list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+            } // recording
+            const auto fence = hit ? cmd.replay(gpu) : cmd.submit(gpu);
+            if (hit) ++replayHits;
+            // Frame zero includes initialization and is never reusable.
+            if (replay && f) cached[slot] = true;
             graph.submitted(fence);
             timing.submitted(query, fence, f, 0);
             gpu.wait(fence);
@@ -260,6 +289,7 @@ int main(int argc, char** argv) {
             expect(match, "Graph feedback/mip/channel time mismatch");
         }
         expect(timedFrames == 6 && timedPasses == 18 && timing.rejected == 0, "Graph timestamps missing");
+        if (replay) expect(replayHits == 3, "Expected three feedback replay hits");
         shared_graphs(gpu, vsCode);
         if (debug) debug_errors(gpu);
         std::cout << "D3D12 graph PASS: 6 frames, self/later feedback, current earlier pass, mip sampling, channel time, 1536 component comparisons, 18 pass timings\n";

@@ -54,6 +54,11 @@ struct Timing {
     bool available(UINT index) const noexcept {
         return valid && index < count && !slots[index].fence;
     }
+    // Poll clears the metadata, but replay still resolves the recorded pass pairs.
+    void resume_fixed(UINT index, unsigned passMask) {
+        if (!available(index) || (passMask & ~31u)) throw std::logic_error("Invalid graph replay timestamp slot");
+        slots[index].passMask = passMask;
+    }
     int start_fixed(ID3D12GraphicsCommandList* list, UINT index) {
         if (!available(index)) throw std::logic_error("D3D12 replay timing slot occupied");
         slots[index].passMask = 0;

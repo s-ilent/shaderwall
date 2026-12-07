@@ -212,6 +212,7 @@ struct SingleRenderer {
         std::shared_ptr<Pipeline> pipeline;
         std::shared_ptr<Lut> lut;
         std::shared_ptr<Timing> timing;
+        std::shared_ptr<Graph12> graph;
     };
     std::array<Recorded, Surface::count> recorded{};
     static bool replay_requested() noexcept {
@@ -219,6 +220,11 @@ struct SingleRenderer {
         return GetEnvironmentVariableW(L"SHADERWALL_D3D12_REPLAY", value, 2) == 1 && value[0] == L'1';
     }
     bool replayEnabled = replay_requested();
+    bool graphReplayEnabled = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_GRAPH_REPLAY", value, 2) == 1 && value[0] == L'1';
+    }();
+    uint64_t graphReplayRecords = 0, graphReplayHits = 0, graphReplayFallbacks = 0;
     uint64_t replayRecords = 0, replayHits = 0, replayFallbacks = 0;
     Profile profile;
     void discard_recorded() {
@@ -284,6 +290,9 @@ struct SingleRenderer {
         std::wcout << L"D3D12 experimental adapter: " << desc.Description << L'\n';
     }
     ~SingleRenderer() {
+        if (graphReplayEnabled && (graphReplayRecords || graphReplayHits || graphReplayFallbacks))
+            std::cout << "D3D12 graph replay: recorded=" << graphReplayRecords << " reused=" << graphReplayHits
+                      << " fallback=" << graphReplayFallbacks << '\n';
         profile.report();
         try {
             if (submittedWork) gpu.wait(gpu.signal());
@@ -716,8 +725,11 @@ struct SingleRenderer {
         auto* back = offscreen ? offscreen->texture.Get() : chain->buffers[index].Get();
         const bool bake = lut && !lut->baked;
         const bool timed = timing && timing->valid && phase >= 0;
-        const bool cacheable = replayEnabled && !graph && pipeline && !bake && (!timed || timing->available(index));
-        const ReplayKey key{pipeline.get(), lut.get(), timed ? timing.get() : nullptr, back};
+        const bool queryAvailable = !timed || timing->available(index);
+        const bool graphCandidate = graph && graph_replay_eligible(graphReplayEnabled, graph->replay_initialized(), bake, queryAvailable);
+        const bool cacheable = graphCandidate || (replayEnabled && !graph && pipeline && !bake && queryAvailable);
+        const ReplayKey key{pipeline.get(), lut.get(), timed ? timing.get() : nullptr, back,
+            graph.get(), graph ? graph->replay_parity() : 0u};
         auto& cache = recorded[index];
         const bool reuse = cacheable && cache.policy.matches(key);
         uint64_t recordStart = 0;
@@ -726,7 +738,13 @@ struct SingleRenderer {
             // Check before writing the mapped upload memory, not just at submit.
             if (!frame.executable || !replay_ready(gpu.completed(), frame.last, frame.recording, frame.dead))
                 throw std::runtime_error("D3D12 replay submitted without a free slot");
-            update_native_constants(index, data);
+            if (graph) {
+                const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
+                graph->refresh_replay(index, input, displayInfo, values, cursor);
+                if (timed) timing->resume_fixed(index, graph->replay_pass_mask());
+            } else {
+                update_native_constants(index, data);
+            }
         } else {
             const auto beginStart = Profile::now();
             if (!frame.begin(gpu)) throw std::runtime_error("D3D12 frame submitted without a free slot");
@@ -737,6 +755,7 @@ struct SingleRenderer {
             if (cacheable) {
                 // Retain before recording/ExecuteCommandLists, even on failure.
                 cache.pipeline = pipeline;
+                cache.graph = graph;
                 cache.lut = lut;
                 if (timed) cache.timing = timing;
             } else {
@@ -748,7 +767,7 @@ struct SingleRenderer {
             if (bake) baker->record(list, *lut);
             transition(list, back, resting, D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (graph) graph->initialize(list);
-            if (graph && timed) slot = timing->start(list);
+            if (graph && timed) slot = cacheable ? timing->start_fixed(list, index) : timing->start(list);
             if (graph) {
                 const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
                 graph->record(list, index, input, view, displayInfo, values, cursor, lut.get(), timing.get(), slot);
@@ -790,15 +809,24 @@ struct SingleRenderer {
             throw;
         }
         if (cacheable) {
-            if (reuse)
-                ++replayHits;
-            else {
+            if (reuse) {
+                if (graph)
+                    ++graphReplayHits;
+                else
+                    ++replayHits;
+            } else {
                 cache.policy.recorded(key);
-                ++replayRecords;
+                if (graph)
+                    ++graphReplayRecords;
+                else
+                    ++replayRecords;
             }
         } else {
             leases.submitted(index, last);
-            if (replayEnabled) ++replayFallbacks;
+            if (graph && graphReplayEnabled)
+                ++graphReplayFallbacks;
+            else if (replayEnabled)
+                ++replayFallbacks;
         }
         if (graph) graph->submitted(last);
         if (bake) {

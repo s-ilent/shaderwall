@@ -1,5 +1,6 @@
 #pragma once
 #include "d3d12_graph_texture.h"
+#include "d3d12_graph_replay_policy.h"
 #include "d3d12_root11.h"
 #include "d3d12_dirty_upload_win.h"
 #include "shader_container.h"
@@ -138,7 +139,7 @@ class Graph12 {
     unsigned char* mapped = nullptr;
     uint32_t frame = 0;
     float origin = 0;
-    bool initialized = false;
+    bool initialized = false, hasHistory = false;
     GraphBudget budget;
     void prepare_mips(GraphTexture& tex, const std::string& vs) {
         if (tex.levels == 1) return;
@@ -221,6 +222,7 @@ class Graph12 {
             if (p.id < 4) {
                 auto& b = buffers[p.id];
                 b.history = plan[p.id].history;
+                hasHistory |= b.history;
                 const auto x = swp::extent(w, p.scale, p.width), y = swp::extent(h, p.scale, p.height);
                 for (UINT i = 0; i < (b.history ? 2u : 1u); ++i) {
                     budget.add(x, y, swp::bytes_per_pixel(p.format), 1, plan[p.id].mips);
@@ -311,6 +313,21 @@ class Graph12 {
         for (auto& a : assets)
             if (a) a->collect(completed);
     }
+    bool replay_initialized() const noexcept { return initialized; }
+    unsigned replay_parity() const noexcept { return graph_replay_parity(hasHistory, frame); }
+    unsigned replay_pass_mask() const noexcept {
+        unsigned mask = 0;
+        for (unsigned i = 0; i < ids.size(); ++i)
+            if (ids[i]) mask |= 1u << i;
+        return mask;
+    }
+    // A null list is a constants-only update for a matching, already-recorded
+    // slot/parity. The caller must have verified the cache key and slot fence.
+    void refresh_replay(UINT slot, swgraph::Frame input, const swcolor::DisplayInfo& display,
+        const std::vector<swparam::Slot>& values, swparam::Cursor cursor) {
+        if (!initialized) throw std::logic_error("Uninitialized graph replay");
+        record(nullptr, slot, input, {}, display, values, cursor, nullptr);
+    }
     void record(ID3D12GraphicsCommandList* list, UINT slot, swgraph::Frame input, D3D12_CPU_DESCRIPTOR_HANDLE image,
         const swcolor::DisplayInfo& display, const std::vector<swparam::Slot>& values, swparam::Cursor cursor, const Lut* lut, Timing* timing = nullptr, int query = -1) {
         if (frame == 0) {
@@ -352,14 +369,14 @@ class Graph12 {
                     t = assets[c.index].get();
                 if (t) {
                     if (t == dest) throw std::logic_error("Graph feedback read/write alias");
-                    gpu.device->CopyDescriptorsSimple(1, descriptors.cpu(base + i), t->srv.cpu(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                    if (list) gpu.device->CopyDescriptorsSimple(1, descriptors.cpu(base + i), t->srv.cpu(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
                     channels.resolution[i][0] = float(t->w);
                     channels.resolution[i][1] = float(t->h);
                     channels.resolution[i][2] = 1;
-                } else
+                } else if (list)
                     null_srv(base + i);
             }
-            for (UINT i = 0; i < 2; ++i) {
+            for (UINT i = 0; list && i < 2; ++i) {
                 if (p.binding.lut && lut && p.binding.lutSlot == 8 + i) {
                     D3D12_SHADER_RESOURCE_VIEW_DESC d{};
                     d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -380,6 +397,10 @@ class Graph12 {
             constantUploads.write(mapped, slot, p.id, 3, values.data(), values.size() * sizeof(swparam::Slot));
             constantUploads.write(mapped, slot, p.id, 4, &passCursor, sizeof(passCursor));
             constantUploads.write(mapped, slot, p.id, 5, &display, sizeof(display));
+            if (!list) {
+                if (dest) dest->time = input.t;
+                continue;
+            }
             if (dest) graph_transition(list, dest->texture.Get(), 0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
             ID3D12DescriptorHeap* heaps[]{descriptors.heap.Get(), samplers.heap.Get()};
             list->SetDescriptorHeaps(2, heaps);

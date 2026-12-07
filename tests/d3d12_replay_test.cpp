@@ -66,6 +66,7 @@ int main(int argc, char** argv) {
             sw12::SingleRenderer b(nullptr, 64, 64, 64, 64, true, swcolor::SurfaceFormat::SDR8, owner, false, {}, true);
             a.replayEnabled = false;
             b.replayEnabled = true;
+            a.graphReplayEnabled = b.graphReplayEnabled = false;
             const std::string animated = R"(// @shaderwall param float level .25 0 1 "Level"
 void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,p.x/iResolution.x,1);})";
             a.load_text(animated);
@@ -168,6 +169,27 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,p.x/iResoluti
             compare(0, -1);
             compare(1, -1);
             expect(b.replayFallbacks == beforeGraph + 2 && b.replayRecords == hdrRecords, "Graph unexpectedly used single-pass replay");
+            // Non-history graph: a single offscreen slot can replay every frame.
+            b.graphReplayEnabled = true;
+            a.load_prepared(graph);
+            b.load_prepared(graph);
+            for (uint32_t i = 0; i < 8; ++i) compare(i, -1);
+            expect(b.graphReplayFallbacks == 1 && b.graphReplayRecords == 1 && b.graphReplayHits == 6,
+                "Graph replay initialization or cache hits wrong");
+            // New graph with self feedback: one offscreen slot alternates parity,
+            // so every eligible execution must record, never reuse the wrong target.
+            graph.graphPackage.passes[0].channels[0] = {1, 0, 0, 0};
+            const char* feedback = "Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0))*.5+float4(.125,0,0,.5);}";
+#ifdef SW_DXC_EXPERIMENT
+            graph.graphPackage.passes[0].code = swdxc::runtime().compile(feedback, "ps_6_0");
+#else
+            graph.graphPackage.passes[0].code = sw12::compile_bytes(feedback, "ps_5_0");
+#endif
+            a.load_prepared(graph);
+            b.load_prepared(graph);
+            for (uint32_t i = 0; i < 8; ++i) compare(i, -1);
+            expect(b.graphReplayHits == 6 && b.graphReplayRecords == 8 && b.graphReplayFallbacks == 2,
+                "Feedback parity mismatch reused a stale list");
             a.load_text("void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}");
             b.load_text("void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}");
             compare(0, -1);

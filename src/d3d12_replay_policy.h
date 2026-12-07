@@ -9,8 +9,10 @@ struct ReplayKey {
     const void* lut = nullptr;
     const void* timing = nullptr; // null for an uninstrumented list
     const void* target = nullptr;
+    const void* graph = nullptr;
+    unsigned parity = 0;
     bool operator==(const ReplayKey& b) const noexcept {
-        return pipeline == b.pipeline && lut == b.lut && timing == b.timing && target == b.target;
+        return pipeline == b.pipeline && lut == b.lut && timing == b.timing && target == b.target && graph == b.graph && parity == b.parity;
     }
 };
 inline bool replay_ready(uint64_t completed, uint64_t last, bool recording, bool dead) noexcept {

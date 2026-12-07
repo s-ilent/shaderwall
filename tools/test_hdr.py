@@ -32,8 +32,11 @@ class HDRTests(unittest.TestCase):
             wrapped = c.wrap(source, 'glsl')
             self.assertIn('uint preview; uint _encoding; uint _lutDomain; uint _wallpaperExposureBits;', wrapped)
             self.assertIn('iDisplay._encoding', wrapped)
-        self.assertIn('iDisplay._lutDomain', (ROOT/'src/color_lut_win.h').read_text())
-        self.assertNotIn('iDisplay._encoding', (ROOT/'src/color_lut_win.h').read_text())
+        # The baker shader source lives beside the win32 baker rather than inside it since the
+        # LUT source was extracted for the D3D12 path, so the intent is checked across both.
+        baker = (ROOT/'src/color_lut_win.h').read_text() + (ROOT/'src/color_lut_source.h').read_text()
+        self.assertIn('iDisplay._lutDomain', baker)
+        self.assertNotIn('iDisplay._encoding', baker)
 
     def test_pq_presentation(self):
         for source in (SDR, '// @shaderwall encoding linear\n' + SDR, SOURCE):

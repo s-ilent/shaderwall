@@ -11,6 +11,7 @@
 #include "config_toml.h"
 #include "file_io.h"
 #include "shader_formats.h"
+#include "utf8_path.h"
 #include <algorithm>
 #include <filesystem>
 #include <stdexcept>
@@ -54,7 +55,7 @@ struct Config {
         return nullptr;
     }
     const std::string& default_id(bool hdr) const { return hdr ? defaultHdr : defaultSdr; }
-    std::filesystem::path payload(const Entry& e, const std::filesystem::path& exe) const { return exe / "shaders" / std::filesystem::u8path(e.file); }
+    std::filesystem::path payload(const Entry& e, const std::filesystem::path& exe) const { return exe / "shaders" / std::filesystem::path(swutf8::widen(e.file)); }
 };
 // Used when the shipped file is missing or unusable: the historical single
 // default, so the desktop still draws without a catalogue.

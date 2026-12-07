@@ -2,6 +2,7 @@
 // Product adapter over the portable notices and footer. ShaderWall names five
 // scopes; the generic layer only knows how many there are.
 #include "ui/ui_notices.h"
+#include "utf8_path.h"
 namespace swscope {
 enum class Scope { Desktop,
     Screensaver,
@@ -44,7 +45,7 @@ inline const char* repair_text(Scope scope) noexcept {
 }
 inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
     const swui::FooterWords words{
-        "Unsaved changes", u8"Unsaved changes · Restart required", "Apply to create the profile.", repair_text(scope)};
+        "Unsaved changes", swutf8::bytes(u8"Unsaved changes · Restart required").c_str(), "Apply to create the profile.", repair_text(scope)};
     return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words);
 }
 inline const char* discard_message(Scope scope) noexcept {

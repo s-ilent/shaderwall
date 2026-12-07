@@ -298,7 +298,7 @@ int main() {
         auto* shader = output.renderer->ps.Get();
         auto* renderer = output.renderer.get();
         output.pendingPath = bad.path;
-        output.requestedShader = bad.path.u8string();
+        output.requestedShader = swutf8::path(bad.path);
         bool failed = false;
         try {
             output.switch_shader();
@@ -307,7 +307,7 @@ int main() {
         }
         assert(failed && output.lastGood.get() == previous && output.renderer->ps.Get() == shader && output.path == L"old.hlsl" && output.frame == 17 && output.animation == 5 && !output.renderer->needs_frame());
         output.pendingPath = good.path;
-        output.requestedShader = good.path.u8string();
+        output.requestedShader = swutf8::path(good.path);
         output.switch_shader();
         assert(output.renderer.get() == renderer && output.path == good.path && output.frame == 0 && output.animation == 0 && output.renderer->needs_frame() && output.lastGood->source == shader_source::read(good.path));
     }
@@ -317,7 +317,7 @@ int main() {
         output.lastGood = std::make_unique<shader_source::Loaded>(shader_source::Loaded{shader_source::Kind::Hlsl,
             "// @shaderwall param float gain .5 0 1 \"Gain\"\nvoid mainImage(out float4 c,float2 p){c=float4(swParam_gain,0,0,1);}", {}});
         output.path = L"parameter-test.hlsl";
-        output.settings.shader = output.path.u8string();
+        output.settings.shader = swutf8::path(output.path);
         output.settings.parameters = {{"gain", .25f}};
         output.renderer->load_prepared(*output.lastGood, output.settings.parameters);
         output.frame = 21;

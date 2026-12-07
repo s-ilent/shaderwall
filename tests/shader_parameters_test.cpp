@@ -1,4 +1,5 @@
 #include "authored_color.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 using namespace swparam;
@@ -71,8 +72,8 @@ int main() {
     ok(swcolor::authored_color("// @shaderwall hdr\n" + body) == swcolor::AuthoredColor::HDR_linear);
     ok(swcolor::authored_metadata("/* // @shaderwall cursor */\n" + body).schema.empty());
     ok(swcolor::authored_metadata("// @shaderwall param float a 1 0 2 \"A\"\n// @shaderwall param bool A false \"B\"\n").schema.parameters.size() == 2);
-    auto quoted = swcolor::authored_metadata(u8"// @shaderwall param bool a true \"日本語 \\\"quoted\\\" \\\\ slash\"\r\n");
-    ok(quoted.schema.parameters[0].label == u8"日本語 \"quoted\" \\ slash");
+    auto quoted = swcolor::authored_metadata(swutf8::bytes(u8"// @shaderwall param bool a true \"日本語 \\\"quoted\\\" \\\\ slash\"\r\n"));
+    ok(quoted.schema.parameters[0].label == swutf8::bytes(u8"日本語 \"quoted\" \\ slash"));
     ok(swcolor::authored_metadata("// @shaderwall param float a \\\n1 0 2 \"A\"\n").schema.parameters.size() == 1);
     rejects([&] { (void)swcolor::authored_description("// @shaderwall cursor\n" + body); });
     rejects([&] { (void)swcolor::authored_description("// @shaderwall param bool a true \"A\"\n" + body); });

@@ -1,4 +1,5 @@
 #include "saver_policy.h"
+#include "utf8_path.h"
 #include <iostream>
 #include <stdexcept>
 using namespace swsaver;
@@ -32,18 +33,18 @@ int main() {
     ok(c.fps == 30 && c.scale == .25 && !c.allowHDR);
     ok(serialize(parse(serialize(c))) == serialize(c));
 #ifdef _WIN32
-    c.shader = u8"C:\\shaders\\\u65e5\u672c.hlsl";
+    c.shader = swutf8::bytes(u8"C:\\shaders\\\u65e5\u672c.hlsl");
 #else
-    c.shader = u8"/shaders/\u65e5\u672c.hlsl";
+    c.shader = swutf8::bytes(u8"/shaders/\u65e5\u672c.hlsl");
 #endif
     c.parameters = {{"gain", .5f}, {"enabled", true}};
     ok(same(c, parse(serialize(c))));
     c.parameters.clear();
     ok(parse(serialize(c)).shader == c.shader);
     ok(!parse(serialize(c)).allowHDR);
-    c.shader = std::filesystem::u8path(c.shader).replace_extension(".swp").u8string();
+    c.shader = swutf8::path(std::filesystem::path(swutf8::widen(c.shader)).replace_extension(".swp"));
     ok(parse(serialize(c)).shader == c.shader);
-    c.shader = std::filesystem::u8path(c.shader).replace_extension(".glsl").u8string();
+    c.shader = swutf8::path(std::filesystem::path(swutf8::widen(c.shader)).replace_extension(".glsl"));
     rejects([&] { serialize(c); });
     ok(parse(serialize(Config{})).shader.empty() && parse(serialize(Config{})).allowHDR);
     for (const std::string s : {"", "version=1\n", "version=3\n", "version=2\nfps=0\n", "version=2\nfps=nan\n", "version=2\nscale=2\n", "version=2\nhdr=yes\n", "version=2\nhdr=true\nhdr=false\n", "version=2\nunknown=x\n", "version=2\nshader='relative.hlsl'\n", "version=2\nshader='a.glsl'\n", "version=2\nshader='bad\tpath'\n", "version=2\nsdr_shader=''\n", "version=2\nhdr_shader=''\n", "version=2\nshader=''\nshader=''\n"}) rejects([&] { parse(s); });

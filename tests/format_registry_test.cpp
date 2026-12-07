@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include "utf8_path.h"
 #include "defaults_config.h"
 #include "editor_model.h"
 #include "parameter_file.h"
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
             bool accepted = true;
             try {
                 swsaver::Config c;
-                c.shader = (fs::current_path() / (std::string("wallpaper") + ext)).u8string();
+                c.shader = swutf8::path(fs::current_path() / (std::string("wallpaper") + ext));
                 swsaver::validate(c);
             } catch (const std::exception&) {
                 accepted = false;
@@ -112,7 +113,7 @@ int main(int argc, char** argv) {
         const auto entries = read_catalogue(dir / "defaults.toml");
         expect(!entries.empty(), "catalogue is empty");
         for (const auto& e : entries) {
-            const auto ext = fs::path(e.file).extension().u8string();
+            const auto ext = swutf8::path(fs::path(e.file).extension());
             expect(swformat::has(ext, swformat::Catalogue), "catalogue entry uses a non-catalogue format: " + e.id);
             expect(sweditor::supported(fs::path(e.file)), "catalogue entry is not selectable in the editor: " + e.id);
             expect(fs::is_regular_file(dir / e.file), "catalogue entry payload is missing: " + e.id);

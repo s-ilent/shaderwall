@@ -11,6 +11,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <filesystem>
+#include "utf8_path.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -278,7 +279,7 @@ void initialize(Output& o, const swsaver::Config& cfg) {
                 if (payload.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(path)));
                 r->load(payload, cfg.parameters);
             } else
-                r->load(fs::u8path(path), cfg.parameters);
+                r->load(fs::path(swutf8::widen(path)), cfg.parameters);
         } catch (const std::exception& e) {
             diagnostic(e);
             r->load_text(swsaver::default_shader);
@@ -475,7 +476,7 @@ std::wstring edit(HWND w, int id) {
     return s;
 }
 void populate(HWND w, const swsaver::Config& c) {
-    SetDlgItemTextW(w, IDC_SHADER, fs::u8path(c.shader).c_str());
+    SetDlgItemTextW(w, IDC_SHADER, swutf8::widen(c.shader).c_str());
     SetDlgItemTextW(w, IDC_FPS, std::to_wstring(c.fps).c_str());
     SetDlgItemTextW(w, IDC_SCALE, std::to_wstring(c.scale).c_str());
     CheckDlgButton(w, IDC_ENABLE_HDR, c.allowHDR ? BST_CHECKED : BST_UNCHECKED);
@@ -510,7 +511,7 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             case IDC_BROWSE_SHADER: browse(w, IDC_SHADER); return TRUE;
             case IDOK: {
                 swsaver::Config c;
-                c.shader = fs::path(edit(w, IDC_SHADER)).u8string();
+                c.shader = swutf8::path(fs::path(edit(w, IDC_SHADER)));
                 const auto* previous = reinterpret_cast<const swsaver::Config*>(GetWindowLongPtrW(w, DWLP_USER));
                 if (previous && c.shader == previous->shader) c.parameters = previous->parameters;
                 c.fps = swcli::number(edit(w, IDC_FPS));
@@ -526,9 +527,9 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                         const auto catalog = swdefaults::load(catalog_path());
                         const auto* entry = catalog.find(swsettings::bundled_id(resolved));
                         if (!entry) throw std::runtime_error("Unknown bundled shader id: " + std::string(swsettings::bundled_id(resolved)));
-                        resolved = catalog.payload(*entry, install_root()).u8string();
+                        resolved = swutf8::path(catalog.payload(*entry, install_root()));
                     }
-                    const auto file = fs::u8path(resolved);
+                    const auto file = fs::path(swutf8::widen(resolved));
                     if (!fs::is_regular_file(file)) throw std::runtime_error("Selected shader file does not exist");
                     swparam::validate_file_overrides(file, c.parameters);
                 }

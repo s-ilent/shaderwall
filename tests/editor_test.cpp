@@ -1,4 +1,5 @@
 #include "../src/editor_model.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 int main(int argc, char** argv) {
@@ -92,7 +93,7 @@ int main(int argc, char** argv) {
     check(!supported("foo.exe"));
     check(!supported("foo"));
     if (argc != 2) throw std::runtime_error("Pass an unused test file path");
-    auto p = fs::u8path(argv[1]);
+    auto p = fs::path(swutf8::widen(argv[1]));
     if (fs::exists(p)) throw std::runtime_error("Test temp file already exists");
     check(!snapshot(p));
     check(!swfile::regular_file(p));

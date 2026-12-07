@@ -42,6 +42,11 @@ class VerificationTests(unittest.TestCase):
             self.assertFalse(v.cppcheck())
         self.assertEqual(v.results[-1]['status'], 'FAIL')
 
+    def test_cppcheck_selects_cxx23(self):
+        with patch.object(v, 'which', return_value='cppcheck'), patch.object(v, 'run', return_value=completed()) as run:
+            self.assertTrue(v.cppcheck())
+        self.assertIn('--std=c++23', run.call_args.args[0])
+
     def test_cppcheck_missing(self):
         with patch.object(v, 'which', return_value=None):
             self.assertTrue(v.cppcheck())  # optional audit tool
@@ -60,6 +65,8 @@ class VerificationTests(unittest.TestCase):
                 db = json.loads(v.compile_database().read_text(encoding='utf-8'))
             self.assertEqual(db[0]['arguments'][-1], str(unit))
             self.assertIn('/utf-8', db[0]['arguments'])
+            self.assertIn('/clang:-std=c++23', db[0]['arguments'])
+            self.assertNotIn(v.MSVC_STD, db[0]['arguments'])
             self.assertIn(v.EDITOR_ONLY, db[0]['arguments'])
             self.assertNotIn('command', db[0])
 

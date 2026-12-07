@@ -27,7 +27,11 @@ SRC = ROOT / 'src'
 TESTS = ROOT / 'tests'
 IMGUI = ROOT / 'third_party' / 'imgui'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
-CXX = '/std:c++17 /EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
+MSVC_STD = os.environ.get('SHADERWALL_MSVC_STD', '/std:c++23preview')
+if MSVC_STD not in ('/std:c++23preview', '/std:c++23'):
+    raise ValueError('SHADERWALL_MSVC_STD must select C++23')
+CLANG_STD = '/clang:-std=c++23'
+CXX = '/EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00'
 INCLUDES = ['/I', 'src', '/I', 'third_party\\imgui']
 EDITOR_ONLY = '/DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD'
 # Subprocess-per-unit stages are limited rather than unbounded: build.cmd already
@@ -203,7 +207,7 @@ def syntax():
     def check(unit):
         # /Zs is syntax only, so concurrent cl instances write no objects and
         # cannot clobber each other.
-        args = [cl, '/nologo', '/Zs'] + CXX.split() + INCLUDES
+        args = [cl, '/nologo', '/Zs', MSVC_STD] + CXX.split() + INCLUDES
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args.append(str(unit))
@@ -225,7 +229,7 @@ def compile_database():
     out.mkdir(exist_ok=True)
     entries = []
     for unit in translation_units():
-        args = ['clang-cl', '/nologo'] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui']
+        args = ['clang-cl', '/nologo', CLANG_STD] + CXX.split() + ['-I', 'src', '-I', 'third_party/imgui']
         if unit.name == 'settings_editor.cpp':
             args.append(EDITOR_ONLY)
         args += ['-c', str(unit)]
@@ -351,7 +355,7 @@ def cppcheck():
         record('cppcheck', 'UNAVAILABLE', 'cppcheck not on PATH')
         return True
     args = [tool, '--enable=warning,performance,portability', '--inline-suppr', '--quiet',
-            '--std=c++17', '--platform=win64', f'-I{ROOT / "src"}', f'-I{ROOT / "third_party" / "imgui"}',
+            '--std=c++23', '--platform=win64', f'-I{ROOT / "src"}', f'-I{ROOT / "third_party" / "imgui"}',
             '--template={file}:{line}: {severity}: {message}']
     args += [str(u) for u in translation_units()]
     proc = run(args, timeout=1800)
@@ -372,7 +376,7 @@ def msvc_analyze():
     units = [ROOT / 'src' / 'main.cpp', ROOT / 'src' / 'saver.cpp']
 
     def check(unit):
-        args = [cl, '/nologo', '/analyze', '/W4', '/Zs'] + CXX.split() + INCLUDES + [str(unit)]
+        args = [cl, '/nologo', '/analyze', '/W4', '/Zs', MSVC_STD] + CXX.split() + INCLUDES + [str(unit)]
         proc = run(args, timeout=2400)
         text = proc.stdout + proc.stderr
         warnings = [line for line in text.splitlines() if re.search(r'\bwarning C\d+', line)]
@@ -400,7 +404,7 @@ def sanitizer():
     with tempfile.TemporaryDirectory(prefix='sw-asan-') as probe:
         src = Path(probe) / 'probe.cpp'
         src.write_text('int main(){return 0;}\n', encoding='utf-8')
-        proc = run([clang, '/nologo', '/std:c++17', '/MTd', '-fsanitize=address', str(src), f'/Fe:{Path(probe) / "probe.exe"}'], cwd=probe)
+        proc = run([clang, '/nologo', CLANG_STD, '/MTd', '-fsanitize=address', str(src), f'/Fe:{Path(probe) / "probe.exe"}'], cwd=probe)
     if proc.returncode != 0:
         record('asan', 'SKIP', 'clang-cl cannot link an ASan binary in this environment')
         return True

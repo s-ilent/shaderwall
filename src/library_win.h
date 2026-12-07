@@ -1,6 +1,7 @@
 #pragma once
 // Included only by the nonresident settings editor, after shader_source/renderer.
 #include "library_model.h"
+#include "utf8_path.h"
 #include "shader_compiler.h"
 #include <future>
 namespace swlibrary {
@@ -9,7 +10,7 @@ inline std::string new_id() {
     if (FAILED(CoCreateGuid(&id))) throw std::runtime_error("Cannot create library ID");
     wchar_t b[40]{};
     if (!StringFromGUID2(id, b, 40)) throw std::runtime_error("Cannot format library ID");
-    return fs::path(b).u8string();
+    return swutf8::path(fs::path(b));
 }
 inline std::string compiler_log(const fs::path& p) {
     try {

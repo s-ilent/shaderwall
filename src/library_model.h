@@ -1,6 +1,7 @@
 #pragma once
 // Editor-only local library. No graphics, compiler, or Windows dependency.
 #include "settings.h"
+#include "utf8_path.h"
 #include "defaults_config.h"
 #include "payload_history.h"
 #include "package.h"
@@ -12,7 +13,7 @@ namespace swlibrary {
 namespace fs = std::filesystem;
 constexpr size_t maxEntries = 2048, maxSource = 8u * 1024u * 1024u, thumbWidth = 320, thumbHeight = 180, thumbBytes = thumbWidth * thumbHeight * 4;
 inline std::string extension(const fs::path& p) {
-    auto s = p.extension().u8string();
+    auto s = swutf8::path(p.extension());
     for (auto& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return s;
@@ -159,7 +160,7 @@ inline bool linked_id(const fs::path& folder, std::string& id) {
 // A payload whose filename marks it as a retired copy. Scan ignores it, so it
 // never becomes a second card.
 inline bool retired_payload(const fs::path& payload) {
-    return payload.filename().u8string().rfind(retired_prefix, 0) == 0;
+    return swutf8::path(payload.filename()).rfind(retired_prefix, 0) == 0;
 }
 // The retired copy of a payload, if exactly one exists. Used to keep a saved path
 // resolvable when an adoption was interrupted after the rename but before the
@@ -168,7 +169,7 @@ inline fs::path retired_payload_file(const fs::path& folder) {
     fs::path found;
     std::error_code ec;
     for (const auto& item : fs::directory_iterator(folder, ec)) {
-        const auto name = item.path().filename().u8string();
+        const auto name = swutf8::path(item.path().filename());
         if (name.rfind(retired_prefix, 0) != 0) continue;
         const auto ext = extension(item.path());
         if (ext != ".hlsl" && ext != ".dxbc" && ext != ".swp") continue;
@@ -244,7 +245,7 @@ inline void adopt(const Adoption& candidate) {
     const auto marker = candidate.folder / "bundled.txt";
     if (ordinary(marker)) throw std::runtime_error("Library entry is already linked");
     if (candidate.retired.empty()) throw std::runtime_error("Adoption requires the previous payload");
-    const auto aside = candidate.retired.parent_path() / (std::string(retired_prefix) + candidate.retired.filename().u8string());
+    const auto aside = candidate.retired.parent_path() / (std::string(retired_prefix) + swutf8::path(candidate.retired.filename()));
     std::error_code ec;
     if (ordinary(aside)) throw std::runtime_error("Previous wallpaper copy is already retired");
     fs::rename(candidate.retired, aside, ec);
@@ -255,7 +256,7 @@ inline void adopt(const Adoption& candidate) {
         // Put the payload back so the entry keeps rendering with its old copy.
         std::error_code restore;
         fs::rename(aside, candidate.retired, restore);
-        if (restore) throw std::runtime_error("Adoption failed and the previous copy could not be restored: " + aside.u8string());
+        if (restore) throw std::runtime_error("Adoption failed and the previous copy could not be restored: " + swutf8::path(aside));
         throw;
     }
 }
@@ -278,7 +279,7 @@ inline void repair_adoption(const fs::path& folder) {
         const auto payload = payload_file(folder);
         if (!payload.empty()) {
             std::error_code ec;
-            const auto aside = payload.parent_path() / (std::string(retired_prefix) + payload.filename().u8string());
+            const auto aside = payload.parent_path() / (std::string(retired_prefix) + swutf8::path(payload.filename()));
             if (!ordinary(aside)) fs::rename(payload, aside, ec);
         }
         return;
@@ -425,7 +426,7 @@ inline std::vector<Entry> scan(const fs::path& root, const swdefaults::Config& c
     size_t seen = 0;
     for (const auto& item : fs::directory_iterator(root)) {
         if (++seen > maxEntries) throw std::runtime_error("Wallpaper library directory limit exceeded");
-        if (!valid_id(item.path().filename().u8string()) || !fs::is_directory(item.symlink_status())) continue;
+        if (!valid_id(swutf8::path(item.path().filename())) || !fs::is_directory(item.symlink_status())) continue;
         try {
             out.push_back(entry(item.path(), catalog, exe));
         } catch (const std::exception&) { /* Ignore incomplete or malformed entries. */
@@ -445,7 +446,7 @@ inline std::vector<Entry> scan(const fs::path& root) {
     size_t seen = 0;
     for (const auto& item : fs::directory_iterator(root)) {
         if (++seen > maxEntries) throw std::runtime_error("Wallpaper library directory limit exceeded");
-        if (!valid_id(item.path().filename().u8string()) || !fs::is_directory(item.symlink_status())) continue;
+        if (!valid_id(swutf8::path(item.path().filename())) || !fs::is_directory(item.symlink_status())) continue;
         try {
             out.push_back(entry(item.path()));
         } catch (const std::exception&) { /* Ignore incomplete or malformed entries. */

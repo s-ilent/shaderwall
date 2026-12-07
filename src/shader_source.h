@@ -6,6 +6,7 @@
 #include <string_view>
 #include <d3d11shader.h>
 #include "file_io.h"
+#include "utf8_path.h"
 #include "package.h"
 #include "shader_compiler.h"
 #include "shader_formats.h"
@@ -208,7 +209,7 @@ inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
         const auto graph = swg::parse_source(s.source);
         // The cache lives beside the compiler's own state, keyed by the wrapped
         // pass source, so a bundled graph compiles once and is reused.
-        const auto stem = path.stem().u8string();
+        const auto stem = swutf8::path(path.stem());
         s.graphPackage = swgc::compile_cached(graph, std::string(stem.begin(), stem.end()), graph_cache_dir(), true);
         s.hasGraph = true;
         check_cancel(stop);

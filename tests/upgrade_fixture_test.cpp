@@ -6,6 +6,7 @@
 // thumbnails. Upgrading must preserve every compatible piece of user data and
 // make each new bundled shader reachable without destroying the old copies.
 #include "library_model.h"
+#include "utf8_path.h"
 #include "thumbnail_stamp.h"
 #include "parameter_migration.h"
 #include "parameter_file.h"
@@ -73,7 +74,7 @@ struct LegacyLibrary {
 
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
-    const auto root = lib::fs::u8path(argv[1]);
+    const auto root = lib::fs::path(swutf8::widen(argv[1]));
     if (lib::fs::exists(root)) return 2;
     struct Cleanup {
         lib::fs::path p;
@@ -133,7 +134,7 @@ int main(int argc, char** argv) {
         for (const auto& e : after) expect(e.payload.parent_path() == install.shaders);
         // The retired copy survives, so an old absolute assignment keeps working.
         for (const auto& c : candidates) {
-            const auto retired = c.retired.parent_path() / ("retired-" + c.retired.filename().u8string());
+            const auto retired = c.retired.parent_path() / ("retired-" + swutf8::path(c.retired.filename()));
             expect(lib::fs::is_regular_file(retired));
             // The bytes are the ones the payload held before adoption moved it.
             expect(lib::read(retired, lib::maxSource) ==
@@ -278,7 +279,7 @@ int main(int argc, char** argv) {
         const auto& candidate = candidates[0];
         const auto folder = candidate.folder;
         const auto payload = candidate.retired;
-        const auto aside = payload.parent_path() / ("retired-" + payload.filename().u8string());
+        const auto aside = payload.parent_path() / ("retired-" + swutf8::path(payload.filename()));
 
         // State left by a crash after the payload was moved but before the commit:
         // no payload under its old name, no metadata, one retired copy. The folder
@@ -317,7 +318,7 @@ int main(int argc, char** argv) {
         expect(failingCandidates.size() == 2);
         const auto& target = failingCandidates[0];
         // Occupy the retire destination so the rename fails before anything moves.
-        lib::write(target.retired.parent_path() / ("retired-" + target.retired.filename().u8string()), "occupied");
+        lib::write(target.retired.parent_path() / ("retired-" + swutf8::path(target.retired.filename())), "occupied");
         bool rejected = false;
         try {
             lib::adopt(target);

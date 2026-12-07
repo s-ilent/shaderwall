@@ -4,6 +4,7 @@
 #include "multi_settings.h"
 #include "parameter_file.h"
 #include "defaults_config.h"
+#include "utf8_path.h"
 #include <optional>
 namespace sweditor {
 namespace fs = std::filesystem;
@@ -53,7 +54,7 @@ inline void reset_override(Config& c, size_t i) {
     s = c.defaults;
     s.monitor = std::move(id);
 }
-inline bool supported(const fs::path& p) { return swformat::has(swmulti::fold(p.extension().u8string()), swformat::Import); }
+inline bool supported(const fs::path& p) { return swformat::has(swmulti::fold(swutf8::path(p.extension())), swformat::Import); }
 inline void validate_paths(const Config& c, const fs::path& profile, const fs::path& exe, const swdefaults::Config& catalog) {
     swmulti::validate(c);
     auto check = [&](const Settings& s) {
@@ -61,7 +62,7 @@ inline void validate_paths(const Config& c, const fs::path& profile, const fs::p
         // a bundled id must exist in the shipped catalogue.
         const auto bundled = swsettings::is_bundled(s.shader) ? swdefaults::find(catalog, swsettings::bundled_id(s.shader), exe) : fs::path{};
         auto p = swsettings::resolve_shader(s, profile, exe, swdefaults::default_payload(catalog, exe, s.hdr), bundled);
-        if (!supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Missing or unsupported shader: " + p.u8string());
+        if (!supported(p) || !fs::is_regular_file(p)) throw std::runtime_error("Missing or unsupported shader: " + swutf8::path(p));
         swparam::validate_file_overrides(p, s.parameters);
     };
     if (c.all) check(c.defaults);

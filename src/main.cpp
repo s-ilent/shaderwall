@@ -10,6 +10,7 @@
 #include <wtsapi32.h>
 #include <wrl/client.h>
 #include <filesystem>
+#include "utf8_path.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -306,7 +307,7 @@ int wmain(int argc, wchar_t** argv) {
             else if (a == L"--gpu-budget")
                 settings.gpuBudget = swcli::number(value());
             else if (a == L"--pause-apps")
-                settings.pauseApps = fs::path(value()).u8string();
+                settings.pauseApps = swutf8::path(fs::path(value()));
             else if (a == L"--pause-gpu" || a == L"--no-pause-gpu")
                 settings.pauseGpu = a == L"--pause-gpu";
             else if (a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen")
@@ -391,7 +392,7 @@ int wmain(int argc, wchar_t** argv) {
             prefix = b;
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        std::wstring targetName = explicitMonitor ? L"primary" : fs::u8path(settings.monitor).wstring();
+        std::wstring targetName = explicitMonitor ? L"primary" : swutf8::widen(settings.monitor);
         std::vector<Monitor> displays;
         Monitor monitor;
         if (!(saveSettings || printSettings) || numericMonitor) {
@@ -407,12 +408,12 @@ int wmain(int argc, wchar_t** argv) {
         if (saveSettings || printSettings) {
             if (targetName.empty()) throw std::runtime_error("Selected monitor has no unique interface path; select primary instead");
             if (numericMonitor && select_monitor(displays, targetName) != index) throw std::runtime_error("Selected monitor interface path is ambiguous");
-            settings.monitor = fs::path(targetName).u8string();
+            settings.monitor = swutf8::path(fs::path(targetName));
             // Empty shader keeps the shipped default dynamic, and a bundled id
             // stays an id so it follows the catalogue; only an explicit or
             // already-configured path becomes absolute. --print-settings reports
             // the resolved path because it is a diagnostic.
-            if (explicitShader || (!settings.shader.empty() && !swsettings::is_bundled(settings.shader)) || printSettings) settings.shader = path.u8string();
+            if (explicitShader || (!settings.shader.empty() && !swsettings::is_bundled(settings.shader)) || printSettings) settings.shader = swutf8::path(path);
             if (saveSettings) {
                 if (!fs::is_regular_file(path)) throw std::runtime_error("Cannot save missing shader file");
                 (void)shader_source::kind(path);
@@ -521,7 +522,7 @@ int wmain(int argc, wchar_t** argv) {
             Report results(benchmark, prefix);
             results.outputWidth = outW;
             results.outputHeight = outH;
-            results.shaderPath = fs::absolute(path).u8string();
+            results.shaderPath = swutf8::path(fs::absolute(path));
             results.foregroundPause = pause;
             results.surface = r->surface;
             const auto benchmarkRequest = r->requestedSurface;

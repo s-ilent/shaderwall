@@ -1,16 +1,17 @@
 #include "gallery_model.h"
+#include "utf8_path.h"
 #include <iostream>
 #include <limits>
 namespace g = swgallery;
 int main() {
     unsigned checks = 0;
     auto expect = [&](bool b) {if(!b)throw std::runtime_error("Gallery assertion failed: "+std::to_string(checks+1));++checks; };
-    std::vector<swlibrary::Entry> entries{{"a", "a/wallpaper.hlsl", "Quiet Aurora", true}, {"b", "b/wallpaper.swp", "Radial gradient", false}, {"c", "c/wallpaper.dxbc", "AURORA", false}, {"d", "d/wallpaper.hlsl", u8"\u661f\u7a7a", true}};
+    std::vector<swlibrary::Entry> entries{{"a", "a/wallpaper.hlsl", "Quiet Aurora", true}, {"b", "b/wallpaper.swp", "Radial gradient", false}, {"c", "c/wallpaper.dxbc", "AURORA", false}, {"d", "d/wallpaper.hlsl", swutf8::bytes(u8"\u661f\u7a7a"), true}};
     expect(g::filtered_entries(entries, "", g::Mode::all) == std::vector<size_t>({0, 1, 2, 3}));
     expect(g::filtered_entries(entries, "aurora", g::Mode::all) == std::vector<size_t>({0, 2}));
     expect(g::filtered_entries(entries, "AuRoRa", g::Mode::hdr) == std::vector<size_t>({0}));
     expect(g::filtered_entries(entries, "", g::Mode::sdr) == std::vector<size_t>({1, 2}));
-    expect(g::filtered_entries(entries, u8"\u7a7a", g::Mode::all) == std::vector<size_t>({3}));
+    expect(g::filtered_entries(entries, swutf8::bytes(u8"\u7a7a"), g::Mode::all) == std::vector<size_t>({3}));
     expect(g::filtered_entries(entries, "not present", g::Mode::all).empty());
     expect(g::layout(0, 8, 175).columns == 1);
     expect(g::layout(std::numeric_limits<float>::infinity(), 8, 175).width == 1);
@@ -29,7 +30,7 @@ int main() {
     expect(g::rows(10, 0) == 0);
     g::Cache<int> cache;
     int calls = 0;
-    auto load = [&](const auto& p) {++calls;return std::stoi(p.u8string()); };
+    auto load = [&](const auto& p) {++calls;return std::stoi(swutf8::path(p)); };
     auto key = [](size_t i) { return swlibrary::fs::path(std::to_string(i)); };
     cache.begin_frame();
     for (size_t i = 0; i < cache.uploadsPerFrame; ++i) {

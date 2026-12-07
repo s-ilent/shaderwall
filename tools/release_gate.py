@@ -44,7 +44,19 @@ def main():
     # The source tree is rebuilt from the working tree on every run, so no stale
     # source, .exe, .obj, report or config artefact survives. Only the compiler
     # caches under the workspace persist, keyed on content; --cold drops them.
-    if build.exists():shutil.rmtree(build,ignore_errors=True)
+    # A transient handle (an indexer or scanner reading freshly written files)
+    # blocks deleting `source` but not renaming it, because the parent directory is
+    # free. Rename first, delete the renamed tree, and only fail if the rename
+    # itself fails; that distinguishes a real lock from a stalled delete.
+    if build.exists():
+        doomed=build.with_name(build.name+'-stale-'+str(os.getpid()))
+        shutil.rmtree(doomed,ignore_errors=True)
+        if doomed.exists():shutil.rmtree(doomed,ignore_errors=True)
+        try:
+            build.rename(doomed)
+        except OSError as e:
+            raise RuntimeError('Cannot clear the previous source tree at '+str(build)+': '+str(e)) from e
+        shutil.rmtree(doomed,ignore_errors=True)
     build.mkdir(parents=True)
     # Allowlisted source files; no old .exe/.obj/report/config artifacts are ever
     # copied. copy2 keeps mtimes so a content-keyed compiler cache still hits.

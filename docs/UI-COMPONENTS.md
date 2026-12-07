@@ -82,7 +82,7 @@ Titles and labels are literal text. A string containing `##` is drawn as text, n
 |---|---|
 | `ui_layout_test` | Row flow, numeric and form columns, sidebar and split geometry, density propagation, notice routing and footer policy. |
 | `ui_portable_test` | The layer against a toy domain: workspace, notices, document with its pre-write hook, cache, grid, gallery matching and plot. Includes nothing outside `src/ui/`. |
-| `ui_imgui_test` | The real product fixture: workspace, gallery, fields and display controls, pointer interaction, and keyboard input leaving navigation untouched. |
+| `ui_imgui_test` | The real product fixture: workspace, gallery, fields and display controls, pointer interaction, and keyboard navigation reaching pages and activating commands. |
 | `gallery_test` | Gallery matching and the bounded cache, without ImGui. |
 | `ShaderWallSettings.exe --self-test` | The real Win32/DX11 draw path on WARP, preview pixel readback, chart geometry, appearance presets, document save/revert/external-edit, and the gallery cache. |
 
@@ -90,13 +90,15 @@ Titles and labels are literal text. A string containing `##` is drawn as text, n
 
 ## Reproducible page export
 
-`ShaderWallSettings.exe --export-pages DIR` renders each published page to a PNG. The export pins the render epoch and uses a fixed fixture profile name, so two exports of the same build are byte-identical. `tools/compare_pages.py` exits non-zero on any difference and `validate_editor.cmd` uses it as a gate, so a rendering change is detected rather than inspected by eye.
+`ShaderWallSettings.exe --export-pages DIR` renders each published page to a PNG. The export pins the render epoch and uses a fixed fixture profile name, so two exports of the same build are byte-identical.
+
+`tools/compare_pages.py` has two modes and exits non-zero on any difference. Comparing two directories proves reproducibility. `--reference DIR` compares against a committed baseline, which is what detects a rendering change: `tests/reference-pages` holds the accepted set, and `validate_editor.cmd` checks it after the reproducibility pass. `--record DIR` writes a new reference; review it before committing, because accepting it defines the new expected output.
 
 The appearance page is not exported: it previews its own controls and is not part of the published page set.
 
 ## Deliberate decisions
 
-`swtheme::toggle` and `swui::toggle` are two widgets, not a duplicate. The first is a custom-painted switch used to prove custom widgets submit geometry; the second is the compact in-form checkbox the product uses.
+`swui::toggle` is the in-form checkbox and `swui::button` is the command button, including the primary variant. The earlier `swtheme::toggle` and `swtheme::primary` were custom-painted duplicates whose only consumer was the exercise that drew them, and no assertion tied them to a rendered result, so they were removed.
 
 No screen reader or assistive technology bridge exists. Focus visibility, selection that does not rely on colour alone, and contrast-checked palettes are present; comprehensive assistive technology support is not, and is not claimed.
 

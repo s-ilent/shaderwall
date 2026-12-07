@@ -106,38 +106,4 @@ inline void apply(const Style& style, float dpi) {
     st.FontScaleDpi = dpi;
     st.FontScaleMain = static_cast<float>(style.scale);
 }
-// Use ImGui's normal button item for keyboard focus, ID, activation and disabled state.
-// Standard navigable ImGui item with a custom-painted switch; no internal API or animation timer.
-inline bool toggle(const char* label, bool* value, const Palette& p) {
-    const auto& style = ImGui::GetStyle();
-    float h = ImGui::GetFrameHeight(), trackH = h * .68f, trackW = trackH * 1.8f, gap = style.ItemInnerSpacing.x;
-    float wrap = std::max(1.f, ImGui::GetContentRegionAvail().x - trackW - gap);
-    auto text = ImGui::CalcTextSize(label, nullptr, false, wrap);
-    auto origin = ImGui::GetCursorScreenPos();
-    float height = std::max(h, text.y + style.FramePadding.y * 2);
-    bool pressed = ImGui::InvisibleButton(label, ImVec2(trackW + gap + text.x, height), ImGuiButtonFlags_EnableNav);
-    if (pressed) *value = !*value;
-    if (!ImGui::IsItemVisible()) return pressed;
-    auto* dl = ImGui::GetWindowDrawList();
-    float y = origin.y + (h - trackH) * .5f, r = trackH * .5f;
-    RGB fill = *value ? p.accent : (ImGui::IsItemHovered() ? blend(p.control, p.accent, .2) : p.control);
-    auto a = ImVec2(origin.x, y), b = ImVec2(origin.x + trackW, y + trackH);
-    dl->AddRectFilled(a, b, ImGui::GetColorU32(color(fill)), r);
-    if (!*value) dl->AddRect(a, b, ImGui::GetColorU32(color(p.border)), r);
-    dl->AddCircleFilled(ImVec2(*value ? b.x - r : a.x + r, y + r), r * .76f, ImGui::GetColorU32(color(*value ? ink(fill) : p.text)));
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(b.x + gap, origin.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), label, nullptr, wrap);
-    return pressed;
-}
-
-inline bool primary(const char* label, const Palette& p) {
-    ImGui::PushStyleColor(ImGuiCol_Button, color(p.accent));
-    auto text = ink(p.accent);
-    auto toward = text == 0 ? 0xffffffu : 0u;
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color(blend(p.accent, toward, .10)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, color(blend(p.accent, toward, .20)));
-    ImGui::PushStyleColor(ImGuiCol_Text, color(ink(p.accent)));
-    bool pressed = ImGui::Button(label);
-    ImGui::PopStyleColor(4);
-    return pressed;
-}
 }

@@ -1806,12 +1806,7 @@ struct Gui {
             ImGui::SetNextWindowSize(ImVec2(440, 480));
             ImGui::Begin("Private validation");
             ImGui::TextUnformatted("ShaderWall settings");
-            bool enabled = true;
-            swtheme::toggle("Adaptive performance", &enabled, appearance.colors());
-            ImGui::BeginDisabled();
-            swtheme::toggle("Disabled option", &enabled, appearance.colors());
-            ImGui::EndDisabled();
-            swtheme::primary("Apply", appearance.colors());
+
             swdiag::History history;
             swdiag::Frame metric;
             metric.pid = 1;

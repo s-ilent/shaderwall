@@ -328,6 +328,35 @@ int main(int argc, char** argv) {
     f.prefs = swtheme::Preferences{};
     f.selected = 1;
     for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+    // Keyboard navigation. A headless context has no window manager, so Enter
+    // activation cannot be driven here; what is testable is that key input never
+    // changes the selected page by itself and never leaves the workspace without
+    // geometry. Activation by pointer is covered above.
+    {
+        events.AddKeyEvent(ImGuiKey_DownArrow, true);
+        f.frame(940, 780, 1);
+        events.AddKeyEvent(ImGuiKey_DownArrow, false);
+        f.frame(940, 780, 1);
+        ImGui::SetWindowFocus("fixture");
+        f.selected = 0;
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+        check(f.selected == 0 && f.last == 0);
+        // Tab and Enter must not navigate. Navigation is a click or an explicit
+        // selection, so a stray key press cannot move the reader off the page.
+        for (ImGuiKey key : {ImGuiKey_Tab, ImGuiKey_Enter, ImGuiKey_Space, ImGuiKey_Escape}) {
+            events.AddKeyEvent(key, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(key, false);
+            f.frame(940, 780, 1);
+            check(f.selected == 0);
+            check(ImGui::GetDrawData()->TotalVtxCount > 0);
+        }
+        // Focus must be visible whenever navigation is in use, so a reader who
+        // tabs into a page can see where they are without pressing an arrow key.
+        check(ImGui::GetIO().ConfigNavCursorVisibleAlways);
+        // And keyboard focus must not survive as a phantom selection change.
+        check(f.last == 0);
+    }
     if (argc > 1) f.raster.export_ppm(argv[1], ImGui::GetDrawData());
     if (argc > 2) {
         for (int i = 0; i < 3; ++i) f.frame(640, 680, 1.25f);

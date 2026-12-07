@@ -81,6 +81,9 @@ inline void apply(const Style& style, float dpi) {
     c[ImGuiCol_TextLink] = color(p.accent);
     c[ImGuiCol_DragDropTarget] = color(p.accent);
     c[ImGuiCol_UnsavedMarker] = color(p.warning);
+    // Focus must be visible without relying on colour alone: the cursor is drawn
+    // with a minimum thickness so it survives low-contrast accents and dense
+    // layouts, and the accent is chosen for contrast by swtheme::palette().
     c[ImGuiCol_NavCursor] = color(p.accent);
     c[ImGuiCol_PlotLines] = c[ImGuiCol_PlotHistogram] = color(p.accent);
     c[ImGuiCol_PlotLinesHovered] = c[ImGuiCol_PlotHistogramHovered] = color(p.warning);
@@ -92,6 +95,10 @@ inline void apply(const Style& style, float dpi) {
     c[ImGuiCol_TableBorderStrong] = c[ImGuiCol_TableBorderLight] = color(p.border);
     c[ImGuiCol_TableRowBgAlt] = color(blend(p.surface, p.control, .4));
     st.ScaleAllSizes(dpi * static_cast<float>(style.scale));
+    // Keep the focus cursor visible whenever keyboard navigation is in use, so a
+    // user who tabs into a page can see where they are without pressing an arrow
+    // key first. Mouse use still hides it.
+    ImGui::GetIO().ConfigNavCursorVisibleAlways = true;
     // ScaleAllSizes rounds sizes down; retain a visible hairline at 85%.
     st.FrameBorderSize = std::max(1.f, st.FrameBorderSize);
     st.PopupBorderSize = std::max(1.f, st.PopupBorderSize);

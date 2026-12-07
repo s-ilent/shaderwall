@@ -51,6 +51,7 @@ static void check(HRESULT hr, const char* message) {
 #include "ui/theme_imgui.h"
 #include "ui/ui_icons.h"
 #include "ui/ui_document.h"
+#include "ui/ui_typography.h"
 #include "ui/ui_workspace.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
@@ -172,28 +173,39 @@ struct Appearance {
             dpi = nextDpi;
         }
     }
-    void fonts() {
+    // Windows face discovery. The requested roles and their fallback order are
+    // policy and live in swui; this supplies the paths for this platform only.
+    static std::vector<swui::FaceRequest> windows_faces() {
+        wchar_t win[MAX_PATH]{};
+        const UINT n = GetWindowsDirectoryW(win, MAX_PATH);
+        if (!n || n >= MAX_PATH) return {};
+        const auto dir = fs::path(win) / L"Fonts";
+        return {swui::request("body", {(dir / L"segoeui.ttf").u8string()}),
+            swui::request("semibold", {(dir / L"seguisb.ttf").u8string()}),
+            swui::request("mono", {(dir / L"consola.ttf").u8string()})};
+    }
+    // Loads the first available candidate for each role. A role with no usable
+    // face leaves its handle null and the caller falls back.
+    void fonts(const std::vector<swui::FaceRequest>& faces = windows_faces()) {
         auto& io = ImGui::GetIO();
         // The atlas is dynamic (RendererHasTextures), so glyphs bake at the size
         // actually drawn and the size argument is not a bake size. It only seeds
         // LegacySize for the one-argument PushFont, which this editor never uses.
-        wchar_t win[MAX_PATH]{};
-        UINT n = GetWindowsDirectoryW(win, MAX_PATH);
-        if (n && n < MAX_PATH) {
-            auto dir = fs::path(win) / L"Fonts";
-            std::error_code ec;
-            auto regular = dir / L"segoeui.ttf";
-            if (fs::is_regular_file(regular, ec)) io.FontDefault = io.Fonts->AddFontFromFileTTF(regular.u8string().c_str());
-            ec.clear();
-            auto semiboldFace = dir / L"seguisb.ttf";
-            if (fs::is_regular_file(semiboldFace, ec)) {
-                semibold = io.Fonts->AddFontFromFileTTF(semiboldFace.u8string().c_str());
-                swtheme::semiboldFont = semibold;
+        for (const auto& face : faces) {
+            ImFont* loaded = nullptr;
+            for (const auto& candidate : face.candidates) {
+                if (candidate.empty()) continue;
+                std::error_code ec;
+                if (!fs::is_regular_file(fs::u8path(candidate), ec)) continue;
+                loaded = io.Fonts->AddFontFromFileTTF(candidate.c_str());
+                if (loaded) break;
             }
-            auto code = dir / L"consola.ttf";
-            ec.clear();
-            if (fs::is_regular_file(code, ec)) mono = io.Fonts->AddFontFromFileTTF(code.u8string().c_str());
+            if (loaded && face.role == "body") io.FontDefault = loaded;
+            if (loaded && face.role == "semibold") semibold = loaded;
+            if (loaded && face.role == "mono") mono = loaded;
         }
+        swui::semibold_handle() = swui::choose(semibold, swui::semibold_handle());
+        swtheme::semiboldFont = static_cast<ImFont*>(swui::semibold_handle());
         if (!io.FontDefault) io.FontDefault = io.Fonts->AddFontDefault();
     }
     swtheme::Palette colors() const { return swtheme::palette(prefs, light); }

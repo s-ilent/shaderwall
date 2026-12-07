@@ -214,15 +214,14 @@ struct SingleRenderer {
         std::shared_ptr<Graph12> graph;
     };
     std::array<Recorded, Surface::count> recorded{};
-    static bool replay_requested() noexcept {
+    // Command list replay is a production default. The variables now disable it, so an
+    // existing script that set them to 1 keeps working and 0 turns the path off.
+    static bool replay_disabled(const wchar_t* name) noexcept {
         wchar_t value[2]{};
-        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_REPLAY", value, 2) == 1 && value[0] == L'1';
+        return GetEnvironmentVariableW(name, value, 2) == 1 && value[0] == L'0';
     }
-    bool replayEnabled = replay_requested();
-    bool graphReplayEnabled = [] {
-        wchar_t value[2]{};
-        return GetEnvironmentVariableW(L"SHADERWALL_D3D12_GRAPH_REPLAY", value, 2) == 1 && value[0] == L'1';
-    }();
+    bool replayEnabled = !replay_disabled(L"SHADERWALL_D3D12_REPLAY");
+    bool graphReplayEnabled = !replay_disabled(L"SHADERWALL_D3D12_GRAPH_REPLAY");
     uint64_t graphReplayRecords = 0, graphReplayHits = 0, graphReplayFallbacks = 0;
     uint64_t replayRecords = 0, replayHits = 0, replayFallbacks = 0;
     Profile profile;

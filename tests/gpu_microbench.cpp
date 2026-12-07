@@ -44,10 +44,17 @@ struct Options {
     bool readback = false;
     bool disasm = false;
     bool debug = false;
+    std::string heap = "normal"; // normal or gpu-upload (D3D12 only)
 };
 
+// The mingw header stops at D3D12_HEAP_TYPE_CUSTOM, so carry the documented value locally rather
+// than adding a dependency on the Agility SDK for one experiment.
+#ifndef D3D12_HEAP_TYPE_GPU_UPLOAD
+static constexpr D3D12_HEAP_TYPE D3D12_HEAP_TYPE_GPU_UPLOAD = static_cast<D3D12_HEAP_TYPE>(5);
+#endif
+
 struct Stats {
-    std::vector<double> cpuUs, gpuMs;
+    std::vector<double> cpuUs, gpuMs, writeUs;
     static double median(std::vector<double> v) {
         if (v.empty()) return 0;
         std::sort(v.begin(), v.end());
@@ -193,8 +200,11 @@ UINT countInstructions(const void* code, size_t size) {
     return count;
 }
 
-std::string extrasJson(uint64_t imageHash) {
+std::string extrasJson(uint64_t imageHash, const std::string& heap = {}, double writeP50 = -1, int gpuUpload = -1) {
     std::string s = ",\"disasm_instructions\":" + std::to_string(g_disasmInstructions);
+    if (!heap.empty()) s += ",\"heap\":\"" + heap + "\"";
+    if (gpuUpload >= 0) s += ",\"gpu_upload_supported\":" + std::to_string(gpuUpload);
+    if (writeP50 >= 0) s += ",\"cpu_write_us_p50\":" + std::to_string(writeP50);
     if (imageHash) {
         char buf[32]{};
         std::snprintf(buf, sizeof buf, "\"%016llx\"", (unsigned long long)imageHash);
@@ -378,6 +388,15 @@ int runD3D11(const Options& o, const Bytecode& vs, const Bytecode& ps) {
 // ---------------------------------------------------------------- D3D12
 int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     sw12::Device gpu(nullptr, false, o.debug);
+    bool gpuUploadSupported = false;
+    {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS16 opt16{};
+        if (SUCCEEDED(gpu.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS16, &opt16, sizeof(opt16))))
+            gpuUploadSupported = opt16.GPUUploadHeapSupported != FALSE;
+    }
+    if (o.heap == "gpu-upload" && !gpuUploadSupported)
+        throw std::runtime_error("GPU upload heap is not supported on this adapter or runtime");
+    if (o.heap != "normal" && o.heap != "gpu-upload") throw std::runtime_error("--heap must be normal or gpu-upload");
     DXGI_ADAPTER_DESC1 desc{};
     if (FAILED(gpu.adapter->GetDesc1(&desc))) throw std::runtime_error("adapter description");
     // The renderer's native layout: b0 frame, b1 date, b3 parameters, b4 cursor, b7 display.
@@ -459,11 +478,14 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
     gpu.device->CreateRenderTargetView(target.Get(), nullptr, view);
     // One upload buffer, b0 at offset 0 and b7 at 256, both 256-aligned.
     D3D12_HEAP_PROPERTIES up{};
-    up.Type = D3D12_HEAP_TYPE_UPLOAD;
+    up.Type = o.heap == "gpu-upload" ? D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_UPLOAD;
     up.CreationNodeMask = up.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC bd{};
     bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    bd.Width = blockBytes * 5;
+    // One block of registers per in-flight slot, so a frame never overwrites constants that an
+    // earlier in-flight frame still reads. Both heap types then render the same sequence.
+    static constexpr UINT slots = 8;
+    bd.Width = UINT64(blockBytes) * 5 * slots;
     bd.Height = bd.DepthOrArraySize = bd.MipLevels = 1;
     bd.SampleDesc.Count = 1;
     bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -598,10 +620,13 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         px.encoding = UINT(o.encoding);
         const float gainDelta = float(std::pow(2.0, o.exposure) - 1.0);
         std::memcpy(&px.exposureBits, &gainDelta, 4);
-        std::memset(mapped, 0, blockBytes * 5);
-        std::memcpy(static_cast<unsigned char*>(mapped), &fd, 32);
-        std::memcpy(static_cast<unsigned char*>(mapped) + blockBytes * 4, &px, 32);
         const UINT slot = UINT(submitted % 8);
+        auto* constants = static_cast<unsigned char*>(mapped) + SIZE_T(slot) * blockBytes * 5;
+        const auto writeStart = Clock::now();
+        std::memset(constants, 0, blockBytes * 5);
+        std::memcpy(constants, &fd, 32);
+        std::memcpy(constants + blockBytes * 4, &px, 32);
+        stats.writeUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - writeStart).count());
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = view;
         list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
         list->SetGraphicsRootSignature(root.Get());
@@ -609,7 +634,8 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
             list->ClearRenderTargetView(rtv, black, 0, nullptr);
         } else if (timed) {
             list->SetPipelineState(pso.Get());
-            for (UINT i = 0; i < 5; ++i) list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + UINT64(i) * blockBytes);
+            const UINT64 slotBase = upload->GetGPUVirtualAddress() + UINT64(slot) * blockBytes * 5;
+            for (UINT i = 0; i < 5; ++i) list->SetGraphicsRootConstantBufferView(i, slotBase + UINT64(i) * blockBytes);
             if (lutHeap) {
                 ID3D12DescriptorHeap* heaps[]{lutHeap.Get()};
                 list->SetDescriptorHeaps(1, heaps);
@@ -676,7 +702,7 @@ int runD3D12(const Options& o, const Bytecode& vs, const Bytecode& ps) {
         const D3D12_RANGE noWrite{0, 0};
         staging->Unmap(0, &noWrite);
     }
-    const auto extras = extrasJson(imageHash);
+    const auto extras = extrasJson(imageHash, o.heap, Stats::median(stats.writeUs), gpuUploadSupported ? 1 : 0);
     char adapter[256]{};
     WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
     printf("{\"api\":\"d3d12\",\"compiler\":\"%s\",\"workload\":\"%s\",\"adapter\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,\"draws\":%u,\"fps\":%.1f,\"timestamp_hz\":%llu,\"vs_bytes\":%zu,\"ps_bytes\":%zu,\"ps_hash\":\"%016llx\",\"cpu_submit_us_mean\":%.3f,\"cpu_submit_us_p50\":%.3f,\"cpu_submit_us_p95\":%.3f,\"gpu_ms_mean\":%.4f,\"gpu_ms_p50\":%.4f,\"gpu_ms_p95\":%.4f,\"gpu_samples\":%zu%s}\n",
@@ -723,6 +749,8 @@ int main(int argc, char** argv) {
                 o.readback = true;
             else if (a == "--disasm")
                 o.disasm = true;
+            else if (a == "--heap")
+                o.heap = value();
             else if (a == "--debug")
                 o.debug = true;
             else

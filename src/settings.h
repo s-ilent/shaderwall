@@ -77,8 +77,12 @@ inline bool utf8(const std::string& s) {
 inline constexpr std::string_view bundled_prefix = "bundled:";
 inline bool is_bundled(std::string_view value) { return value.rfind(bundled_prefix, 0) == 0; }
 inline std::string_view bundled_id(std::string_view value) { return value.substr(bundled_prefix.size()); }
+// The single canonical id rule. The catalogue, library, profile and screensaver
+// schemas all call this, so an id cannot be legal in one file and rejected in
+// another.
+inline constexpr size_t maxBundledId = 32;
 inline bool bundled_id_valid(std::string_view id) {
-    if (id.empty() || id.size() > 32) return false;
+    if (id.empty() || id.size() > maxBundledId) return false;
     return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
 inline void validate(const Settings& s) {

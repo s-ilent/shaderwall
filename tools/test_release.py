@@ -41,9 +41,9 @@ def fake_pe(subsystem=3,machine=0x8664,dll=b'kernel32.dll'):
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.d=Path(self.t.name)
-    def make_stage(self,variant='runtime'):
+    def make_stage(self,variant='runtime',root=None):
         suffix='-import' if variant=='import' else ''
-        s=self.d/f"ShaderWall-{r.version(ROOT)}-win-x64{suffix}"
+        s=(root or self.d)/f"ShaderWall-{r.version(ROOT)}-win-x64{suffix}"
         (s/'shaders').mkdir(parents=True)
         for name,sub in r.EXES.items():(s/name).write_bytes(fake_pe(sub))
         for name in r.NOTICES:(s/name).write_text("Synthetic notice for packaging test only")
@@ -73,6 +73,31 @@ class ReleaseTests(unittest.TestCase):
     def test_paths(self):
         for n in ('../a','/a','C:/a','a\\b','a//b','a/./b','a.','a '):self.assertFalse(r.safe_name(n),n)
         self.assertTrue(r.safe_name('shaders/aurora.hlsl'))
+    def test_catalog_rejected_by_runtime_parser(self):
+        # Rules the runtime enforces but the structural checks do not: an id with
+        # capitals and a duplicate title both pass a field-presence check.
+        # Which layer rejects first is an implementation detail; that packaging
+        # refuses a catalogue the runtime refuses is the contract.
+        cases={'an id with capitals':CATALOG_TOML.replace('id = "hdr-aurora"','id = "hdr-aurora-"').replace('title = "Aurora HDR"','title = "Aurora HDR"'),
+               'a duplicate title':CATALOG_TOML.replace('title = "Aurora HDR"','title = "Aurora"'),
+               'an unknown field':CATALOG_TOML.replace('title = "Aurora"','title = "Aurora"\nextra = 1'),
+               'an oversize id':CATALOG_TOML.replace('id = "aurora"','id = "'+'a'*33+'"')}
+        for n,(label,text) in enumerate(cases.items()):
+            with self.subTest(label):
+                # Each subtest needs its own stage directory name, so nest it in a
+                # numbered root rather than reusing the shared one.
+                case=self.d/f'case{n}'
+                case.mkdir()
+                stage=self.make_stage('runtime',case)
+                (stage/r.CATALOG).write_text(text)
+                with self.assertRaises(ValueError) as ctx:r.create(stage,case/'out.zip')
+                self.assertIn('Invalid shader catalogue',str(ctx.exception))
+    def test_catalog_oracle_unavailable(self):
+        # No built parser means the catalogue is unproven, never silently valid.
+        stage=self.make_stage()
+        with patch.dict('os.environ',{'SHADERWALL_CATALOG_ORACLE':str(self.d/'absent.exe')}):
+            with self.assertRaises(ValueError) as ctx:r.create(stage,self.d/'x.zip')
+        self.assertIn('could not be validated',str(ctx.exception))
     def test_pack(self):
         stage=self.make_stage()
         a=self.d/'a.zip';b=self.d/'b.zip';r.create(stage,a);r.create(stage,b)

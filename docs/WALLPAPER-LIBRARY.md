@@ -12,12 +12,20 @@ An entry is **linked**, not copied. The library folder holds the user's title, t
 |---|---|
 | No entry, no marker line | A linked folder is created and `bundled:<id>` is appended to `seeded.txt` |
 | Marker lists the id, or the title is present | Skipped, so a deliberate deletion stays deleted |
-| Pre-existing copy | Left untouched, even if its bytes match the bundled shader. Saved profiles may still refer to its local payload path. No second card is added |
-| Catalogue id removed, or its file missing | The folder is skipped as malformed; browsing continues |
+| Pre-existing copy | Left untouched; no second card is added. An older install copied bundled wallpapers, so this is the upgrade case — see **Adopting a copy** below |
+| Catalogue id removed, or its file missing | The folder is skipped as malformed; browsing continues. A profile naming that id shows a missing-wallpaper row rather than failing to open |
 
 `seeded.txt` holds one line per offered entry. Older installs wrote bare titles and are still read correctly.
 
 Missing thumbnails are rendered one at a time while the dialog is open, so a fresh install shows images instead of an empty grid. Import failures are reported with the first error.
+
+## Adopting a copy
+
+An install that predates linking holds **copies** of the bundled wallpapers: the folder has a real payload and no `bundled.txt`, so a later bundled update never reaches it. The library offers **Adopt updated bundled wallpapers** when such a folder exists and its bytes are identical to the copy that ships now. The action writes the catalogue id into the folder and renames the old payload to `retired-wallpaper.<ext>`, which is kept so a saved profile that still names that path keeps loading. Adoption is never automatic, never matches on title alone, and an edited copy (different bytes) is not offered. Applying a wallpaper afterwards stores `bundled:<id>`, so the output follows future bundled updates.
+
+## Thumbnail validity
+
+A cached picture is valid only for the bytes that produced it. Each entry carries `thumbnail.sha`, a hash of the payload combined with a rendering-policy string. When the payload changes — including when a bundled shader updates underneath a linked entry — that entry's thumbnail is regenerated on the next library refresh and every other thumbnail is left alone, so an application update never re-renders the whole library. A missing or mismatched stamp counts as stale, which regenerates each entry once after this rule was introduced.
 
 ## Assigning a bundled wallpaper
 

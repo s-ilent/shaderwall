@@ -14,6 +14,7 @@ import struct
 import sys
 import tomllib
 import zipfile
+import catalog_check
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE = 64 * 1024 * 1024
@@ -109,35 +110,23 @@ def staged_files(stage):
 
 
 def read_catalog_text(raw):
-    """Parse catalogue bytes; packaging only needs the file list it names."""
-    try:
-        data = tomllib.loads(raw.decode('utf-8'))
-    except (UnicodeError, tomllib.TOMLDecodeError) as e:
-        raise ValueError(f'malformed catalogue: {e}') from e
-    if data.get('version') != 1:
-        raise ValueError('version mismatch')
-    default = data.get('default')
-    bundled = data.get('bundled')
-    if not isinstance(default, dict) or not isinstance(bundled, list) or not bundled:
-        raise ValueError('requires [default] and [[bundled]]')
-    entries = {}
-    for item in bundled:
-        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ('id', 'file', 'title')):
-            raise ValueError('malformed bundled entry')
-        if item['id'] in entries:
-            raise ValueError(f"duplicate bundled id: {item['id']}")
-        entries[item['id']] = item
-    files = []
-    for mode in ('sdr', 'hdr'):
-        if default.get(mode) not in entries:
-            raise ValueError(f'default {mode} names no bundled entry')
-        name = entries[default[mode]]['file']
-        if name not in files:
-            files.append(name)
-    for item in entries.values():
-        if item['file'] not in files:
-            files.append(item['file'])
-    return {'files': files, 'default': default, 'entries': entries}
+    """Structural catalogue checks; the release gate also runs the C++ parser."""
+    return catalog_check.python_checks(raw)
+
+
+def validate_catalog(root, shaders_dir):
+    """Apply the production parser to the catalogue that is about to ship.
+
+    Packaging used to accept catalogues the runtime rejects: id syntax and length,
+    duplicate titles and filenames, the entry bound, unknown fields and filename
+    syntax were all checked only by the C++ parser. Those rules cannot be
+    duplicated here without the two drifting apart again, so the oracle is
+    `defaults_config_test.exe`, which already links the real parser. A missing
+    oracle is reported as unavailable, never as a pass.
+    """
+    raw=(Path(root)/CATALOG_SOURCE).read_bytes()
+    payloads={name:(Path(root)/'shaders'/name).read_bytes() for name in catalog_check.python_checks(raw)['files'] if (Path(root)/'shaders'/name).is_file()}
+    return catalog_check.validate(root,raw,payloads)
 
 def read_catalog(path):
     """Parse the shipped shader catalogue for packaging checks.
@@ -149,6 +138,42 @@ def read_catalog(path):
         return read_catalog_text(path.read_bytes())
     except OSError as e:
         raise ValueError(f'Cannot read shader catalogue {path}: {e}') from e
+
+
+def catalog_payloads(stage, names):
+    """The bytes a staged tree would ship for the files a catalogue names."""
+    stage=Path(stage)
+    payloads={}
+    for name in names:
+        path=stage/'shaders'/name
+        if path.is_file():
+            payloads[name]=path.read_bytes()
+    return payloads
+
+
+def check_stage_catalog(stage):
+    """Validate a staged catalogue through the production parser.
+
+    The catalogue ships at the package root while its payloads sit under
+    `shaders`, so the payload bytes are passed explicitly and mirrored into the
+    temporary directory the oracle reads.
+    """
+    stage=Path(stage)
+    catalog=stage/CATALOG
+    if not catalog.is_file():
+        return
+    try:
+        result=catalog_check.validate(ROOT,catalog.read_bytes(),catalog_payloads(stage,catalog_payload_names(stage)))
+    except ValueError as e:
+        raise ValueError(f'Invalid shader catalogue: {e}') from e
+    if result['oracle']=='unavailable':
+        raise ValueError('The bundled catalogue could not be validated: build defaults_config_test.exe (build.cmd) so the release gate runs the production parser')
+
+
+def catalog_payload_names(stage):
+    """The filenames a staged catalogue names, read structurally."""
+    raw=(Path(stage)/CATALOG).read_bytes()
+    return catalog_check.python_checks(raw)['files']
 
 
 def catalog_shaders(files, required):
@@ -189,6 +214,9 @@ def create(stage, out, variant=None):
     files=staged_files(stage)
     required=set(EXES)|set(DOCS)|set(NOTICES)|{CATALOG}|(set(TOOLS) if variant=='import' else set())
     catalog_shaders(files, required)
+    # The identical bytes are validated through the runtime parser, so a package
+    # cannot pass packaging with a catalogue the application would reject.
+    check_stage_catalog(stage)
     missing=required-set(files)
     if missing: raise ValueError('Missing required files: '+', '.join(sorted(missing)))
     unexpected=[n for n in files if n not in required and not allowed_shader(n,'with-import-tools' if variant=='import' else 'runtime')]

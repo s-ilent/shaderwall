@@ -74,6 +74,50 @@ inline bool already_offered(const swdefaults::Entry& seed, const std::vector<Ent
         if (entry.bundledId == seed.id || swdefaults::trim_title(entry.title) == seed.title) return true;
     return false;
 }
+// A legacy copy of a bundled wallpaper: the folder holds a real payload and no
+// catalogue id, and its title matches a shipped entry. Comparing bytes proves the
+// user never replaced the copy, which is what makes retiring it safe.
+struct Adoption {
+    fs::path folder, retired;
+    std::string bundledId;
+};
+// `catalog` decides the candidates; `exe` is the install directory.
+inline std::vector<Adoption> adoption_candidates(const std::vector<Entry>& entries, const swdefaults::Config& catalog, const fs::path& exe) {
+    std::vector<Adoption> out;
+    for (const auto& e : entries) {
+        if (!e.bundledId.empty()) continue; // already linked
+        for (const auto& seed : catalog.entries) {
+            if (swdefaults::trim_title(e.title) != seed.title) continue;
+            const auto source = catalog.payload(seed, exe);
+            std::error_code ec;
+            if (!ordinary(source) || fs::file_size(e.payload, ec) != fs::file_size(source, ec) || ec) break;
+            try {
+                if (read(e.payload, maxSource) != read(source, maxSource)) break;
+            } catch (const std::exception&) {
+                break;
+            }
+            out.push_back({e.folder, e.payload, seed.id});
+            break;
+        }
+    }
+    return out;
+}
+// Links the folder to the catalogue id and moves the old copy aside, so a saved
+// profile that still names its path keeps loading. The caller rescans afterwards.
+inline void adopt(const Adoption& candidate) {
+    if (!swsettings::bundled_id_valid(candidate.bundledId)) throw std::runtime_error("Invalid linked wallpaper id");
+    write(candidate.folder / "bundled.txt", candidate.bundledId);
+    if (candidate.retired.empty()) return;
+    std::error_code ec;
+    // A second copy beside the first would make payload_file ambiguous, so the
+    // link is undone rather than left pointing at an unloadable folder.
+    fs::rename(candidate.retired, candidate.retired.parent_path() / ("retired-" + candidate.retired.filename().u8string()), ec);
+    if (ec) {
+        std::error_code ignore;
+        fs::remove(candidate.folder / "bundled.txt", ignore);
+        throw std::runtime_error("Cannot retire the previous wallpaper copy");
+    }
+}
 // Inspector-only, read on selection or explicit library refresh. A package
 // header describes counts and schema without loading compiled code or textures.
 using InspectorRows = std::vector<std::pair<std::string, std::string>>;
@@ -149,6 +193,19 @@ inline bool linked_id(const fs::path& folder, std::string& id) {
     if (!swsettings::bundled_id_valid(id)) throw std::runtime_error("Invalid linked wallpaper id");
     return true;
 }
+// The local payload copy, or empty for a linked entry. Shared by the entry
+// loaders and the thumbnail stamp, which has to hash exactly these bytes.
+inline fs::path payload_file(const fs::path& folder) {
+    fs::path payload;
+    for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
+        auto p = folder / (std::string("wallpaper") + e);
+        if (ordinary(p)) {
+            if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
+            payload = p;
+        }
+    }
+    return payload;
+}
 inline Entry entry(const fs::path& folder) {
     auto mode = read(folder / "mode.txt", 4);
     if (mode != "hdr" && mode != "sdr") throw std::runtime_error("Invalid library output mode");
@@ -159,14 +216,7 @@ inline Entry entry(const fs::path& folder) {
         // The caller resolves the id; without a catalogue it is not an entry.
         throw std::runtime_error("Linked wallpaper requires a catalogue");
     }
-    fs::path payload;
-    for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
-        auto p = folder / (std::string("wallpaper") + e);
-        if (ordinary(p)) {
-            if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
-            payload = p;
-        }
-    }
+    auto payload = payload_file(folder);
     if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
     return {folder, payload, display_title(title, payload), mode == "hdr", {}};
 }
@@ -177,14 +227,7 @@ inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, co
     validate_title(title);
     std::string id;
     if (!linked_id(folder, id)) {
-        fs::path payload;
-        for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
-            auto p = folder / (std::string("wallpaper") + e);
-            if (ordinary(p)) {
-                if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
-                payload = p;
-            }
-        }
+        auto payload = payload_file(folder);
         if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
         return {folder, payload, display_title(title, payload), mode == "hdr", {}};
     }

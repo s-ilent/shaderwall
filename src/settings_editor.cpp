@@ -58,10 +58,12 @@ static void check(HRESULT hr, const char* message) {
 #include "authored_color.h"
 #include "display_controls.h"
 #include "parameter_controls.h"
+#include "parameter_migration.h"
 #include "saver_policy.h"
 #include "saver_preview_win.h"
 #include "defaults_config.h"
 #include "editor_scope.h"
+#include "thumbnail_stamp.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 namespace {
 void require(HRESULT hr, const char* message) {
@@ -77,6 +79,24 @@ std::wstring wide(const std::string& s) {
 }
 std::string utf8(const std::wstring& s) { return fs::path(s).u8string(); }
 fs::path app_dir() { return shader_source::executable_dir(); }
+// Bounded diagnostic list for messages about repaired settings.
+std::string join_names(const std::vector<std::string>& names) {
+    std::string out;
+    for (size_t i = 0; i < names.size() && i < 6; ++i) {
+        if (!out.empty()) out += ", ";
+        out += names[i];
+    }
+    if (names.size() > 6) out += ", …";
+    return out;
+}
+// Describes what reconciliation changed, or returns empty when nothing did.
+std::string repaired_parameters(const swparam::Reconciliation& r) {
+    std::string out;
+    if (!r.dropped.empty()) out = "Unavailable parameters were cleared: " + join_names(r.dropped) + ".";
+    if (!r.clamped.empty()) out += (out.empty() ? "" : " ") + std::string("Values adjusted to the new range: ") + join_names(r.clamped) + ".";
+    if (out.empty() && !r.retyped.empty()) out = "Updated parameters were converted: " + join_names(r.retyped) + ".";
+    return out;
+}
 using shader_source::quote;
 fs::path dialog_path(IFileDialog* dialog) {
     ComPtr<IShellItem> item;
@@ -265,6 +285,10 @@ struct Editor {
     Clock::time_point parameterPoll{};
     swparam::Schema parameterSchema;
     std::string parameterError;
+    std::string parameterNote;
+    // Set when saved overrides had to be repaired for the current schema; the
+    // caller turns this into a normal unsaved change.
+    bool parameterRecovery = false;
     bool parameterExposure = false;
     std::optional<std::string> diagnosticText;
     Clock::time_point diagnosticPoll{};
@@ -545,6 +569,10 @@ struct Editor {
             if (!preview || previewPath != path) {
                 if (!prepare_hover(path)) return thumbnail;
                 if (!preview) preview = std::make_unique<swpreview::Preview>(device, context);
+                // A reused surface keeps the exposure it already holds, so loading
+                // alone is not enough; a fresh one starts at 0 EV. Apply first and
+                // only then publish the value the next frame compares against.
+                preview->update_exposure(exposureEV);
                 if (!preview->load(*hoverPrepared, values)) return thumbnail;
                 previewPath = path;
                 previewExposure = exposureEV;
@@ -646,10 +674,57 @@ struct Editor {
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
+    // An older install copied bundled wallpapers into the library instead of
+    // linking them, so a bundled update leaves that copy behind. Adoption is
+    // explicit and reversible: the folder starts naming the catalogue id, and
+    // the old payload is renamed aside rather than deleted, because a saved
+    // profile may still name its path. No profile is rewritten here.
+    std::vector<swlibrary::Adoption> adoption_candidates() const {
+        return swlibrary::adoption_candidates(library, shaderCatalog, app_dir());
+    }
+    void adopt_bundled_updates() {
+        const auto candidates = adoption_candidates();
+        if (candidates.empty()) return;
+        action(
+            [&] {
+                size_t adopted = 0;
+                std::string firstError;
+                for (const auto& candidate : candidates) {
+                    try {
+                        swlibrary::adopt(candidate);
+                        ++adopted;
+                    } catch (const std::exception& e) {
+                        if (firstError.empty()) firstError = e.what();
+                    }
+                }
+                if (adopted) {
+                    library = swlibrary::scan(library_root(), shaderCatalog, app_dir());
+                    queue_thumbnails();
+                    galleryCache.clear();
+                    release_preview();
+                }
+                status = "Adopted " + std::to_string(adopted) + " bundled wallpaper" + (adopted == 1 ? "" : "s") + " from the installed version.";
+                if (!firstError.empty()) status += " " + firstError;
+            },
+            "Could not adopt bundled wallpapers.");
+    }
+    // A cached picture is valid only for the bytes that produced it, so a
+    // bundled update retires the thumbnails whose shader changed and leaves the
+    // rest untouched. The whole library is never regenerated on an update.
+    bool thumbnail_stale(const swlibrary::Entry& e) const {
+        if (!swlibrary::has_thumbnail(e.folder)) return true;
+        const auto expected = swlibrary::current_stamp(e.payload);
+        if (expected.empty()) return true;
+        try {
+            return swlibrary::read(e.folder / swlibrary::thumbnailStampName, 32) != expected;
+        } catch (const std::exception&) {
+            return true;
+        }
+    }
     void queue_thumbnails() {
         thumbnailQueue.clear();
         for (const auto& e : library) {
-            if (swlibrary::has_thumbnail(e.folder)) continue;
+            if (!thumbnail_stale(e)) continue;
             thumbnailQueue.push_back(e.folder);
         }
         thumbnailTotal = static_cast<int>(thumbnailQueue.size());
@@ -674,6 +749,12 @@ struct Editor {
             const auto pixels = swlibrary::capture(device, context, shot.image.Get());
             if (pixels.size() != swlibrary::thumbBytes) throw std::runtime_error("Invalid thumbnail readback");
             swsettings::atomic_save_bytes(folder / L"thumbnail.rgba", pixels);
+            // Stamp after the pixels: a crash between the two leaves the old
+            // stamp, so the entry is simply regenerated rather than trusted.
+            {
+                const auto stamp = swlibrary::stamp_for(item.payload);
+                if (!stamp.empty()) swsettings::atomic_save_bytes(folder / swlibrary::thumbnailStampName, stamp);
+            }
             galleryCache.invalidate(folder);
         } catch (const std::exception&) {
             ++thumbnailFailed;
@@ -741,18 +822,39 @@ struct Editor {
         return swsettings::resolve_shader(s, config, dir, swdefaults::default_payload(shaderCatalog, dir, s.hdr),
             swsettings::is_bundled(s.shader) ? swdefaults::find(shaderCatalog, swsettings::bundled_id(s.shader), dir) : fs::path{});
     }
-    int find_wallpaper(const swsettings::Settings& s) const {
+    // Called while drawing, so it must not throw: an id that a later release
+    // dropped is a missing wallpaper, not a failed frame. Callers that need the
+    // reason call resolve() inside their own handler.
+    int find_wallpaper(const swsettings::Settings& s) const noexcept {
         if (s.shader.empty()) return -1;
         const bool bundled = swsettings::is_bundled(s.shader);
         if (bundled) {
             const auto id = std::string(swsettings::bundled_id(s.shader));
             for (size_t i = 0; i < library.size(); ++i)
                 if (library[i].bundledId == id) return static_cast<int>(i);
+            // A bundled id whose payload the catalogue no longer names cannot be
+            // matched by path either: there is nothing to resolve.
+            if (swdefaults::find(shaderCatalog, id, dir).empty()) return -1;
         }
-        auto key = swmulti::fold(resolve(s).lexically_normal().u8string());
+        std::string resolved;
+        try {
+            resolved = resolve(s).lexically_normal().u8string();
+        } catch (const std::exception&) {
+            return -1;
+        }
+        const auto key = swmulti::fold(resolved);
         for (size_t i = 0; i < library.size(); ++i)
             if (swmulti::fold(library[i].payload.lexically_normal().u8string()) == key) return static_cast<int>(i);
         return -1;
+    }
+    // Why an assignment shows no library card, for the picker's placeholder.
+    // Never substitutes another shader: the saved value stays exactly as written
+    // until the user picks a replacement.
+    const char* missing_reason(const swsettings::Settings& s) const noexcept {
+        if (s.shader.empty() || find_wallpaper(s) >= 0) return nullptr;
+        if (!swsettings::is_bundled(s.shader)) return "Wallpaper file missing";
+        const auto id = std::string(swsettings::bundled_id(s.shader));
+        return shaderCatalog.find(id) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
     }
     void error_details_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(480), swui::dp(260)), ImGuiCond_Appearing);
@@ -850,6 +952,11 @@ struct Editor {
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%d thumbnails failed. Refresh to retry.", thumbnailFailed);
         swgallery::toolbar(libraryFilter, galleryMode, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup("Import wallpaper"); });
+        if (!adoption_candidates().empty()) {
+            // Only reachable when a same-titled, byte-identical copy of a still
+            // shipped wallpaper exists, which is the upgrade case it repairs.
+            swui::row({swui::button("Adopt updated bundled wallpapers", [&] { adopt_bundled_updates(); }, true, nullptr, "Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.")});
+        }
         auto indices = swgallery::filtered(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const int librarySelected = swlibrary::find_folder(library, libraryBrowseFolder);
         if (indices.empty())
@@ -993,6 +1100,8 @@ struct Editor {
                 parameterSchema = {};
                 parameterExposure = false;
                 parameterError.clear();
+                parameterNote.clear();
+                parameterRecovery = false;
                 try {
                     if (!p.empty()) {
                         parameterSchema = swparam::file_schema(p);
@@ -1017,6 +1126,19 @@ struct Editor {
             error_details_dialog();
             return;
         }
+        // Linked wallpapers let the schema change under a saved profile, so
+        // reconcile before the controls pack a value the shader cannot accept.
+        // The result stays in the caller's draft, which makes the repair an
+        // ordinary unsaved change the user reviews and applies.
+        {
+            auto reconciled = swparam::reconcile(parameterSchema, values);
+            if (reconciled.changed()) {
+                values = std::move(reconciled.values);
+                parameterNote = repaired_parameters(reconciled);
+                parameterRecovery = true;
+            }
+        }
+        if (!parameterNote.empty()) swui::caption(parameterNote.c_str());
         (void)swui::parameter_controls(parameterSchema, values);
     }
     // One configured entry today; the row can be repeated for a future collection.
@@ -1024,18 +1146,24 @@ struct Editor {
     void wallpaper_row(swsettings::Settings& s, bool saver = false) {
         const int chosen = find_wallpaper(s);
         const auto* entry = chosen >= 0 ? &library.at(static_cast<size_t>(chosen)) : nullptr;
+        // An assignment naming a shader this install no longer ships still has to
+        // draw: the row reports it and the context menu offers a replacement. The
+        // saved value is never rewritten behind the user's back.
+        const char* missing = missing_reason(s);
         ImGui::BeginGroup();
         if (ImGui::GetContentRegionAvail().x >= swui::dp(170)) {
             swgallery::thumbnail_view(ImVec2(swui::dp(80), swui::dp(45)), appearance.colors(), [&](ImVec2 lo, ImVec2 hi) {
                 auto image = entry ? swgallery::lookup(galleryCache, device, *entry) : swgallery::Image{ImTextureID_Invalid, true};
+                if (missing) return image;
                 std::filesystem::path path;
                 try {
                     path = resolve(s, saver);
                 } catch (const std::exception&) {
                     return image;
                 }
-                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? "No thumbnail" : s.shader.empty() ? "Built-in"
-                                                                                                                                                                        : "External");
+                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? "No thumbnail" : missing ? "Missing"
+                    : s.shader.empty()                                                                                                                         ? "Built-in"
+                                                                                                                                                               : "External");
             ImGui::SameLine();
         }
         ImGui::BeginGroup();
@@ -1053,6 +1181,7 @@ struct Editor {
                                                                                        : "");
             swui::caption(s.shader.empty() ? "Built-in" : bundled ? "Bundled"
                                                                   : "External shader file");
+            if (missing) swui::caption(missing);
         }
         ImGui::EndGroup();
         ImGui::EndGroup();
@@ -1063,6 +1192,19 @@ struct Editor {
         if (ImGui::BeginPopup("##wallpaper-file")) {
             if (ImGui::MenuItem("Browse shader file...")) browse(s, saver);
             swui::help_tip("Use a shader file outside the Library.");
+            if (missing && ImGui::MenuItem("Clear missing wallpaper")) {
+                // Explicit repair: drops the unresolvable value and its parameters
+                // so the output follows the built-in default again.
+                action([&] {
+                    auto next = s;
+                    next.shader.clear();
+                    next.parameters.clear();
+                    swsettings::validate(next);
+                    s = std::move(next);
+                    release_preview();
+                    status = "Missing wallpaper cleared. Apply to save the change.";
+                });
+            }
             ImGui::EndPopup();
         }
     }
@@ -1121,8 +1263,11 @@ struct Editor {
         const bool exposureAvailable = parameterPath == path && parameterError.empty() && parameterExposure;
         swui::display_controls(s, draft.adapterBudget, extension == ".swp", cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di));
         if (!exposureAvailable && s.exposureEV != 0) swui::caption("Saved wallpaper brightness is inactive for this shader.");
-        if (s.hdr && di >= 0 && static_cast<size_t>(di) < hdrStates.size() && hdrStates[static_cast<size_t>(di)] == 0) {
-            swui::caption("Windows HDR is disabled. Using SDR output.");
+        // Report the mode that will actually be used. The permission alone is not
+        // the effective mode: Windows must also report HDR active on this display.
+        if (di >= 0 && static_cast<size_t>(di) < hdrStates.size()) {
+            const int osState = hdrStates[static_cast<size_t>(di)];
+            if (swui::hdr_effective(s.hdr, osState) != s.hdr) swui::caption("Windows HDR is disabled. Using SDR output.");
         }
     }
     int output_for_display(int di) const {
@@ -1191,7 +1336,16 @@ struct Editor {
         const auto& initial = oi >= 0 ? draft.outputs.at(static_cast<size_t>(oi)).settings : draft.defaults;
         auto next = initial;
         ImGui::PushID(utf8(m.id.empty() ? m.name : m.id).c_str());
+        // A schema that changed under a saved profile leaves repaired overrides
+        // in `next`; report that when there is no other unsaved change to show.
+        const bool repaired = parameterRecovery;
+        parameterRecovery = false;
         monitor_settings(next, di);
+        if (repaired && swsettings::same(next, initial) && !dirty()) {
+            status = "Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.";
+            notices.active.detail = parameterNote;
+            error = false;
+        }
         ImGui::PopID();
         action_if_changed(initial, next, di, oi);
     }
@@ -1419,6 +1573,14 @@ struct Editor {
             if (refreshLibraryPending) {
                 refreshLibraryPending = false;
                 action([&] { refresh_library(); }, "Could not refresh the Library.");
+            }
+            // A rejected catalogue falls back to the built-in default; say so in
+            // the scope that owns the bundled entries rather than only on stderr.
+            if (!shaderCatalogWarning.empty() && status.empty()) {
+                status = "The bundled wallpaper catalogue could not be read.";
+                notices.active.detail = shaderCatalogWarning;
+                error = true;
+                shaderCatalogWarning.clear();
             }
             poll_import();
         }

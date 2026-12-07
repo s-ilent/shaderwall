@@ -9,20 +9,21 @@
 #include "settings.h"
 #include "../third_party/tomlplusplus/toml.hpp"
 #include "config_toml.h"
-#include "file_io.h" #include < algorithm>
+#include "file_io.h"
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 namespace swdefaults {
-inline constexpr size_t maxBytes = 64 * 1024, maxEntries = 64, maxTitle = 1024, maxId = 32, maxFile = 255;
+inline constexpr size_t maxBytes = 64 * 1024, maxEntries = 64, maxTitle = 1024, maxFile = 255;
 // Canonical ids are lower-case ASCII so a hand-written profile never depends on
-// case folding, while titles stay free-form UTF-8.
-inline bool valid_id(std::string_view id) {
-    if (id.empty() || id.size() > maxId) return false;
-    return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
-}
+// case folding, while titles stay free-form UTF-8. The profile, screensaver and
+// library schemas share one rule through swsettings; this is that rule, not a
+// second copy of it.
+using swsettings::bundled_id_valid;
+inline bool valid_id(std::string_view id) { return bundled_id_valid(id); }
 // A bundled payload is always a bare filename under <exe>/shaders. Separators,
 // drive colons and dot entries are rejected so a shipped file cannot escape the
 // install directory or address a sibling directory.

@@ -23,6 +23,11 @@ inline Field wallpaper_brightness(double& value) {
             },
         "Linear-light exposure for this display, independent of the wallpaper. 0 EV is unchanged. Right-click to reset."};
 }
+// HDR is permitted by the profile and possible only when Windows reports HDR
+// active on that display. Every decision that changes output — the default
+// shader, the exposure controls and the captions — keys on this, not on the
+// permission alone.
+inline bool hdr_effective(bool allowHdr, int osState) noexcept { return allowHdr && osState == 1; }
 inline Field allow_hdr(bool& hdr) { return toggle("Allow HDR", hdr, "Allow HDR wallpapers to render in HDR when Windows HDR is enabled. Otherwise, use SDR output."); }
 inline Field hdr_output(bool& packed, bool enabled = true) {
     return enabled_field({"HDR output format", [&packed](float w) {ImGui::SetNextItemWidth(w);int choice=packed?0:1;if(ImGui::Combo("##value",&choice,"Packed PQ (10-bit)\0FP16 scRGB\0"))packed=choice==0; }, "Packed PQ uses less backbuffer memory. FP16 scRGB uses a higher-precision linear format."}, enabled, "Enable Allow HDR to change this setting.");

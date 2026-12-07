@@ -14,7 +14,7 @@ inline Image lookup(ThumbnailCache& cache, ID3D11Device* device, const swlibrary
     return {tex && *tex ? texture_id(*tex) : ImTextureID_Invalid, tex != nullptr};
 }
 inline Image lookup(ThumbnailCache& cache, ID3D11Device* device, const ItemView& e) {
-    return lookup(cache, device, swlibrary::fs::path(fs::u8path(e.key)));
+    return lookup(cache, device, swlibrary::fs::path(swutf8::widen(e.key)));
 }
 inline Image lookup(ThumbnailCache& cache, ID3D11Device* device, const swlibrary::Entry& e) {
     return lookup(cache, device, e.folder);

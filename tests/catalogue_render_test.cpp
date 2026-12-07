@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
         unsigned ok = 0;
         size_t cacheHits = 0, cacheMisses = 0;
         for (const auto& e : entries) {
-            const auto payload = exe / "shaders" / fs::u8path(e.file);
+            const auto payload = exe / "shaders" / fs::path(swutf8::widen(e.file));
             std::string status = "ok";
             Shot shot;
             try {

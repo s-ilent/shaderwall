@@ -1,7 +1,7 @@
 const std = @import("std");
 
 const cxx_flags: []const []const u8 = &.{
-    "-std=c++17",
+    "-std=c++23",
     "-DUNICODE",
     "-D_UNICODE",
     "-DWIN32_WINNT=0x0A00",

@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "cli.h"
 #include "recovery_policy.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -12,12 +13,12 @@ int main() {
     auto bad = [&](const std::string& value) {try{(void)parse(value);return false;}catch(const std::runtime_error&){return true;} };
     const auto d = parse("version=1\n");
     test(d.fps == 20 && d.scale == .5 && d.hdr && d.pause && d.recovery && d.shader.empty() && d.monitor == "primary");
-    auto s = parse(u8"\uFEFF# comment\r\nversion=1\r\nshader='shader folder/星=abc #.glsl'\r\nfps=23.75\r\nscale=0.375\r\nhdr=true\r\npause=false\r\nrecovery=false\r\nmonitor='\\\\?\\DISPLAY#DELL#1'\r\n");
-    test(s.shader == u8"shader folder/星=abc #.glsl");
+    auto s = parse(swutf8::bytes(u8"\uFEFF# comment\r\nversion=1\r\nshader='shader folder/星=abc #.glsl'\r\nfps=23.75\r\nscale=0.375\r\nhdr=true\r\npause=false\r\nrecovery=false\r\nmonitor='\\\\?\\DISPLAY#DELL#1'\r\n"));
+    test(s.shader == swutf8::bytes(u8"shader folder/星=abc #.glsl"));
     test(s.fps == 23.75 && s.scale == .375 && s.hdr && !s.pause && !s.recovery);
     test(s.monitor == "\\\\?\\DISPLAY#DELL#1");
     test(serialize(parse(serialize(s))) == serialize(s));
-    test(resolve_shader(s, "config/settings.toml", "app") == std::filesystem::u8path(u8"config/shader folder/星=abc #.glsl"));
+    test(resolve_shader(s, "config/settings.toml", "app") == std::filesystem::path(u8"config/shader folder/星=abc #.glsl"));
     test(resolve_shader(d, "config/settings.toml", "app") == std::filesystem::path("app/shaders/aurora.hlsl"));
     auto h = d;
     h.hdr = false;

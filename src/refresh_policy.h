@@ -1,4 +1,5 @@
 #pragma once
+#include "utf8_path.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +33,6 @@ inline std::string suffix(double hz) {
     auto value = text.str();
     while (!value.empty() && value.back() == '0') value.pop_back();
     if (!value.empty() && value.back() == '.') value.pop_back();
-    return u8" · " + value + " Hz";
+    return swutf8::bytes(u8" · ") + value + " Hz";
 }
 }

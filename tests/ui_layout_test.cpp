@@ -1,5 +1,6 @@
 #include "ui/ui_layout.h"
 #include "editor_scope.h"
+#include "utf8_path.h"
 #include "session_log_model.h"
 #include "preview_hover.h"
 #include <cassert>
@@ -106,7 +107,7 @@ int main() {
                     : scope == Scope::Appearance                     ? "The saved appearance settings are invalid. Apply to replace them."
                                                                      : "The saved wallpaper settings are invalid. Apply to replace them.";
                 check(result.text == (failed || !settings ? "message" : repair ? repairText
-                                             : modified                        ? (restart ? u8"Unsaved changes · Restart required" : "Unsaved changes")
+                                             : modified                        ? (restart ? swutf8::bytes(u8"Unsaved changes · Restart required").c_str() : "Unsaved changes")
                                              : fresh                           ? "Apply to create the profile."
                                                                                : "message"));
             }

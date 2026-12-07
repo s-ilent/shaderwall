@@ -22,6 +22,7 @@
 #include "config_toml.h"
 #include "parameter_toml.h"
 #include "wallpaper_exposure.h"
+#include "utf8_path.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -213,7 +214,7 @@ inline Settings load(const std::filesystem::path& path) { return parse(swfile::r
 inline std::filesystem::path resolve_shader(const Settings& s, const std::filesystem::path& config, const std::filesystem::path& exe) {
     if (s.shader.empty()) return exe / "shaders" / "aurora.hlsl";
     if (is_bundled(s.shader)) return exe / "shaders" / "aurora.hlsl";
-    auto p = std::filesystem::u8path(s.shader);
+    auto p = std::filesystem::path(swutf8::widen(s.shader));
     return p.is_absolute() ? p : (config.parent_path() / p).lexically_normal();
 }
 // `default_shader` is the catalogue payload for this assignment's output mode,
@@ -224,7 +225,7 @@ inline std::filesystem::path resolve_shader(const Settings& s, const std::filesy
         if (bundled_shader.empty()) throw std::runtime_error("Unknown bundled shader id: " + std::string(bundled_id(s.shader)));
         return bundled_shader;
     }
-    auto p = std::filesystem::u8path(s.shader);
+    auto p = std::filesystem::path(swutf8::widen(s.shader));
     return p.is_absolute() ? p : (config.parent_path() / p).lexically_normal();
 }
 }

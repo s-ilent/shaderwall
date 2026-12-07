@@ -1,4 +1,5 @@
 #include "multi_settings.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 int main() {
@@ -35,10 +36,10 @@ int main() {
     test(old.outputs[0].settings.monitor == "primary" && old.outputs[0].settings.fps == 17 && old.outputs[0].settings.hdr);
     test(old.defaults.monitor == "primary" && old.defaults.shader == "old.glsl");
     test(serialize(parse(serialize(old))) == serialize(old));
-    auto uni = parse(u8"\uFEFFversion=2\r\nmode='independent'\r\n[[monitors]]\nname='星'\r\ndevice='\\\\?\\DELL'\r\nshader='星/壁.glsl'\r\n");
-    test(uni.outputs[0].name == u8"星");
-    test(uni.outputs[0].settings.shader == u8"星/壁.glsl");
-    test(swsettings::resolve_shader(uni.outputs[0].settings, "config/multi.toml", "app") == std::filesystem::u8path(u8"config/星/壁.glsl"));
+    auto uni = parse(swutf8::bytes(u8"\uFEFFversion=2\r\nmode='independent'\r\n[[monitors]]\nname='星'\r\ndevice='\\\\?\\DELL'\r\nshader='星/壁.glsl'\r\n"));
+    test(uni.outputs[0].name == swutf8::bytes(u8"星"));
+    test(uni.outputs[0].settings.shader == swutf8::bytes(u8"星/壁.glsl"));
+    test(swsettings::resolve_shader(uni.outputs[0].settings, "config/multi.toml", "app") == std::filesystem::path(u8"config/星/壁.glsl"));
     std::string base = "version=2\nmode='all'\n";
     for (auto bad : {"[defaults]\nfps=nan", "[defaults]\nscale=1.1", "[defaults]\ndevice='primary'", "[defaults]\nunknown=1", "[defaults]\nhdr=1", "[defaults]\nfps=20\nfps=21", "[defaults]\n[defaults]", "[[monitors]]\nname='x'\nhdr=true", "[[monitors]]\nname='x'\ndevice='primary'", "[[monitors]]\nname=''\ndevice='\\\\?\\X'", "[[monitors]]\nname='x'\ndevice='\\\\?\\X'\n[[monitors]]\nname='X'\ndevice='\\\\?\\Y'", "[[monitors]]\nname='x'\ndevice='\\\\?\\X'\n[[monitors]]\nname='y'\ndevice='\\\\?\\x'", "[[monitors]]\nname='x'\ndevice='DISPLAY1'", "[bogus]", "[[monitors]]\nname='x'\ndevice='\\\\?\\X'\nshader='\xc0\x80'"}) test(reject(base + bad + "\n"));
     test(reject("version=2\nmode='independent'\n"));

@@ -1,10 +1,11 @@
 #include "library_model.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 namespace lib = swlibrary;
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
-    auto root = lib::fs::u8path(argv[1]);
+    auto root = lib::fs::path(swutf8::widen(argv[1]));
     if (lib::fs::exists(root)) return 2;
     struct Cleanup {
         lib::fs::path p;
@@ -20,6 +21,18 @@ int main(int argc, char** argv) {
     // shader that reads is present even with no library card, and only an
     // absent payload is reported.
     lib::fs::create_directories(root);
+    const std::string unicode = "\xe6\x98\x9f\xf0\x9f\x8c\x8c.hlsl";
+    expect(swutf8::bytes(u8"\u661f\U0001f30c.hlsl") == unicode);
+    expect(swutf8::path(lib::fs::path(u8"\u661f\U0001f30c.hlsl")) == unicode);
+    expect(swutf8::bytes({}).empty());
+    expect(swutf8::path(lib::fs::path{}) == "");
+    // The two conversions are deliberately different. path() returns the stored
+    // separators, so a path written with a backslash keeps it; generic() always
+    // reports forward slashes for text another program parses. On Windows a '/'
+    // is already a separator, so that spelling is the one that distinguishes them.
+    const lib::fs::path native("mixed\\dir");
+    expect(swutf8::path(native) == "mixed\\dir");
+    expect(swutf8::generic(native) == "mixed/dir");
     const auto external = root / L"external.hlsl";
     lib::write(external, "source");
     expect(lib::assignment_problem(external, false, false) == nullptr);
@@ -52,8 +65,8 @@ int main(int argc, char** argv) {
         lib::Stage s(root, id);
         lib::write(s.path / "wallpaper.hlsl", "source");
         expect(lib::scan(root).empty());
-        auto e = s.commit(u8"\u661f\u7a7a", false);
-        expect(e.title == u8"\u661f\u7a7a");
+        auto e = s.commit(swutf8::bytes(u8"\u661f\u7a7a"), false);
+        expect(e.title == swutf8::bytes(u8"\u661f\u7a7a"));
         reject([&] { s.commit("already published", false); });
         expect(e.payload == root / id / "wallpaper.hlsl");
         expect(lib::ordinary(e.payload));
@@ -161,7 +174,7 @@ int main(int argc, char** argv) {
     reject([&] { lib::read(root / id / "wallpaper.hlsl", 1); });
     reject([&] { lib::read(root / "missing", 100); });
     // Shared reader: exact bounds, binary bytes and Unicode paths.
-    const auto binary = root / lib::fs::u8path(u8"test-\u661f.bin");
+    const auto binary = root / lib::fs::path(u8"test-\u661f.bin");
     const std::string data("a\0b\r\n", 5);
     lib::write(binary, data);
     expect(swfile::read(binary, 5, "test data") == data);

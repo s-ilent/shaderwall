@@ -1,5 +1,6 @@
 #pragma once
 #include "cli.h"
+#include "utf8_path.h"
 #include "win_handle.h"
 #include "defaults_config.h"
 #include "display_name_win.h"
@@ -39,7 +40,7 @@ inline void startup(bool enable) {
         swtray::set_startup(L"", false);
 }
 inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
-inline std::wstring widen(const std::string& s) { return fs::u8path(s).wstring(); }
+inline std::wstring widen(const std::string& s) { return swutf8::widen(s).wstring(); }
 using GpuKey = std::pair<LONG, DWORD>;
 struct GpuPool {
     std::map<GpuKey, std::weak_ptr<SharedGpu>> devices;
@@ -360,7 +361,7 @@ struct Options {
 inline void override_settings(swsettings::Settings& s, const std::vector<std::pair<std::wstring, std::wstring>>& opts) {
     for (auto& v : opts) {
         if (v.first == L"--shader") {
-            s.shader = fs::absolute(v.second).lexically_normal().u8string();
+            s.shader = swutf8::path(fs::absolute(v.second).lexically_normal());
             s.parameters.clear();
         } else if (v.first == L"--fps")
             s.fps = swcli::number(v.second);
@@ -377,7 +378,7 @@ inline void override_settings(swsettings::Settings& s, const std::vector<std::pa
         else if (v.first == L"--gpu-budget")
             s.gpuBudget = swcli::number(v.second);
         else if (v.first == L"--pause-apps")
-            s.pauseApps = fs::path(v.second).u8string();
+            s.pauseApps = swutf8::path(fs::path(v.second));
         else if (v.first == L"--pause-gpu" || v.first == L"--no-pause-gpu")
             s.pauseGpu = v.first == L"--pause-gpu";
         else if (v.first == L"--pause-fullscreen" || v.first == L"--no-pause-fullscreen")
@@ -532,7 +533,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                         continue;
                     }
                     auto settings = config.defaults;
-                    settings.monitor = fs::path(m.id).u8string();
+                    settings.monitor = swutf8::path(fs::path(m.id));
                     add(m.id, m.name, settings, true);
                 }
             }
@@ -652,7 +653,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     for (auto& p : outputs) {
                         const auto* target = &next.defaults;
                         if (!p->automatic) {
-                            auto index = sweditor::find(next, fs::path(p->key).u8string());
+                            auto index = sweditor::find(next, swutf8::path(fs::path(p->key)));
                             if (index < 0) throw std::runtime_error("Live profile identity mismatch");
                             target = &next.outputs[static_cast<size_t>(index)].settings;
                         }
@@ -1011,7 +1012,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     auto& row = metrics.rows[metrics.count];
                     row.slot = metrics.count++;
                     row.state = state;
-                    auto label = fs::path(p->label).u8string();
+                    auto label = swutf8::path(fs::path(p->label));
                     if (label.size() >= sizeof row.label) label = "Monitor " + std::to_string(row.slot + 1);
                     std::memcpy(row.label, label.data(), label.size());
                     row.fps = double(p->diagnosticPresents) / elapsed;
@@ -1027,8 +1028,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->diagGpu.clear();
                 p->diagInterval.clear();
                 text << "\n"
-                     << fs::path(p->label).u8string() << " | " << fs::path(p->key).u8string() << "\n"
-                     << "Active shader: " << p->path.u8string() << "\n";
+                     << swutf8::path(fs::path(p->label)) << " | " << swutf8::path(fs::path(p->key)) << "\n"
+                     << "Active shader: " << swutf8::path(p->path) << "\n";
                 text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->effective_fps()) << " | Configured FPS: " << p->settings.fps << "\n";
                 p->diagnosticPresents = 0;
                 if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (p->renderer->graph ? "ineligible (multipass)" : p->renderer->cadence.renderOnce ? "ineligible (static)"
@@ -1063,7 +1064,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 else
                     text << "GPU timing: unavailable (no adaptive sample)\n";
                 if (!p->switchStatus.empty()) text << p->switchStatus << "\n";
-                if (p->pendingPath) text << "Requested: " << p->pendingPath->u8string() << "\n";
+                if (p->pendingPath) text << "Requested: " << swutf8::path(*p->pendingPath) << "\n";
             }
             diagnostics->publish(text.str(), metrics);
             diagnosticAt = now;
@@ -1174,7 +1175,7 @@ inline int entry(int argc, wchar_t** argv) {
         auto selected = config.defaults;
         for (auto& p : config.outputs)
             if (select_monitor(ds, widen(p.settings.monitor)) == n) selected = p.settings;
-        selected.monitor = fs::path(ds[n].id).u8string();
+        selected.monitor = swutf8::path(fs::path(ds[n].id));
         config.outputs = {{"selected", selected}};
         config.all = false;
     }
@@ -1189,7 +1190,7 @@ inline int entry(int argc, wchar_t** argv) {
                 bool exists = std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return select_monitor(ds, widen(p.settings.monitor)) == static_cast<int>(i); });
                 if (!exists) {
                     auto s = config.defaults;
-                    s.monitor = fs::path(m.id).u8string();
+                    s.monitor = swutf8::path(fs::path(m.id));
                     std::string alias = "display-" + std::to_string(i);
                     while (std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return swmulti::fold(p.name) == alias; })) alias += "-new";
                     config.outputs.push_back({alias, s});

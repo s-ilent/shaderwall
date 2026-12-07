@@ -2,6 +2,7 @@
 #include "workload_policy.h"
 #include "multi_settings.h"
 #include "pacing.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 #include <limits>
@@ -12,7 +13,7 @@ int main() {
     auto reject = [&](const std::string& x) {try{(void)names(x);return false;}catch(const std::runtime_error&){return true;} };
     test(names("").empty());
     test(names("Game.EXE;Game Two.exe;ShaderWall.scr").size() == 3);
-    test(names(u8"星.exe")[0] == u8"星.exe");
+    test(names(swutf8::bytes(u8"星.exe"))[0] == swutf8::bytes(u8"星.exe"));
     for (auto x : {"x", ".exe", "a.exe;", ";a.exe", "a.exe;;b.exe", "C:\\game.exe", "a/b.exe", "*.exe", "a.exe ", " a.exe", "a\t.exe", "a.dll"}) test(reject(x));
     test(reject(std::string(4097, 'x')));
     Budget b;

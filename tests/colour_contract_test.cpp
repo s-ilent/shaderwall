@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
         unsigned hdr = 0, sdr = 0, problems = 0;
         std::map<std::string, unsigned> kinds;
         for (const auto& e : entries) {
-            const auto payload = exe / "shaders" / fs::u8path(e.file);
+            const auto payload = exe / "shaders" / fs::path(swutf8::widen(e.file));
             std::string kind, detail;
             bool mismatch = false;
             try {

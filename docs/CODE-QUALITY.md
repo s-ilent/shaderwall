@@ -16,6 +16,11 @@ verify --fix-format   apply clang-format in place, whitespace only
 LLVM on `PATH`. `tools/verify.py` holds the logic. `--json PATH` writes machine
 readable results, `--all` ignores the clang-tidy result cache.
 
+C++23 is selected for the Zig build and clang-cl analysis. MSVC defaults to
+`/std:c++23preview`; set `SHADERWALL_MSVC_STD=/std:c++23` with a compiler
+that supports the final mode. For a newer Visual Studio installation, point
+`SHADERWALL_VCVARS` at its `vcvars64.bat` before running verification.
+
 Every stage reports PASS, FAIL, SKIP or UNAVAILABLE. A missing tool is
 UNAVAILABLE and never counts as a pass. Any FAIL exits non-zero.
 

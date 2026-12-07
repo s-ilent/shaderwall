@@ -1,6 +1,7 @@
 #pragma once
 #include "settings.h"
 #include "shader_formats.h"
+#include "utf8_path.h"
 #include <cstdint>
 #include <cwctype>
 #include <vector>
@@ -69,7 +70,7 @@ inline void validate(const Config& c) {
         if (!swsettings::bundled_id_valid(swsettings::bundled_id(c.shader))) throw std::runtime_error("Invalid bundled shader id");
         return;
     }
-    auto path = std::filesystem::u8path(c.shader);
+    auto path = std::filesystem::path(swutf8::widen(c.shader));
     auto ext = path.extension().string();
     for (auto& ch : ext)
         if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');

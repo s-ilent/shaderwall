@@ -11,6 +11,7 @@
 #include <thread>
 #include "steam_appinfo.h"
 #include "file_io.h"
+#include "utf8_path.h"
 namespace swsteam {
 namespace fs = std::filesystem;
 inline bool equal(std::wstring_view a, std::wstring_view b) { return a.size() == b.size() && CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL; }
@@ -98,7 +99,7 @@ inline std::vector<fs::path> inventory(const std::vector<fs::path>& steamRoots, 
                     for (const auto& p : library_paths(text)) {
                         if (libraries.size() >= 128) break;
                         try {
-                            add_unique(libraries, fs::u8path(p));
+                            add_unique(libraries, fs::path(swutf8::widen(p)));
                         } catch (const std::exception&) {
                         }
                     }
@@ -122,7 +123,7 @@ inline std::vector<fs::path> inventory(const std::vector<fs::path>& steamRoots, 
             try {
                 auto dir = installed_dir(read(it->path(), 256u * 1024), narrow(id));
                 if (!dir) continue;
-                auto path = normal(apps / L"common" / fs::u8path(*dir));
+                auto path = normal(apps / L"common" / fs::path(swutf8::widen(*dir)));
                 std::error_code exists;
                 if (fs::is_directory(path, exists)) {
                     auto number = std::stoull(id);

@@ -1,4 +1,5 @@
 #include "authored_color.h"
+#include "utf8_path.h"
 #include "parameter_profile.h"
 #include <filesystem>
 #include <fstream>
@@ -62,7 +63,7 @@ int main(int argc, char** argv) {
     // and cursor lighting) with the optical-rain revision. Their bodies consume
     // both, so the contract is presence rather than the older slot count.
     for (auto name : {"silk", "contour", "mercury", "phosphor", "spectra-oil-slick", "spectra-newton", "spectra-fire", "spectra-plasma", "spectra-biolume", "spectra-ferro"}) {
-        auto path = std::filesystem::u8path(argv[1]) / (std::string(name) + ".hlsl");
+        auto path = std::filesystem::path(swutf8::widen(argv[1])) / (std::string(name) + ".hlsl");
         std::ifstream in(path, std::ios::binary);
         expect(bool(in));
         auto metadata = swcolor::authored_metadata(std::string(std::istreambuf_iterator<char>(in), {}));

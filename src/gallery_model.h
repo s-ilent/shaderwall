@@ -3,6 +3,7 @@
 // portable presentation layer. The widgets themselves live in ui/ui_gallery.h.
 #include "library_model.h"
 #include "ui/ui_gallery_model.h"
+#include "utf8_path.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -25,11 +26,11 @@ inline std::string detail_for(const swlibrary::Entry& e, bool compact) {
     auto format = swlibrary::extension(e.payload).substr(1);
     for (auto& c : format)
         if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-    return std::string(e.hdr ? "HDR" : "SDR") + (compact ? "" : u8" · " + format);
+    return std::string(e.hdr ? "HDR" : "SDR") + (compact ? "" : swutf8::bytes(u8" · ") + format);
 }
 inline ItemView view_of(const swlibrary::Entry& e, bool compact = false) {
     ItemView v;
-    v.key = e.folder.u8string();
+    v.key = swutf8::path(e.folder);
     v.title = e.title;
     v.detail = detail_for(e, compact);
     v.search = e.title;
@@ -60,7 +61,7 @@ using Cache = swui::Cache<swlibrary::fs::path, Value>;
 // product fields into ui/.
 inline const swlibrary::Entry* entry_for(const std::vector<swlibrary::Entry>& entries, const ItemView& view) {
     for (const auto& e : entries)
-        if (e.folder.u8string() == view.key) return &e;
+        if (swutf8::path(e.folder) == view.key) return &e;
     return nullptr;
 }
 }

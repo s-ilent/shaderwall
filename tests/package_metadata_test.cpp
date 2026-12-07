@@ -1,4 +1,5 @@
 #include "package.h"
+#include "utf8_path.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -51,14 +52,14 @@ int main(int argc, char** argv) {
     try {
         if (argc == 3 && std::string(argv[1]) == "--parse-wire") {
             try {
-                (void)swp::metadata_schema(read(fs::u8path(argv[2])));
+                (void)swp::metadata_schema(read(fs::path(swutf8::widen(argv[2]))));
             } catch (const std::runtime_error&) {
                 return 2;
             }
             return 0;
         }
         if (argc == 4 && std::string(argv[1]) == "--dump-slots") {
-            auto schema = swp::metadata_schema(read(fs::u8path(argv[2])));
+            auto schema = swp::metadata_schema(read(fs::path(swutf8::widen(argv[2]))));
             swparam::Overrides values;
             const std::string preset = argv[3];
             if (preset != "-") {
@@ -76,7 +77,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 2) return 1;
-        const auto root = fs::u8path(argv[1]);
+        const auto root = fs::path(swutf8::widen(argv[1]));
         auto wire = fixture(root / "all-types.fixture");
         auto old = swp::parse(legacy());
         expect(old.schema.empty() && old.passes.size() == 1 && old.passes[0].id == 4 && !old.hdr);

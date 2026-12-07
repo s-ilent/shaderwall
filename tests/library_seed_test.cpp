@@ -12,6 +12,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include "utf8_path.h"
 #include <vector>
 #include "library_model.h"
 
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
         std::map<std::string, unsigned> byKind;
         std::vector<std::string> rejected;
         for (const auto& e : entries) {
-            const auto payload = dir / fs::u8path(e.file);
+            const auto payload = dir / fs::path(swutf8::widen(e.file));
             try {
                 if (!fs::is_regular_file(payload)) throw std::runtime_error("payload missing");
                 // The mode the library records is the authored one, and the seed
@@ -110,7 +111,7 @@ int main(int argc, char** argv) {
         std::vector<std::string> broken;
         for (size_t i = 0; i < entries.size(); ++i) {
             const auto& e = entries[i];
-            const auto payload = dir / fs::u8path(e.file);
+            const auto payload = dir / fs::path(swutf8::widen(e.file));
             const auto ext = swlibrary::extension(payload);
             const auto data = swlibrary::read(payload, ext == ".swp" ? swp::MaxPackage : swlibrary::maxSource);
             const bool hdr = swlibrary::authored_color_of(data, ext) == swcolor::AuthoredColor::HDR_linear;

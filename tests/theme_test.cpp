@@ -1,4 +1,5 @@
 #include "theme_model.h"
+#include "utf8_path.h"
 #include <cassert>
 #include <iostream>
 int main() {
@@ -47,7 +48,7 @@ int main() {
     p.accent = 0x123456;
     p.customAccent = true;
     check(serialize(parse(serialize(p))) == serialize(p));
-    check(parse(u8"\uFEFFversion=1\r\ntheme='light'\r\n").theme == "light");
+    check(parse(swutf8::bytes(u8"\uFEFFversion=1\r\ntheme='light'\r\n")).theme == "light");
     check(unhex("aBcDeF") == 0xabcdef);
     for (auto s : {"", "version=2", "version=1\ntheme='unknown'", "version=1\nscale=nan", "version=1\nscale=0", "version=1\nscale=2", "version=1\naccent='gg0000'", "version=1\naccent='0'", "version=1\ndensity='large'", "version=1\ncustom_accent=1", "version=1\nversion=1", "version=1\nunknown=true", "version=1\nnoequals", "version=1\n#\x01"}) reject(s);
     reject(std::string(4097, 'a'));

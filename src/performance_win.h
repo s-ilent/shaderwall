@@ -13,6 +13,7 @@
 #include "workload_win.h"
 #include "saver_coord.h"
 #include "steam_win.h"
+#include "utf8_path.h"
 namespace swperf {
 inline bool fullscreen_rect(const RECT& window, const RECT& monitor) {
     // Cover the entire physical monitor, not merely the work area. Tolerance is
@@ -85,7 +86,7 @@ struct GamePause {
         fullscreenEnabled |= full;
         gpuEnabled |= automatic;
         for (auto& name : names(apps)) {
-            auto w = std::filesystem::u8path(name).wstring();
+            auto w = swutf8::widen(name);
             if (std::none_of(rules.begin(), rules.end(), [&](const auto& old) { return CompareStringOrdinal(old.c_str(), -1, w.c_str(), -1, TRUE) == CSTR_EQUAL; })) rules.push_back(std::move(w));
         }
     }

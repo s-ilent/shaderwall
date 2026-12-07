@@ -4,9 +4,10 @@
 #include "package.h"
 #include "graph_source.h"
 #include "shader_formats.h"
+#include "utf8_path.h"
 namespace swparam {
 inline Schema file_schema(const std::filesystem::path& path) {
-    auto ext = path.extension().u8string();
+    auto ext = swutf8::path(path.extension());
     for (auto& c : ext)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     const auto* format = swformat::find(ext);

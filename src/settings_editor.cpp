@@ -50,6 +50,7 @@ static void check(HRESULT hr, const char* message) {
 #include "theme_model.h"
 #include "ui/theme_imgui.h"
 #include "ui/ui_icons.h"
+#include "ui/ui_document.h"
 #include "ui/ui_workspace.h"
 #include "diagnostic_imgui.h"
 #include "session_log_win.h"
@@ -219,14 +220,22 @@ struct Editor {
     swscope::Notice detailsNotice;
     bool closePrompt = false, closeApproved = false, closeError = false;
     fs::path config, dir;
-    bool custom = false, loaded = false;
-    std::optional<std::string> original;
-    swmulti::Config base, draft;
+    bool custom = false;
+    // Each persisted settings file is a document. The reference members keep the
+    // existing field names working; the state itself lives in the document.
+    swui::Document<swmulti::Config> desktop;
+    swmulti::Config& base = desktop.base;
+    swmulti::Config& draft = desktop.draft;
+    bool& loaded = desktop.loaded;
+    std::optional<std::string>& original = desktop.original;
     fs::path saverPath;
-    std::optional<std::string> saverOriginal;
-    swsaver::Config saverBase, saverDraft;
-    bool saverLoaded = false, saverRepair = false;
-    std::string saverWarning;
+    swui::Document<swsaver::Config> saver;
+    swsaver::Config& saverBase = saver.base;
+    swsaver::Config& saverDraft = saver.draft;
+    bool& saverLoaded = saver.loaded;
+    bool& saverRepair = saver.repair;
+    std::optional<std::string>& saverOriginal = saver.original;
+    std::string& saverWarning = saver.warning;
     std::vector<Monitor> displays;
     std::vector<std::string> descriptions;
     std::vector<int> hdrStates;
@@ -312,8 +321,8 @@ struct Editor {
             return false;
         }
     }
-    bool dirty() const { return loaded && !swmulti::same(base, draft); }
-    bool saver_dirty() const { return saverLoaded && !swsaver::same(saverBase, saverDraft); }
+    bool dirty() const { return desktop.dirty(swmulti::same); }
+    bool saver_dirty() const { return saver.dirty(swsaver::same); }
     bool appearance_dirty() const { return !swtheme::same(appearance.saved, appearance.prefs); }
     bool any_dirty() const { return dirty() || saver_dirty() || appearance_dirty(); }
     bool save_appearance() {
@@ -338,43 +347,29 @@ struct Editor {
     bool reload_saver() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         const bool ok = action([&] {
-            auto bytes = sweditor::snapshot(saverPath);
-            swsaver::Config next;
-            std::string warning;
-            if (bytes) {
-                try {
-                    next = swsaver::parse(*bytes);
-                } catch (const std::runtime_error& e) {
-                    warning = std::string("Invalid screensaver settings: ") + e.what() + ". Defaults shown; Apply replaces the file.";
-                }
-            }
-            saverOriginal = std::move(bytes);
-            saverBase = next;
-            saverDraft = std::move(next);
-            saverLoaded = true;
-            saverRepair = !warning.empty();
-            saverWarning = std::move(warning);
+            saver.load(sweditor::snapshot(saverPath), [](const std::string& bytes, swsaver::Config& out) { out = swsaver::parse(bytes); });
+            if (saver.repair) saver.warning = "Invalid screensaver settings: " + saver.warning + ". Defaults shown; Apply replaces the file.";
             release_preview();
             status.clear();
         },
             "Could not load screensaver settings.");
-        if (!ok) saverWarning = status;
+        if (!ok) saver.warning = status;
         return ok;
     }
     bool save_saver() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
         return action([&] {
-            if (!saverLoaded) throw std::runtime_error("Load screensaver settings first");
-            swsaver::validate(saverDraft);
-            if (!saverDraft.shader.empty() && !fs::is_regular_file(fs::u8path(saverDraft.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
-            sweditor::assert_unchanged(saverPath, saverOriginal);
-            swparam::validate_file_overrides(fs::u8path(saverDraft.shader), saverDraft.parameters);
-            auto bytes = swsaver::serialize(saverDraft);
-            swsettings::atomic_save_bytes(saverPath, bytes);
-            saverOriginal = std::move(bytes);
-            saverBase = saverDraft;
-            saverRepair = false;
-            saverWarning.clear();
+            saver.save(
+                [&](swsaver::Config& c) {
+                    swsaver::validate(c);
+                    if (!c.shader.empty() && !fs::is_regular_file(fs::u8path(c.shader))) throw std::runtime_error("Selected screensaver shader does not exist");
+                    swparam::validate_file_overrides(fs::u8path(c.shader), c.parameters);
+                },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(saverPath, snapshot); },
+                [](const swsaver::Config& c) { return swsaver::serialize(c); },
+                [](const swsaver::Config&, const swsaver::Config&) {},
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(saverPath, bytes); },
+                [](const std::string&) {});
             status = "Screensaver settings saved";
         },
             "Could not save screensaver settings.");
@@ -390,15 +385,10 @@ struct Editor {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
             auto bytes = sweditor::snapshot(config);
-            swmulti::Config next;
-            if (bytes)
-                next = swmulti::parse(*bytes);
-            else if (!custom && fs::exists(swsettings::default_path()))
-                next = swmulti::migrate(swsettings::load(swsettings::default_path()));
-            original = std::move(bytes);
-            base = next;
-            draft = std::move(next);
-            loaded = true;
+            if (!bytes && !custom && fs::exists(swsettings::default_path()))
+                desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path())));
+            else
+                desktop.load(bytes, [](const std::string& text, swmulti::Config& out) { out = swmulti::parse(text); });
             status.clear();
         },
             "Could not load wallpaper settings.");
@@ -479,15 +469,18 @@ struct Editor {
     bool save() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         return action([&] {
-            if (!loaded) throw std::runtime_error("Load a valid profile first");
-            sweditor::validate_paths(draft, config, dir);
-            sweditor::assert_unchanged(config, original);
-            auto bytes = swmulti::serialize(draft);
-            const bool live = sweditor::live_compatible(base, draft);
-            swsettings::atomic_save_bytes(config, bytes);
-            original = std::move(bytes);
-            base = draft;
-            const bool signaled = live && sweditor::notify(config);
+            // Whether the change can apply live is decided against the committed
+            // state before the file is written, which is why it runs in the
+            // before-write hook rather than after the commit.
+            std::optional<bool> live;
+            desktop.save(
+                [&](swmulti::Config& c) { sweditor::validate_paths(c, config, dir); },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(config, snapshot); },
+                [](const swmulti::Config& c) { return swmulti::serialize(c); },
+                [&](const swmulti::Config& committed, const swmulti::Config& next) { live = sweditor::live_compatible(committed, next); },
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(config, bytes); },
+                [](const std::string&) {});
+            const bool signaled = live.value_or(false) && sweditor::notify(config);
             swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
             const bool absent = !owner.valid() && GetLastError() == ERROR_FILE_NOT_FOUND;
             status = signaled ? u8"Saved · Update requested" : absent ? u8"Saved · ShaderWall is not running"

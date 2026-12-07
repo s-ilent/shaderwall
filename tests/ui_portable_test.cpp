@@ -104,48 +104,71 @@ int main() {
         auto validate = [](const Settings& s) {
             if (s.level < 0 || s.level > 9) throw std::runtime_error("level out of range");
         };
+        auto equal = [](const Settings& a, const Settings& b) { return a == b; };
+        // Records what the host saw when the pre-write hook ran, so the test can
+        // prove the hook receives the committed state rather than the draft.
+        struct Inspection {
+            bool ran = false;
+            int committed = -1;
+            int draft = -1;
+        } seen;
+        auto beforeWrite = [&](const Settings& committed, const Settings& next) {
+            seen.ran = true;
+            seen.committed = committed.level;
+            seen.draft = next.level;
+        };
 
-        check(!doc.dirty(), "new document is clean");
+        check(!doc.dirty(equal), "new document is clean");
         doc.load(std::nullopt, parse);
-        check(doc.loaded && !doc.repair && !doc.dirty(), "load of a missing file");
+        check(doc.loaded && !doc.repair && !doc.dirty(equal), "load of a missing file");
         check(!doc.original.has_value(), "missing file has no snapshot");
 
         doc.draft.level = 4;
-        check(doc.dirty(), "edit marks dirty");
-        doc.revert();
-        check(!doc.dirty() && doc.draft.level == 0, "revert restores base");
+        check(doc.dirty(equal), "edit marks dirty");
+        doc.revert(equal);
+        check(!doc.dirty(equal) && doc.draft.level == 0, "revert restores base");
 
         // With no snapshot yet, assert_unchanged cannot detect an external edit, so
         // the save proceeds and creates the file.
         doc.draft.level = 3;
         bool saved = false;
-        doc.save(validate, unchanged, serialize, write, [&](const std::string&) { saved = true; });
+        doc.save(validate, unchanged, serialize, beforeWrite, write, [&](const std::string&) { saved = true; });
         check(saved && writes == 1, "first save creates the file");
+        // The hook ran before the commit, so the committed state was still 0.
+        check(seen.ran && seen.committed == 0 && seen.draft == 3, "before-write hook sees committed and draft");
 
         // A save creates the file, so the snapshot must now be present and match.
         check(doc.original.has_value() && *doc.original == "03", "snapshot updated");
-        check(!doc.dirty() && doc.base.level == 3, "save clears dirty");
+        check(!doc.dirty(equal) && doc.base.level == 3, "save clears dirty");
 
         // Simulate someone else editing the file after our save, in the same
         // format the parser understands but with different bytes.
         disk = "17";
         doc.draft.level = 5;
+        seen = {};
         bool refused = false;
         try {
-            doc.save(validate, unchanged, serialize, write, [&](const std::string&) {});
+            doc.save(validate, unchanged, serialize, beforeWrite, write, [&](const std::string&) {});
         } catch (const std::exception&) {
             refused = true;
         }
-        check(refused && writes == 1 && doc.dirty(), "external edit refuses save");
+        check(refused && writes == 1 && doc.dirty(equal), "external edit refuses save");
+        // The external-edit check runs before the write hook, so nothing was
+        // inspected and nothing was committed.
+        check(!seen.ran, "external edit aborts before the write hook");
 
         // Reloading accepts the external bytes and clears dirty and repair.
         doc.load(disk, parse);
-        check(!doc.dirty() && doc.draft.flag && doc.draft.level == 7, "reload accepts external bytes");
+        check(!doc.dirty(equal) && doc.draft.flag && doc.draft.level == 7, "reload accepts external bytes");
 
         // A malformed file yields defaults with repair set, not a failed load.
         doc.load(std::optional<std::string>{"nonsense"}, parse);
         check(doc.loaded && doc.repair && !doc.warning.empty(), "repair flag on malformed input");
         check(doc.draft == Settings{}, "defaults shown while repairing");
+
+        // A host that supplies an already-parsed value bypasses parsing entirely.
+        doc.load_value(std::nullopt, Settings{9, true});
+        check(doc.loaded && !doc.repair && doc.draft.level == 9, "pre-parsed load");
     }
 
     // Cache is keyed by a template parameter and enforces its own limits.

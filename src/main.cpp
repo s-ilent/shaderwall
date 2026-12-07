@@ -232,13 +232,29 @@ static bool covered(const Monitor& monitor) {
 #include "cursor_win.h"
 #include "multi_controller.h"
 #include "version.h"
+#ifdef SW_D3D12_EXPERIMENT
+#include "d3d12_single.h"
+using SingleOutputRenderer = sw12::SingleRenderer;
+template <class F, class P>
+static void poll_single(SingleOutputRenderer& r, F f, P p) { r.timing->poll(r.gpu, f, p); }
+#else
+using SingleOutputRenderer = Renderer;
+template <class F, class P>
+static void poll_single(SingleOutputRenderer& r, F f, P p) { r.timing->poll(r.ctx.Get(), f, p); }
+#endif
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc == 2 && std::wstring(argv[1]) == L"--version") {
             std::cout << "ShaderWall " SW_VERSION_LABEL "\n";
             return 0;
         }
-        if (swmulti_win::requested(argc, argv)) return swmulti_win::entry(argc, argv);
+        if (swmulti_win::requested(argc, argv)) {
+#ifdef SW_D3D12_EXPERIMENT
+            throw std::runtime_error("D3D12 experiment supports explicit single-output runs only");
+#else
+            return swmulti_win::entry(argc, argv);
+#endif
+        }
         fs::path config;
         bool noConfig = false, customConfig = false, saveSettings = false, printSettings = false;
         // Scan options that select the config before applying ordinary CLI overrides. Skip value operands.
@@ -279,6 +295,9 @@ int wmain(int argc, wchar_t** argv) {
         bool recoveryOverride = false;
         int seconds = 0;
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
+#ifdef SW_D3D12_EXPERIMENT
+        bool d3d12Debug = false;
+#endif
         int repeats = 0, phaseSeconds = 60, warmup = 15;
         fs::path prefix;
         for (int i = 1; i < argc; ++i) {
@@ -311,6 +330,10 @@ int wmain(int argc, wchar_t** argv) {
                 settings.pauseGpu = a == L"--pause-gpu";
             else if (a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen")
                 settings.pauseFullscreen = a == L"--pause-fullscreen";
+#ifdef SW_D3D12_EXPERIMENT
+            else if (a == L"--d3d12-debug")
+                d3d12Debug = true;
+#endif
             else if (a == L"--stats")
                 stats = true;
             else if (a == L"--continuous")
@@ -482,7 +505,11 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
+#ifdef SW_D3D12_EXPERIMENT
+                auto result = std::make_unique<SingleOutputRenderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug);
+#else
+                auto result = std::make_unique<SingleOutputRenderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
+#endif
                 result->set_display(target.display);
                 result->set_exposure(settings.exposureEV);
                 return result;
@@ -540,7 +567,7 @@ int wmain(int argc, wchar_t** argv) {
             std::error_code ec;
             auto stamp = fs::last_write_time(path, ec);
             auto changeRate = [&](uint64_t id, double ms) {if(budget.observe(id,ms)){period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/budget.rate));due=std::max(Clock::now(),last+period);std::cout<<"Adaptive FPS: "<<budget.rate<<" (GPU ms/frame estimate "<<budget.estimate<<")"<<(budget.floor_limited()?" [floor; budget exceeded]":"")<<'\n';} };
-            auto drain = [&]() {if(r&&r->timing)r->timing->poll(r->ctx.Get(),[&](int p,uint64_t id,double ms){if(adaptive)changeRate(id,ms);if(benchmark)results.gpu(p,id,ms);else if(stats&&p==generation)results.gpu(phase,id,ms);},[&](int p,uint64_t id,unsigned pass,double ms){if(benchmark)results.pass_gpu(p,id,pass,ms);else if(stats&&p==generation)results.pass_gpu(phase,id,pass,ms);}); };
+            auto drain = [&]() {if(r&&r->timing)poll_single(*r,[&](int p,uint64_t id,double ms){if(adaptive)changeRate(id,ms);if(benchmark)results.gpu(p,id,ms);else if(stats&&p==generation)results.gpu(phase,id,ms);},[&](int p,uint64_t id,unsigned pass,double ms){if(benchmark)results.pass_gpu(p,id,pass,ms);else if(stats&&p==generation)results.pass_gpu(phase,id,pass,ms);}); };
             auto finish = [&](Clock::time_point now, bool done) {if(phase<0)return;drain();auto& q=results.phases.at(phase);q.residentPrimed=q.spec.kind=="resident"&&frame>0;q.duration=measuring?std::max(0.,std::chrono::duration<double>(now-measureStart).count()):0.;q.complete=done;if(r&&r->timing){q.skipped=r->timing->skipped;q.rejected=r->timing->rejected;q.pending=r->timing->pending();}results.print(phase); };
             swrecovery::Retry retry;
             auto attachedAt = Clock::now();
@@ -743,7 +770,7 @@ int wmain(int argc, wchar_t** argv) {
                             recoveryFailed = true;
                             break;
                         }
-                        if (recover("D3D11 device removed")) continue;
+                        if (recover("Graphics device removed")) continue;
                         break;
                     }
                 }
@@ -862,6 +889,9 @@ int wmain(int argc, wchar_t** argv) {
                     now = Clock::now();
                     if (gamePause.reasons(now)) continue;
                     if (benchmark && now - phaseStart >= std::chrono::seconds(phaseSeconds)) continue;
+#ifdef SW_D3D12_EXPERIMENT
+                    if (!r->frame_ready()) continue;
+#endif
                     reservedReady = false;
                     double dt = std::chrono::duration<double>(now - last).count();
                     if (frame == 0) dt = 0;
@@ -883,14 +913,22 @@ int wmain(int argc, wchar_t** argv) {
                             r->set_cursor(cursor);
                         }
                         r->draw(data, (record || (adaptive && (!r->cadence.renderOnce || continuous))) ? (benchmark ? phase : generation) : -1, record ? &submit : nullptr, record ? &present : nullptr);
+#ifdef SW_D3D12_EXPERIMENT
+                    } catch (const std::exception& e) {
+                        auto removed = r->dev->GetDeviceRemovedReason();
+                        const auto* hr = dynamic_cast<const HrError*>(&e);
+                        const bool removal = (hr && device_lost(hr->code)) || device_lost(removed);
+#else
                     } catch (const HrError& e) {
                         auto removed = r->dev->GetDeviceRemovedReason();
+                        const bool removal = device_lost(e.code) || device_lost(removed);
+#endif
                         if (FAILED(removed) && !device_lost(removed)) {
                             std::cerr << "Non-recoverable device failure; refusing GPU restart\n";
                             recoveryFailed = true;
                             break;
                         }
-                        if (device_lost(e.code) || device_lost(removed)) {
+                        if (removal) {
                             if (recover(e.what())) continue;
                             break;
                         }
@@ -929,6 +967,9 @@ int wmain(int argc, wchar_t** argv) {
             }
             if (phase >= 0 && instrument) finish(Clock::now(), false);
             if (owned_window(hwnd)) ShowWindow(hwnd, SW_HIDE);
+#ifdef SW_D3D12_EXPERIMENT
+            if (r && !recoveryFailed && SUCCEEDED(r->dev->GetDeviceRemovedReason())) r->verify_debug();
+#endif
             r.reset();
             if (benchmark) {
                 results.save(nv->status, nv->pci, complete, warmup, phaseSeconds);

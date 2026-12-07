@@ -7,6 +7,9 @@ const cxx_flags: []const []const u8 = &.{
     "-DWIN32_WINNT=0x0A00",
     "-include",
     "zig-shim.h",
+    // toml++ spells its literal operators as operator"" _x, which this Zig clang promotes to an
+    // error. The header is vendored and pinned, so the diagnostic is suppressed here instead.
+    "-Wno-deprecated-literal-operator",
 };
 
 const test_flags: []const []const u8 = &.{"-UNDEBUG"};
@@ -123,6 +126,23 @@ pub fn build(b: *std.Build) void {
         });
     }
 
+    const d3d12_experiment = b.option(bool, "d3d12-experiment", "Build experimental single-output D3D12 renderer") orelse false;
+    if (d3d12_experiment) {
+        product(b, target, optimize, .{
+            .name = "ShaderWallD3D12",
+            .out_name = "ShaderWallD3D12.exe",
+            .sources = &.{"src/main.cpp"},
+            .flags = &.{"-DSW_D3D12_EXPERIMENT"},
+            .resources = &.{resource(b, null, "src/version.rc")},
+            .wide_entry = true,
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_native_layout_test",
+            .out_name = "d3d12_native_layout_test.exe",
+            .sources = &.{"tests/d3d12_native_layout_test.cpp"},
+        });
+    }
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",

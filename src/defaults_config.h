@@ -9,7 +9,7 @@
 #include "settings.h"
 #include "../third_party/tomlplusplus/toml.hpp"
 #include "config_toml.h"
-#include "file_io.h" #include < algorithm>
+#include "file_io.h"
 #include <filesystem>
 #include <stdexcept>
 #include <string>

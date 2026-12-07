@@ -38,6 +38,7 @@ const Program = struct {
     imgui: bool = false,
     strip: bool = true,
     dir: std.Build.InstallDir = .bin,
+    extra_libs: []const []const u8 = &.{},
 };
 
 fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.LazyPath {
@@ -74,6 +75,7 @@ fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     mod.addIncludePath(b.path("."));
     if (p.imgui) mod.addIncludePath(b.path("third_party/imgui"));
     for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
+    for (p.extra_libs) |lib| mod.linkSystemLibrary(lib, .{});
     for (p.resources) |res| mod.addObjectFile(res);
     const installed = b.addInstallFileWithDir(exe.getEmittedBin(), p.dir, p.out_name);
     b.getInstallStep().dependOn(&installed.step);
@@ -99,6 +101,21 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .fast });
     const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
     const developer_ui = b.option(bool, "developer-ui", "Enable the settings editor Appearance page") orelse false;
+
+    const d3d12_probe = b.option(bool, "d3d12-probe", "Build experimental D3D12 validators only") orelse false;
+    if (d3d12_probe) {
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_probe",
+            .out_name = "d3d12_probe.exe",
+            .sources = &.{"tests/d3d12_probe.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "shader_container_test",
+            .out_name = "shader_container_test.exe",
+            .sources = &.{"tests/shader_container_test.cpp"},
+        });
+    }
 
     product(b, target, optimize, .{
         .name = "ShaderWall",

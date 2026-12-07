@@ -1,0 +1,120 @@
+#pragma once
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include "hdr_output.h"
+#include <cstdint>
+#include <limits>
+
+namespace sw12 {
+using Microsoft::WRL::ComPtr;
+using swhdr::require;
+struct Event {
+    HANDLE handle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    Event() {
+        if (!handle) throw std::runtime_error("D3D12 fence event creation failed");
+    }
+    ~Event() { CloseHandle(handle); }
+    Event(const Event&) = delete;
+    Event& operator=(const Event&) = delete;
+};
+// All submission is owned by the controller's render thread. No background queue.
+struct Device {
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    ComPtr<ID3D12Device> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12Fence> fence;
+    Event event;
+    uint64_t next = 1;
+    explicit Device(IDXGIAdapter1* selected = nullptr, bool warp = false, bool debug = false) {
+        if (selected && warp) throw std::runtime_error("Select either a hardware adapter or WARP");
+        if (debug) {
+            ComPtr<ID3D12Debug> layer;
+            require(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)), "D3D12 debug layer");
+            layer->EnableDebugLayer();
+        }
+        require(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "D3D12 factory");
+        if (warp)
+            require(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)), "D3D12 WARP adapter");
+        else if (selected)
+            adapter = selected;
+        else {
+            for (UINT i = 0;; ++i) {
+                ComPtr<IDXGIAdapter1> candidate;
+                const auto hr = factory->EnumAdapters1(i, &candidate);
+                if (hr == DXGI_ERROR_NOT_FOUND) break;
+                require(hr, "D3D12 adapter enumeration");
+                DXGI_ADAPTER_DESC1 desc{};
+                require(candidate->GetDesc1(&desc), "D3D12 adapter description");
+                if (!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && SUCCEEDED(D3D12CreateDevice(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) {
+                    adapter = candidate;
+                    break;
+                }
+            }
+            if (!adapter) throw std::runtime_error("No D3D12 hardware adapter");
+        }
+        require(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)), "D3D12 device");
+        D3D12_COMMAND_QUEUE_DESC desc{};
+        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        require(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "D3D12 direct queue");
+        require(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "D3D12 fence");
+    }
+    uint64_t completed() const {
+        const auto value = fence->GetCompletedValue();
+        if (value == std::numeric_limits<uint64_t>::max()) {
+            require(device->GetDeviceRemovedReason(), "D3D12 device removed");
+            throw std::runtime_error("D3D12 fence invalidated");
+        }
+        return value;
+    }
+    uint64_t signal() {
+        if (next == std::numeric_limits<uint64_t>::max()) throw std::runtime_error("D3D12 fence exhausted");
+        const auto value = next;
+        require(queue->Signal(fence.Get(), value), "D3D12 queue signal");
+        ++next;
+        return value;
+    }
+    // For offscreen readback and controlled teardown, not the steady-state pacer.
+    void wait(uint64_t value) {
+        if (completed() >= value) return;
+        require(fence->SetEventOnCompletion(value, event.handle), "D3D12 fence event");
+        if (WaitForSingleObject(event.handle, INFINITE) != WAIT_OBJECT_0) throw std::runtime_error("D3D12 fence wait failed");
+        if (completed() < value) throw std::runtime_error("D3D12 fence did not complete");
+    }
+};
+struct Frame {
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> list;
+    uint64_t last = 0;
+    explicit Frame(Device& gpu) {
+        require(gpu.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "D3D12 allocator");
+        require(gpu.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)), "D3D12 command list");
+        require(list->Close(), "D3D12 initial close");
+    }
+    bool begin(Device& gpu) {
+        if (gpu.completed() < last) return false;
+        require(allocator->Reset(), "D3D12 allocator reset");
+        require(list->Reset(allocator.Get(), nullptr), "D3D12 list reset");
+        return true;
+    }
+    uint64_t submit(Device& gpu) {
+        require(list->Close(), "D3D12 list close");
+        ID3D12CommandList* lists[]{list.Get()};
+        gpu.queue->ExecuteCommandLists(1, lists);
+        last = gpu.signal();
+        return last;
+    }
+};
+inline void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+    if (before == after) return;
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    list->ResourceBarrier(1, &barrier);
+}
+}

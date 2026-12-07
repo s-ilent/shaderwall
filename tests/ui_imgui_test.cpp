@@ -328,34 +328,73 @@ int main(int argc, char** argv) {
     f.prefs = swtheme::Preferences{};
     f.selected = 1;
     for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
-    // Keyboard navigation. A headless context has no window manager, so Enter
-    // activation cannot be driven here; what is testable is that key input never
-    // changes the selected page by itself and never leaves the workspace without
-    // geometry. Activation by pointer is covered above.
+    // Keyboard navigation, positively: Tab moves focus through the interface and
+    // Enter activates what is focused. A headless context has no window manager, so
+    // focus is seeded with SetWindowFocus; the input path is the real one.
     {
+        f.selected = 0;
+        ImGui::SetWindowFocus("fixture");
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+
+        // Activation works: an arrow key enters navigation, and Enter runs the
+        // focused command. The footer button is the first focusable item.
+        f.apply = 0;
+        ImGui::SetWindowFocus("fixture");
+        f.frame(940, 780, 1);
+        const int applyBefore = f.apply;
         events.AddKeyEvent(ImGuiKey_DownArrow, true);
         f.frame(940, 780, 1);
         events.AddKeyEvent(ImGuiKey_DownArrow, false);
         f.frame(940, 780, 1);
-        ImGui::SetWindowFocus("fixture");
+        events.AddKeyEvent(ImGuiKey_Enter, true);
+        f.frame(940, 780, 1);
+        events.AddKeyEvent(ImGuiKey_Enter, false);
+        f.frame(940, 780, 1);
+        check(f.apply > applyBefore);
+
+        // A page in the middle of the list is reached by keyboard alone.
         f.selected = 0;
         for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
-        check(f.selected == 0 && f.last == 0);
-        // Tab and Enter must not navigate. Navigation is a click or an explicit
-        // selection, so a stray key press cannot move the reader off the page.
-        for (ImGuiKey key : {ImGuiKey_Tab, ImGuiKey_Enter, ImGuiKey_Space, ImGuiKey_Escape}) {
-            events.AddKeyEvent(key, true);
+        int reached = 0;
+        for (int step = 0; step < 12 && reached < 4; ++step) {
+            events.AddKeyEvent(ImGuiKey_Tab, true);
             f.frame(940, 780, 1);
-            events.AddKeyEvent(key, false);
+            events.AddKeyEvent(ImGuiKey_Tab, false);
             f.frame(940, 780, 1);
-            check(f.selected == 0);
-            check(ImGui::GetDrawData()->TotalVtxCount > 0);
+            events.AddKeyEvent(ImGuiKey_Enter, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, false);
+            f.frame(940, 780, 1);
+            if (f.selected > reached) reached = f.selected;
         }
+        check(reached >= 4);
+        check(f.last == f.selected);
+
+        // Traversal wraps, so the interface is fully reachable from any start.
+        f.selected = 0;
+        for (int i = 0; i < 3; ++i) f.frame(940, 780, 1);
+        bool wrapped = false;
+        int previous = f.selected;
+        for (int step = 0; step < 24 && !wrapped; ++step) {
+            events.AddKeyEvent(ImGuiKey_Tab, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Tab, false);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, true);
+            f.frame(940, 780, 1);
+            events.AddKeyEvent(ImGuiKey_Enter, false);
+            f.frame(940, 780, 1);
+            if (f.selected < previous) wrapped = true;
+            previous = f.selected;
+        }
+        check(wrapped);
+
         // Focus must be visible whenever navigation is in use, so a reader who
         // tabs into a page can see where they are without pressing an arrow key.
         check(ImGui::GetIO().ConfigNavCursorVisibleAlways);
-        // And keyboard focus must not survive as a phantom selection change.
-        check(f.last == 0);
+
+        // And a page must still draw after keyboard navigation.
+        check(ImGui::GetDrawData()->TotalVtxCount > 0);
     }
     if (argc > 1) f.raster.export_ppm(argv[1], ImGui::GetDrawData());
     if (argc > 2) {

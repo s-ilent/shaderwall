@@ -67,7 +67,7 @@ inline bool card_view(const swlibrary::Entry& e, bool selected, float width, flo
 template <class Lookup>
 inline int grid_view(const std::vector<swlibrary::Entry>& entries, const std::vector<size_t>& indices, int selected, const swtheme::Palette& palette, Lookup&& lookup, bool compact = false) {
     const float font = ImGui::GetFontSize(), gap = ImGui::GetStyle().ItemSpacing.x;
-    const auto l = layout(ImGui::GetContentRegionAvail().x, gap, swui::dp(swui::metrics(false).thumbnail));
+    const auto l = layout(ImGui::GetContentRegionAvail().x, gap, swui::dp(swui::metrics().thumbnail));
     const float pad = std::min(swui::dp(3), l.width * .1f), imageHeight = (l.width - pad * 2) * 9.f / 16.f;
     const float height = imageHeight + pad * 3 + font * 2 + swui::dp(2);
     ImGuiListClipper clip;
@@ -99,7 +99,7 @@ inline int picker(const std::vector<swlibrary::Entry>& entries, std::string& fil
         const auto& style = ImGui::GetStyle();
         // Always reserve a scrollbar gutter so the measured and drawn widths agree.
         const float width = std::max(1.f, ImGui::GetContentRegionAvail().x - style.ScrollbarSize);
-        const auto l = layout(width, style.ItemSpacing.x, swui::dp(swui::metrics(false).thumbnail));
+        const auto l = layout(width, style.ItemSpacing.x, swui::dp(swui::metrics().thumbnail));
         const float pad = std::min(swui::dp(3), l.width * .1f);
         const float rowHeight = (l.width - pad * 2) * 9.f / 16.f + pad * 3 + ImGui::GetFontSize() * 2 + swui::dp(2);
         const auto visibleRows = std::min(size_t(2), rows(indices.size(), l.columns));

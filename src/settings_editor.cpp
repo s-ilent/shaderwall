@@ -955,7 +955,7 @@ struct Editor {
         if (swui::disclosure("Measurement details")) {
             ImGui::TextWrapped("Measurements are collected in one-second intervals. Missing samples appear as gaps. GPU execution time excludes desktop composition. CPU draw-start intervals do not measure display scanout. Additional GPU timing collection stops when Diagnostics is no longer visible.");
             if (diagnosticText) {
-                if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics(false).font);
+                if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
                 ImGui::TextWrapped("%s", diagnosticText->c_str());
                 if (appearance.mono) ImGui::PopFont();
             }

@@ -98,6 +98,23 @@ int main() {
             if (i && p[i].line != p[i - 1].line) check(p[i].line == p[i - 1].line + 1 && p[i].x == 0);
         }
     }
+    {
+        // Density is published by the style adapter and read by widgets that
+        // measure themselves. A compact layout must be smaller, not just tighter.
+        const auto comfortable = swui::metrics(false);
+        const auto compact = swui::metrics(true);
+        check(compact.font < comfortable.font);
+        check(compact.heading < comfortable.heading);
+        check(compact.thumbnail < comfortable.thumbnail);
+        check(compact.fieldMin < comfortable.fieldMin);
+        check(compact.rowGap < comfortable.rowGap);
+        check(compact.radius < comfortable.radius);
+        swui::compact_density() = true;
+        check(swui::metrics().font == compact.font);
+        check(swui::metrics().thumbnail == compact.thumbnail);
+        swui::compact_density() = false;
+        check(swui::metrics().font == comfortable.font);
+    }
     for (float s : {.85f, 1.f, 1.25f, 1.5f, 2.f, 3.f})
         for (float w : {1.f, 80.f, 160.f, 280.f, 500.f, 940.f, 1400.f}) {
             auto l = swui::form_layout(w, 200 * s, s, swui::metrics(false));

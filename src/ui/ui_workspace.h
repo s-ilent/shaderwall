@@ -13,7 +13,7 @@ inline void workspace(const std::vector<Page>& pages, int& selection, int& lastD
         ImGui::SameLine();
     }
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(swtheme::semiboldFont, metrics(false).heading);
+    ImGui::PushFont(swtheme::semiboldFont, metrics().heading);
     ImGui::TextUnformatted(chrome.appName);
     ImGui::PopFont();
     const float versionX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(chrome.version).x;
@@ -42,7 +42,7 @@ inline void workspace(const std::vector<Page>& pages, int& selection, int& lastD
         ImGui::PushID(page.id.c_str());
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(8), dp(4)));
         if (ImGui::BeginChild("##page", ImVec2(0, l.body), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            ImGui::PushFont(swtheme::semiboldFont, metrics(false).heading * 1.22f);
+            ImGui::PushFont(swtheme::semiboldFont, metrics().heading * 1.22f);
             ImGui::TextWrapped("%s", page.title.c_str());
             ImGui::PopFont();
             if (!page.subtitle.empty()) caption(page.subtitle.c_str());

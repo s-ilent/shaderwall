@@ -21,9 +21,27 @@ inline Metrics metrics(bool compact) {
         m.gap = 6;
         m.radius = 3;
         m.sectionGap = 8;
+        // Control heights and type sizes follow the density too, so a compact
+        // layout is genuinely smaller rather than merely tighter.
+        m.font = 14;
+        m.heading = 18;
+        m.fieldMin = 96;
+        m.fieldMax = 280;
+        m.labelMax = 150;
+        m.thumbnail = 128;
     }
     return m;
 }
+// The density in force for the current frame. The style adapter sets this when
+// it applies a Style, so widgets that measure themselves do not need the
+// preference document threaded through every call. One context per process is
+// assumed, as it already is for the font handle.
+inline bool& compact_density() {
+    static bool compact = false;
+    return compact;
+}
+// Metrics for the density currently applied.
+inline Metrics metrics() { return metrics(compact_density()); }
 // Preserve the sidebar at narrow widths without starving the page of space.
 inline float sidebar_width(float available, float scale) {
     available = std::max(1.f, available);

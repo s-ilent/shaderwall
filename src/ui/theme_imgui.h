@@ -22,6 +22,8 @@ inline void apply(const Style& style, float dpi) {
         ImGui::StyleColorsLight();
     else
         ImGui::StyleColorsDark();
+    // Publish the density before anything measures itself this frame.
+    swui::compact_density() = style.compact;
     const auto m = swui::metrics(style.compact);
     st.WindowRounding = 0;
     st.WindowBorderSize = 0;
@@ -118,57 +120,6 @@ inline bool toggle(const char* label, bool* value, const Palette& p) {
     dl->AddCircleFilled(ImVec2(*value ? b.x - r : a.x + r, y + r), r * .76f, ImGui::GetColorU32(color(*value ? ink(fill) : p.text)));
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(b.x + gap, origin.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), label, nullptr, wrap);
     return pressed;
-}
-// Thin track, filled portion, circular thumb and a right aligned value. The
-// underlying SliderFloat still owns keyboard navigation and ctrl-click entry,
-// so the widget keeps focus, arrows and direct numerical input.
-inline bool labeled_slider(const char* label, float* value, float low, float high, const char* format) {
-    ImGui::PushID(label);
-    ImGui::TextUnformatted(label);
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, format, *value);
-    const float textWidth = ImGui::CalcTextSize(buffer).x;
-    const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-    if (ImGui::GetCursorPosX() + textWidth < rightEdge) ImGui::SameLine(rightEdge - textWidth);
-    ImGui::TextUnformatted(buffer);
-    const ImVec4 trackColor = ImGui::GetStyleColorVec4(ImGuiCol_FrameBg);
-    const ImVec4 fillColor = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab);
-    const ImVec4 textColor = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    ImGui::SetNextItemWidth(-1);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0, 0, 0, 0));
-    const bool changed = ImGui::SliderFloat("##value", value, low, high, "");
-    ImGui::PopStyleColor(5);
-    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
-    const bool active = ImGui::IsItemActive(), hovered = ImGui::IsItemHovered();
-    const float fraction = (high > low) ? std::clamp((*value - low) / (high - low), 0.f, 1.f) : 0.f;
-    auto* dl = ImGui::GetWindowDrawList();
-    const float cy = mn.y + (mx.y - mn.y) * 0.5f, x0 = mn.x + 10.f, x1 = mx.x - 10.f;
-    const ImU32 track = ImGui::GetColorU32(ImVec4(trackColor.x, trackColor.y, trackColor.z, 1.f));
-    const ImU32 fill = ImGui::GetColorU32(fillColor);
-    dl->AddLine(ImVec2(x0, cy), ImVec2(x1, cy), track, 4.f);
-    dl->AddLine(ImVec2(x0, cy), ImVec2(x0 + (x1 - x0) * fraction, cy), fill, 4.f);
-    const ImVec2 thumb(x0 + (x1 - x0) * fraction, cy);
-    dl->AddCircleFilled(thumb, hovered || active ? 8.f : 7.f, fill);
-    dl->AddCircle(thumb, hovered || active ? 8.f : 7.f, ImGui::GetColorU32(ImVec4(trackColor.x, trackColor.y, trackColor.z, .9f)), 0, 1.4f);
-    (void)textColor;
-    ImGui::PopID();
-    return changed;
-}
-
-// Small chevron over the stock combo arrow.
-inline void combo_chevron() {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
-    const ImU32 back = ImGui::GetColorU32(ImGuiCol_FrameBg);
-    const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
-    const float cy = mn.y + (mx.y - mn.y) * 0.5f;
-    dl->AddRectFilled(ImVec2(mx.x - 32.f, mn.y + 1.f), ImVec2(mx.x - 2.f, mx.y - 1.f), back, 4.f);
-    dl->AddLine(ImVec2(mx.x - 21.f, cy - 2.f), ImVec2(mx.x - 17.f, cy + 2.f), ink, 1.4f);
-    dl->AddLine(ImVec2(mx.x - 17.f, cy + 2.f), ImVec2(mx.x - 13.f, cy - 2.f), ink, 1.4f);
 }
 
 inline bool primary(const char* label, const Palette& p) {

@@ -69,7 +69,7 @@ inline bool clipped_text(ImVec2 pos, float width, ImU32 color, const char* text)
 }
 inline void section(const char* title) {
     ImGui::Spacing();
-    ImGui::PushFont(swtheme::semiboldFont, metrics(false).font);
+    ImGui::PushFont(swtheme::semiboldFont, metrics().font);
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
     const float height = ImGui::GetFrameHeight();
     ImGui::Dummy(ImVec2(width, height));
@@ -92,7 +92,7 @@ struct Field {
     const char* help = nullptr;
 };
 inline void form(const char* id, std::initializer_list<Field> fields, float labelWidth = 0) {
-    auto m = metrics(false);
+    auto m = metrics();
     m.gap = ImGui::GetStyle().ItemSpacing.x / scale();
     const float label = dp(labelWidth > 0 ? labelWidth : 148.f);
     // Property fields should use the available value column, not stop at 320 dp.

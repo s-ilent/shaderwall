@@ -97,6 +97,33 @@ int main(int argc, char** argv) {
             p.tick(Clock::now());
             finish(p);
             expect(pixel(p)[1] >= 187 && pixel(p)[1] <= 189, "Linear exposure mismatch");
+            // A constant-colour fixture is static because nothing it reads can change. A
+            // time-independent parameterised fixture must also classify static, and an explicit
+            // parameter edit must rearm the latch so the next tick renders again. Neither fixture
+            // samples iTime, which is what makes them static in the first place.
+            p.update_exposure(0);
+            const shader_source::Loaded constant{shader_source::Kind::Hlsl, "void mainImage(out float4 c,float2 p){c=float4(0.5,0.25,0,1);}", {}};
+            expect(p.load(constant), "Constant fixture load");
+            p.tick(Clock::now());
+            finish(p);
+            // An unorm8 conversion may round 0.5 up or down depending on the implementation, so the
+            // fixture checks the value within one step rather than a specific rounding.
+            const auto constantPixel = pixel(p);
+            const auto near8 = [](unsigned char got, int want) { return std::abs(int(got) - want) <= 1; };
+            expect(near8(constantPixel[0], 128) && near8(constantPixel[1], 64) && near8(constantPixel[2], 0) && constantPixel[3] == 255, "Constant fixture mismatch");
+            expect(!p.renderer->needs_frame(), "Constant fixture did not stay static");
+            const shader_source::Loaded parameterised{shader_source::Kind::Hlsl,
+                "// @shaderwall param float level .25 0 1 \"Level\"\nvoid mainImage(out float4 c,float2 p){c=float4(swParam_level,0,0,1);}", {}};
+            expect(p.load(parameterised), "Parameterised fixture load");
+            p.tick(Clock::now());
+            finish(p);
+            expect(!p.renderer->needs_frame(), "Parameterised fixture did not stay static");
+            const auto beforeLevel = pixel(p)[0];
+            p.update_parameters({{"level", 0.75f}});
+            expect(p.renderer->needs_frame(), "Parameter edit did not rearm the latch");
+            p.tick(Clock::now());
+            finish(p);
+            expect(pixel(p)[0] > beforeLevel, "Parameter edit was not rendered");
             // Validate the actual D3D11 image consumed by ImGui, not just the CPU bytes.
             D3D11_TEXTURE2D_DESC desc{};
             p.texture->GetDesc(&desc);

@@ -509,9 +509,7 @@ inline int run(swmulti::Config config, const Options& opts) {
     // Counters exist for both backends so the report below needs no backend branch. Only the
     // Direct3D 12 build can form a batch, so the switch and the pending storage stay guarded.
     const bool batchEnabled = swbatch::enabled();
-    uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
-    std::size_t batchMax = 0;
-    double batchExecuteUs = 0, batchSignalUs = 0;
+    swbatch::Counters batch;
     struct PendingBatch {
         Output* output = nullptr;
         swbatch::Item item;
@@ -1049,7 +1047,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             for (std::size_t g = 0; g < plan.count; ++g) {
                 const auto& group = plan.groups[g];
                 if (group.count == 1) {
-                    ++batchSingletons;
+                    ++batch.singletons;
                     submit_single(pendingBatch[group.indices[0]]);
                     continue;
                 }
@@ -1071,11 +1069,11 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 try {
                     const auto cost = MultiRenderer::submit_batch(items, group.count);
-                    ++batchCalls;
-                    batchFrames += group.count;
-                    batchMax = std::max(batchMax, group.count);
-                    batchExecuteUs += cost.executeUs;
-                    batchSignalUs += cost.signalUs;
+                    ++batch.calls;
+                    batch.frames += group.count;
+                    batch.maxWidth = std::max(batch.maxWidth, group.count);
+                    batch.executeUs += cost.executeUs;
+                    batch.signalUs += cost.signalUs;
                 } catch (const std::exception& e) {
                     for (std::size_t i = 0; i < group.count; ++i) batch_failed(*pendingBatch[group.indices[i]].output, e);
                     continue;
@@ -1198,10 +1196,10 @@ inline int run(swmulti::Config config, const Options& opts) {
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
     if (batchEnabled) {
-        const double calls = batchCalls ? double(batchCalls) : 1.;
-        std::cout << "D3D12 batch: calls=" << batchCalls << " frames=" << batchFrames
-                  << " singleton=" << batchSingletons << " max=" << batchMax
-                  << " execute_us/call=" << batchExecuteUs / calls << " signal_us/call=" << batchSignalUs / calls << '\n';
+        const double calls = batch.calls ? double(batch.calls) : 1.;
+        std::cout << "D3D12 batch: calls=" << batch.calls << " frames=" << batch.frames
+                  << " singleton=" << batch.singletons << " max=" << batch.maxWidth
+                  << " execute_us/call=" << batch.executeUs / calls << " signal_us/call=" << batch.signalUs / calls << '\n';
     }
     for (auto& p : outputs)
         if (p->renderer) swops::debug_verify(*p->renderer);

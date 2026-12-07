@@ -3,6 +3,7 @@
 // the switch, the item type and the counters for both backends so it needs no branch.
 #include "backend_pool.h"
 #include <cstddef>
+#include <cstdint>
 namespace swbatch {
 inline bool enabled() {
 #ifdef SW_D3D12_EXPERIMENT
@@ -12,6 +13,12 @@ inline bool enabled() {
     return false;
 #endif
 }
+// Submission counters live in one struct so dispatch and the run-end report share them.
+struct Counters {
+    std::uint64_t calls = 0, frames = 0, singletons = 0;
+    std::size_t maxWidth = 0;
+    double executeUs = 0, signalUs = 0;
+};
 #ifdef SW_D3D12_EXPERIMENT
 using Item = swbackend::MultiRenderer::BatchItem;
 // Admission is the renderer's own replay-readiness test; ordering is decided by the controller.

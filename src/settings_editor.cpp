@@ -124,9 +124,15 @@ inline bool tallExport = false;
 inline float exportScale = 1.f;
 
 struct Appearance {
-    swtheme::Preferences prefs, saved;
+    // The portable document owns base, draft, the on-disk snapshot and the loaded
+    // flag. prefs and saved are references onto it, so every call site keeps its
+    // name; the type is therefore not copyable, and the self-test restores only
+    // the fields it edits.
+    swui::Document<swtheme::Preferences> document;
+    swtheme::Preferences& prefs = document.draft;
+    swtheme::Preferences& saved = document.base;
+    std::optional<std::string>& original = document.original;
     fs::path path;
-    std::optional<std::string> original;
     std::optional<swtheme::Preferences> applied;
     bool light = false, appliedLight = false;
     float dpi = 0;
@@ -139,11 +145,17 @@ struct Appearance {
     }
     void setup(HWND hwnd, const fs::path& config, bool custom) {
         path = custom ? fs::path(config.wstring() + L".appearance.toml") : swsettings::default_path().parent_path() / L"appearance.toml";
-        original = sweditor::snapshot(path);
-        if (original) prefs = swtheme::parse(*original);
-        saved = prefs;
+        // Load through the document so it owns the snapshot and the loaded flag.
+        // An unreadable file keeps the defaults and reports through warning,
+        // matching how the profile and screensaver documents behave.
+        document.load(sweditor::snapshot(path), [](const std::string& bytes, swtheme::Preferences& out) { out = swtheme::parse(bytes); });
         update(hwnd);
     }
+    // Document-backed operations, so appearance has the same shape as the other
+    // settings documents. A host that supplies an already-parsed value bypasses
+    // parsing, which the self-test uses to establish a known starting state.
+    void adopt(const swtheme::Preferences& value, const std::optional<std::string>& bytes) { document.load_value(bytes, value); }
+    void revert() { document.revert(swtheme::same); }
     void update(HWND hwnd) {
         auto now = Clock::now();
         if (prefs.theme == "system" && now >= nextSystemPoll) {
@@ -332,18 +344,20 @@ struct Editor {
     bool save_appearance() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
         return action([&] {
-            sweditor::assert_unchanged(appearance.path, appearance.original);
-            auto bytes = swtheme::serialize(appearance.prefs);
-            swsettings::atomic_save_bytes(appearance.path, bytes);
-            appearance.original = std::move(bytes);
-            appearance.saved = appearance.prefs;
+            appearance.document.save(
+                [](swtheme::Preferences& p) { swtheme::validate(p); },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(appearance.path, snapshot); },
+                [](const swtheme::Preferences& p) { return swtheme::serialize(p); },
+                [](const swtheme::Preferences&, const swtheme::Preferences&) {},
+                [&](const std::string& bytes) { swsettings::atomic_save_bytes(appearance.path, bytes); },
+                [](const std::string&) {});
             status = "Appearance saved";
         },
             "Could not save appearance settings.");
     }
     bool revert_appearance() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
-        appearance.prefs = appearance.saved;
+        appearance.revert();
         notices.active = {};
         return true;
     }
@@ -2091,11 +2105,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.saverDraft.fps = 25;
                     if (fixture.save_saver() || !fixture.saver_dirty() || sweditor::snapshot(fixture.saverPath) != std::optional<std::string>{"invalid"}) throw std::runtime_error("Screensaver external edit was overwritten");
                     if (!fixture.reload_saver() || !fixture.saverRepair || fixture.saver_dirty() || !fixture.save_saver() || fixture.saverRepair) throw std::runtime_error("Explicit screensaver recovery failed");
-                    const auto priorAppearance = fixture.appearance;
+                    // Appearance is not copyable: it holds references into its document.
+                    // Save the four fields this block edits and put them back after.
+                    const auto priorPrefs = fixture.appearance.prefs;
+                    const auto priorSaved = fixture.appearance.saved;
+                    const auto priorPath = fixture.appearance.path;
+                    const auto priorOriginal = fixture.appearance.original;
+                    struct AppearanceRestore {
+                        Appearance& target;
+                        swtheme::Preferences prefs, saved;
+                        fs::path path;
+                        std::optional<std::string> original;
+                        ~AppearanceRestore() {
+                            target.adopt(saved, original);
+                            target.prefs = prefs;
+                            target.path = path;
+                        }
+                    } restoreAppearance{fixture.appearance, priorPrefs, priorSaved, priorPath, priorOriginal};
                     fixture.appearance.path = fs::path(probe.wstring() + L".appearance.toml");
                     decltype(cleanup) cleanAppearance{fixture.appearance.path};
-                    fixture.appearance.original.reset();
-                    fixture.appearance.saved = fixture.appearance.prefs;
+                    // Establish a known clean state through the document, which owns
+                    // the snapshot and the loaded flag.
+                    fixture.appearance.adopt(fixture.appearance.prefs, std::nullopt);
                     fixture.appearance.prefs.compact = !fixture.appearance.saved.compact;
                     if (!fixture.appearance_dirty() || !fixture.any_dirty() || fixture.dirty() || fixture.saver_dirty() || !fixture.save_appearance() || fixture.appearance_dirty() || sweditor::snapshot(probe)) throw std::runtime_error("Independent appearance save failed");
                     const auto savedAppearance = fixture.appearance.saved;
@@ -2104,7 +2135,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     swsettings::atomic_save_bytes(fixture.appearance.path, "external");
                     fixture.appearance.prefs.compact = !savedAppearance.compact;
                     if (fixture.save_appearance() || !fixture.appearance_dirty() || sweditor::snapshot(fixture.appearance.path) != std::optional<std::string>{"external"}) throw std::runtime_error("Appearance external edit was overwritten");
-                    fixture.appearance = priorAppearance;
                 }
                 // Drive the real frame path for Stop. The preview's view is recorded in
                 // the draw list and bound by the backend during RenderDrawData, so a

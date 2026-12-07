@@ -1,0 +1,39 @@
+{
+  "info": {
+    "name": "Accretion",
+    "description": "Original ShaderWall spatial collection. Linear HDR scene and mip-based optical scatter."
+  },
+  "renderpass": [
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "code": "// @shaderwall format rgba16f\n// Approximate pixel integration by adding footprint variance to the Gaussian.\nfloat lightLine(float d,float width){float f=max(fwidth(d),1e-6);float s=sqrt(width*width+f*f/12.0);return width/s*exp(-.5*d*d/(s*s));}\nvec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\n\nvoid mainImage(out vec4 c,vec2 p){\n vec2 q=(p-.5*iResolution.xy)/iResolution.y;\n q/=min(1.,iResolution.x/iResolution.y/.94)*swParam_scale;\n float t=iTime*swParam_speed;q=rot(q,-.15);\n vec3 hot=vec3(1,.39,.075),cool=vec3(.55,.12,.035);\n if(swParam_palette==1){hot=vec3(.26,.66,1);cool=vec3(.075,.20,.6);}\n if(swParam_palette==2){hot=vec3(1,.18,.36);cool=vec3(.36,.07,.50);}\n float r=length(q),R=.145;\n vec3 rgb=vec3(.0008,.0011,.0022)*(1.+.6*exp(-4.*r*r));\n // Inclined emitting disk; occult the far half.\n vec2 d=vec2(q.x,q.y/.245);float rad=length(d),phi=atan(d.y,d.x+1e-7);\n float edge=smoothstep(.152,.166,rad)*(1.-smoothstep(.43,.54,rad));\n float phase=118.*rad+2.2*sin(5.*phi-19.*rad+t)+1.3*sin(11.*phi+13.*rad-.65*t);\n float bands=.52+.48*cos(phase)*exp(-pow(fwidth(phase),2.)/12.);\n float temp=exp(-7.8*max(rad-.155,0.));\n float boost=.34+1.7*pow(.5+.5*cos(phi+.27),2.);\n float fw=max(fwidth(r),1e-5),mask=mix(smoothstep(R-fw,R+fw,r),1.,step(q.y,0.));\n rgb+=mask*mix(cool,hot,temp)*edge*temp*boost*(.35+1.7*bands)*swParam_power*4.5;\n // Projected secondary disk image; not GR ray tracing.\n float ang=atan(q.y,q.x+1e-7),upper=smoothstep(-.14,.35,sin(ang));\n float arc=R+.018+.047*pow(max(sin(ang),0.),1.35);\n float wave=.58+.42*sin(18.*ang+1.2*sin(5.*ang)+t);\n float taper=.2+.8*pow(.5+.5*cos(ang-.32),.7);\n rgb+=hot*upper*taper*lightLine(r-arc,.0045)*(.6+2.*wave)*swParam_power;\n rgb+=mix(hot,vec3(1,.85,.65),.45)*lightLine(r-(R+.004),.0012)*(1.2+3.8*upper)*taper*swParam_power;\n c=vec4(rgb,1.);\n}",
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 101,
+          "channel": 0
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "name": "Image",
+      "code": "// @shaderwall hdr\n// @shaderwall channel0 data\n// @shaderwall param float speed 0.04 0 .2 \"Animation speed\"\n// @shaderwall param float scale 1 .65 1.25 \"Composition scale\"\n// @shaderwall param float power 1 .25 2 \"Light intensity\"\n// @shaderwall param enum palette 0 \"Palette\" \"Ember\" \"Quasar\" \"Ruby\"\n// @shaderwall param float bloom 0.38 0 .7 \"Bloom scatter\"\n// @shaderwall param float shape 1.12 .5 1.5 \"Bloom falloff\"\n// @shaderwall param float radius 18 2 24 \"Bloom extent (% of height)\"\n// @shaderwall preset \"Ember\"\n// @shaderwall preset \"Quasar\" palette 1\n// @shaderwall preset \"Ruby\" palette 2\nvec3 cubicLevel(vec2 uv, int lod) {\n    vec2 size = vec2(textureSize(iChannel0,lod));\n    vec2 p = uv*size-0.5;\n    vec2 cell = floor(p), f = p-cell, a = 1.0-f;\n    vec2 w0 = a*a*a/6.0, w3 = f*f*f/6.0;\n    vec2 w1 = (4.0-6.0*f*f+3.0*f*f*f)/6.0;\n    vec2 w2 = 1.0-w0-w1-w3;\n    vec2 lo = w0+w1, hi = w2+w3;\n    vec2 x = (cell-0.5+w1/lo)/size;\n    vec2 y = (cell+1.5+w3/hi)/size;\n    float k = float(lod);\n    vec3 left = mix(textureLod(iChannel0,x,k).rgb,\n                    textureLod(iChannel0,vec2(x.x,y.y),k).rgb,hi.y);\n    vec3 right = mix(textureLod(iChannel0,vec2(y.x,x.y),k).rgb,\n                     textureLod(iChannel0,y,k).rgb,hi.y);\n    return mix(left,right,hi.x);\n}\nvec3 multiscale(vec2 uv) {\n    vec2 size = vec2(textureSize(iChannel0,0));\n    // Largest contributing texel is approximately radius percent of image height.\n    // Fractional cutoff crossfades the last octave without fractional-LOD cubic sampling.\n    float maxLevel = floor(log2(min(size.x,size.y)));\n    float last = min(maxLevel,max(1.0,log2(size.y*swParam_radius*0.01)));\n    vec3 sum = vec3(0); float total = 0.0, w = 1.0;\n    for(int k=1;k<=14;++k) {\n        if(float(k)>ceil(last)) break;\n        float weight = w*clamp(last-float(k)+1.0,0.0,1.0);\n        sum += weight*cubicLevel(uv,k);\n        total += weight;\n        w *= swParam_shape;\n    }\n    return total>0.0 ? sum/total : textureLod(iChannel0,uv,0.0).rgb;\n}\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec3 scene=textureLod(iChannel0,uv,0.0).rgb;\n    if(swParam_bloom<=0.0 || min(iChannelResolution[0].x,iChannelResolution[0].y)<2.0) {\n        c=vec4(scene,1.0); return;\n    }\n    // Energy-redistributing scatter. A constant field stays unchanged at every setting.\n    c=vec4(mix(scene,multiscale(uv),swParam_bloom),1.0);\n}\n",
+      "inputs": [
+        {
+          "id": 101,
+          "channel": 0,
+          "ctype": "buffer",
+          "sampler": {
+            "filter": "mipmap",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": []
+    }
+  ]
+}

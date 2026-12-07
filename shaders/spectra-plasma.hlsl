@@ -1,5 +1,5 @@
 // @shaderwall cursor
-// @shaderwall param float flow 0.36 0.05 0.9 "Flow speed"
+// @shaderwall param float flow 0.36 0 0.9 "Flow speed"
 // @shaderwall param float exposure 0.72 0.2 1.6 "Exposure"
 // @shaderwall param float dispersion 0.011 0.0 0.035 "Dispersion"
 // @shaderwall param float scale 4.8 2.5 8.0 "Pattern scale"
@@ -7,6 +7,8 @@
 // @shaderwall param enum medium 0 "Colour medium" "Auto" "Ember" "Biolume" "Plasma" "Aurora" "Solar" "Chrome" "Optics"
 // @shaderwall param int samples 9 6 12 "Spectral samples"
 // @shaderwall param float cursor_strength 0.65 0.0 1.0 "Cursor strength"
+// @shaderwall param bool rain false "Ambient rain"
+// @shaderwall param bool light_follow false "Cursor lighting"
 // @shaderwall preset "Subtle"
 // @shaderwall preset "Quartz" exposure 0.80 dispersion 0.004 scale 6.8 flow 0.28
 // @shaderwall preset "Prism" exposure 0.88 dispersion 0.025 scale 4.2 flow 0.42
@@ -86,7 +88,7 @@ float2 fluidSlope(float2 uv, float t) {
 }
 
 // Model 7: Magnetized MHD Plasma Pulses
-float causticPlasma(float2 uv, float t) {
+float causticPlasma(float2 uv, float t, float rippleMod) {
   float2 p = uv * (u_scale * 0.56);
   float2 w = float2(
     vnoise(p * 1.15 + float2(t * 0.42, -t * 0.31)),
@@ -100,7 +102,7 @@ float causticPlasma(float2 uv, float t) {
   float sin2a = (2.0 * q.x * q.y) / r2;
   float rot2a = cos2a * cos(t * 0.72) - sin2a * sin(t * 0.72);
 
-  float pulse = sin(r * 3.85 - t * 2.65 + rot2a * 1.15);
+  float pulse = sin(r * 3.85 - t * 2.65 + rot2a * 1.15 + rippleMod * 3.2);
   float sheet1 = sin(q.x * 2.35 + cos(q.y * 2.1 - t * 1.35) + pulse * 0.85);
   float sheet2 = cos(q.y * 2.55 - sin(q.x * 2.25 + t * 1.15) - pulse * 0.65);
 
@@ -179,7 +181,7 @@ float newtonResonance(float lambda, float opdNm, float sharpness) {
   return clamp((fp - floorVal) / (1.0 - floorVal), 0.0, 1.0);
 }
 
-float evalBaseCaustic(float2 uv,float t) { return causticPlasma(uv,t); }
+float evalBaseCaustic(float2 uv,float t,float rippleMod) { return causticPlasma(uv,t,rippleMod); }
 
 // Wavelength-selective spectral filter per Medium
 float mediumSpectralWeight(float sampleNorm, int medium) {
@@ -289,9 +291,55 @@ float3 linearToSRGB(float3 x) {
   return lerp(low, high, step(float3(0.0031308,0.0031308,0.0031308), x));
 }
 
+// Ambient rain is reconstructed from time, without history or extra passes.
+// One jittered event per .875s slot: adjacent events are .45..1.30s apart.
+uint swRainHash(uint v) {
+    v ^= v >> 16u; v *= 0x7feb352du;
+    v ^= v >> 15u; v *= 0x846ca68bu;
+    return v ^ (v >> 16u);
+}
+float swRainRandom(uint v) { return float(swRainHash(v) >> 8u) * (1.0 / 16777216.0); }
+float4 swRainEvent(uint slot) {
+    uint key = slot * 4u;
+    return float4(.12 + .76 * swRainRandom(key+1u),
+                  .12 + .76 * swRainRandom(key+2u),
+                  .6 + float(slot) * .875 + .425 * swRainRandom(key+3u),
+                  .4 + .45 * swRainRandom(key+4u));
+}
+// Spectra wave radius, envelope, phase, decay and three contributions.
+void swRainWave(float2 diff, float age, float strength,
+                inout float2 displacement, inout float2 slope, inout float energy) {
+    float dist = length(diff);
+    float2 dir = diff / max(dist, 1e-4);
+    float radial = dist - age * .36;
+    float band = radial * 8.5;
+    // Taper the birth and retirement of each wave to avoid a discontinuity.
+    float envelope = exp(-band*band - age - dist*1.35) * strength
+                   * smoothstep(0.0,.06,age) * (1.0-smoothstep(4.55,4.8,age));
+    float wave = cos(radial*35.0) * envelope;
+    displacement += dir * wave * .028;
+    slope += dir * (-sin(radial*35.0) * envelope) * .55;
+    float crest = max(0.0,wave);
+    energy += crest*crest*.095;
+}
+void swAmbientRain(float2 uv, float2 scaleRes, float time,
+                   inout float2 displacement, inout float2 slope, inout float energy) {
+    [branch] if (swParam_rain == 0u || time < .6) return;
+    int slot = int(floor((time-.6)/.875));
+    [loop] for (int j=0; j<7; ++j) {
+        if (slot < j) break;
+        float4 event = swRainEvent(uint(slot-j));
+        float age = time-event.z;
+        if (age >= 0.0 && age < 4.8)
+            swRainWave(uv-(event.xy-.5)*scaleRes,age,event.w,displacement,slope,energy);
+    }
+}
+
 void mainImage(out float4 fragColor, float2 fragCoord) {
   float2 v_uv = fragCoord / iResolution.xy;
   float2 lightCenter = float2(0.46, 0.54);
+  if (iCursorValid != 0u && swParam_light_follow != 0u)
+    lightCenter += (iCursor/u_resolution-.5)*.08;
   float2 viewVec = v_uv - lightCenter;
   float lightFalloff = (1.0 - smoothstep(0.22, 1.34, length(viewVec * float2(1.0, 0.9))));
 
@@ -301,6 +349,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
 
 
   float2 rippleOffset = float2(0.0,0.0);
+    float2 rippleSlope=float2(0,0);
   float rippleEnergy = 0.0;
 
   // Instantaneous, bounded pointer disturbance. No ripple history or extra pass.
@@ -313,8 +362,10 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
     rippleOffset = delta * rsqrt(r2 + 1e-5) * wave * amount * 0.035;
     float crest = max(0.0, wave) * amount;
     rippleEnergy = crest * crest * 0.095;
-    uv += rippleOffset;
+    rippleSlope=delta*rsqrt(r2+1e-5)*(-sin(sqrt(r2)*36.0))*envelope*amount*.55;
   }
+  swAmbientRain(uv,scaleRes,iTime,rippleOffset,rippleSlope,rippleEnergy);
+  uv += rippleOffset;
 
   float t = iTime * swParam_flow;
   float2 warp = fluidWarp(uv, t);
@@ -351,7 +402,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
   float3 col = float3(0.0,0.0,0.0);
 
   if (u_dispersion < 0.0005 && effectiveFilm == 0 && u_variant != 9) {
-    float caustic = evalBaseCaustic(warpedUV, t) + rippleBoost;
+    float caustic = evalBaseCaustic(warpedUV, t, rippleEnergy) + rippleBoost;
     col = float3(caustic,caustic,caustic);
   } else {
     float dither = ign(fragCoord);
@@ -379,7 +430,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
 
       if (u_variant == 4) {
         float2 swirlTilt = oilGradD * 0.0014;
-        float2 totalTilt = slope * 0.85 + swirlTilt;
+        float2 totalTilt = slope * 0.85 + swirlTilt + rippleSlope * 0.42;
         float ndotl = dot(totalTilt, viewVec * 1.4 + float2(-0.22, 0.24));
         float oneMinusCos = 1.0 - cosThetaI;
         float fresnel = 0.08 + 0.92 * (oneMinusCos * oneMinusCos * oneMinusCos * oneMinusCos);
@@ -425,7 +476,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
         float edgeRim = mask * (1.0 - mask) * 4.0 * meniscusEdge;
         spectralEnergy = mask * (oilSpecular + rippleEnergy * 1.25) * refl + edgeRim * 0.22 + rippleEnergy * 0.45;
       } else if (u_variant == 9) {
-        float2 grad = ferroGrad + slope * 0.45 - rippleOffset * 18.0;
+        float2 grad = ferroGrad + slope * 0.45 + rippleSlope * 1.35 + deltaUV * 2.4;
         float hSample = ferroCenter + dot(ferroGrad, deltaUV * 0.55);
         float3 N = normalize(float3(-grad.x * 0.30, -grad.y * 0.30, 1.0));
         float3 V = normalize(float3(-viewVec * 0.72, 1.0));
@@ -439,7 +490,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
         float spec = pow(ndoth, 38.0) * 1.15 + pow(ndoth, 7.0) * 0.28;
         float baseMetal = (0.04 + 0.14 * clamp(hSample, 0.0, 1.0)) * (0.45 + 0.55 * fresnel);
 
-        spectralEnergy = baseMetal + spec * (0.55 + 0.75 * fresnel) + rippleEnergy * 0.75;
+        spectralEnergy = baseMetal + spec * (0.55 + 0.75 * fresnel) + rippleEnergy * 0.65;
         if (effectiveFilm > 0) {
           float dNm = 140.0 + clamp(hSample, 0.0, 1.2) * 380.0;
           float opd = 2.0 * nFilm * dNm * cosThetaT;
@@ -447,7 +498,7 @@ void mainImage(out float4 fragColor, float2 fragCoord) {
           spectralEnergy *= (0.42 + refl * 1.15);
         }
       } else {
-        float caustic = evalBaseCaustic(sampleUV, t + offset * 0.015) + rippleBoost;
+        float caustic = evalBaseCaustic(sampleUV, t + offset * 0.015, rippleEnergy) + rippleBoost;
         spectralEnergy = caustic;
 
         if (effectiveFilm > 0) {

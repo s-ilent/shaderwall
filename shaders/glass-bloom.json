@@ -1,0 +1,118 @@
+{
+  "renderpass": [
+    {
+      "type": "buffer",
+      "name": "Buffer A",
+      "code": "// @shaderwall format rgba16f\n// @shaderwall scale 1\n                                                         \n                                                        \n                                               \n                                                             \n                                                                      \n                            \n                                                            \n                                                              \n// Fluted glass over an analytic light field. Single refractive interface,\n// stylised thickness offset rather than a full optical path or sampled scene.\nvec3 background(vec2 q,float t,vec3 a,vec3 b,vec3 base,float frost){\n    vec2 v=(q-vec2(.22+.13*sin(t),.26+.10*cos(t*.73)))*vec2(1.65,2.2)/(1.0+.45*frost);\n    vec2 w=(q-vec2(-.25+.12*cos(t*.62),-.28+.09*sin(t*.53)))*vec2(1.25,2.1)/(1.0+.45*frost);\n    return base+a*exp(-dot(v,v))+b*exp(-dot(w,w));\n}\nvoid mainImage(out vec4 c,vec2 p){\n    vec2 uv=p/iResolution.xy;\n    vec2 q=(p-.5*iResolution.xy)/iResolution.y;\n    float t=iTime*swParam_speed;\n    float u=(q.x+.055*sin(q.y*3.4))*12.0*swParam_scale;\n    float theta=6.2831853*u;\n    float coverage=1.0-smoothstep(.3,1.25,fwidth(u));\n    float slope=.93*sin(theta)*coverage;\n    vec3 n=normalize(vec3(slope,-.10*cos(q.y*3.4)*slope,1));\n    vec3 ray=refract(vec3(0,0,-1),n,1.0/1.48);\n    vec2 shift=ray.xy/max(-ray.z,.25)*(.39-.13*swParam_frost);\n    vec3 a=vec3(.12,.39,.43),b=vec3(.044,.12,.27),base=vec3(.009,.025,.034);\n    if(swParam_palette==1){a=vec3(.14,.18,.21);b=vec3(.055,.075,.13);base=vec3(.008,.012,.020);}\n    if(swParam_palette==2){a=vec3(.41,.27,.14);b=vec3(.24,.092,.075);base=vec3(.027,.019,.014);}\n    vec3 light=background(q+shift,t,a,b,base,swParam_frost);\n    float f=.04+.96*pow(1.0-clamp(n.z,0.0,1.0),5.0);\n    vec3 r=reflect(vec3(0,0,-1),n);\n    vec2 reflection=r.xy-vec2(-.48+.13*sin(t*.8),.12);\n    vec2 panel=reflection*mix(vec2(7.5,3.0),vec2(3.0,1.5),swParam_frost);\n    float highlight=exp(-dot(panel,panel));\n    float stripe=pow(.5+.5*cos(theta),12.0)*coverage;\n    vec3 rgb=light*(1.0-f)*(.84+.16*n.z)+vec3(.30,.35,.40)*highlight*(.22+.12*swParam_frost)+base*f;\n    rgb+=a*stripe*.065;\n    rgb*=.56+.44*smoothstep(.03,.83,uv.x);\n    // Keep highlight energy above reference white, before bloom or presentation.\n    vec2 spot=(q-vec2(.25+.12*sin(t),.12+.1*cos(t*.7)))*vec2(3.2,3.8);\n    vec3 reflectedLight=vec3(.77,.87,1.0)*highlight*exp(-dot(spot,spot))*2.6;\n    c=vec4((rgb*1.5+reflectedLight)*swParam_brightness,1);\n}\n",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": 0,
+          "id": 101
+        }
+      ]
+    },
+    {
+      "type": "buffer",
+      "name": "Buffer B",
+      "code": "// @shaderwall format rgba16f\n// @shaderwall scale 0.5\n// @shaderwall channel0 data\nvec3 bright(vec3 x) {\n    float v=max(x.r,max(x.g,x.b));\n    float k=.35*swParam_threshold;\n    float s=clamp(v-swParam_threshold+k,0.0,2.0*k);\n    float excess=max(v-swParam_threshold,s*s/(4.0*k));\n    return x*(max(excess,0.0)/max(v,1e-5));\n}\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy, h=.5/iChannelResolution[0].xy;\n    c=vec4(.25*(bright(texture(iChannel0,uv+vec2(-h.x,-h.y)).rgb)+bright(texture(iChannel0,uv+vec2(h.x,-h.y)).rgb)+bright(texture(iChannel0,uv+vec2(-h.x,h.y)).rgb)+bright(texture(iChannel0,uv+h).rgb)),1);\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 101,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "channel": 0,
+          "id": 102
+        }
+      ]
+    },
+    {
+      "type": "buffer",
+      "name": "Buffer C",
+      "code": "// @shaderwall format rgba16f\n// @shaderwall scale 0.25\n// @shaderwall channel0 data\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec2 stepUV=vec2(1,0)*swParam_radius*.008*iResolution.y/iResolution.xy;\n    vec3 s=texture(iChannel0,uv).rgb*.2270270270;\n    s+=(texture(iChannel0,uv+stepUV*1.3846153846).rgb+texture(iChannel0,uv-stepUV*1.3846153846).rgb)*.3162162162;\n    s+=(texture(iChannel0,uv+stepUV*3.2307692308).rgb+texture(iChannel0,uv-stepUV*3.2307692308).rgb)*.0702702703;\n    c=vec4(s,1);\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 102,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "channel": 0,
+          "id": 103
+        }
+      ]
+    },
+    {
+      "type": "buffer",
+      "name": "Buffer D",
+      "code": "// @shaderwall format rgba16f\n// @shaderwall scale 0.25\n// @shaderwall channel0 data\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec2 stepUV=vec2(0,1)*swParam_radius*.008*iResolution.y/iResolution.xy;\n    vec3 s=texture(iChannel0,uv).rgb*.2270270270;\n    s+=(texture(iChannel0,uv+stepUV*1.3846153846).rgb+texture(iChannel0,uv-stepUV*1.3846153846).rgb)*.3162162162;\n    s+=(texture(iChannel0,uv+stepUV*3.2307692308).rgb+texture(iChannel0,uv-stepUV*3.2307692308).rgb)*.0702702703;\n    c=vec4(s,1);\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 103,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "channel": 0,
+          "id": 104
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "name": "Image",
+      "code": "// @shaderwall hdr\n// @shaderwall channel0 data\n// @shaderwall channel1 data\n// @shaderwall param float speed .033 0 .15 \"Light drift\"\n// @shaderwall param float scale 1 .55 1.7 \"Flute scale\"\n// @shaderwall param float frost .4 0 1 \"Frost\"\n// @shaderwall param float brightness 1 .35 1.35 \"Brightness\"\n// @shaderwall param enum palette 0 \"Glass\" \"Aqua\" \"Smoke\" \"Champagne\"\n// @shaderwall param float bloom .8 0 1.5 \"Bloom intensity\"\n// @shaderwall param float threshold .85 .35 2.5 \"Bloom threshold\"\n// @shaderwall param float radius 1.4 .5 3 \"Bloom radius\"\n// @shaderwall preset \"Aqua\"\n// @shaderwall preset \"Smoke\" palette 1 frost .65 scale 1.25\n// @shaderwall preset \"Champagne\" palette 2 frost .22 scale .8\nvoid mainImage(out vec4 c,vec2 p) {\n    vec2 uv=p/iResolution.xy;\n    vec3 scene=texture(iChannel0,uv).rgb;\n    vec3 bloom=texture(iChannel1,uv).rgb;\n    c=vec4(scene+swParam_bloom*bloom,1);\n}\n",
+      "inputs": [
+        {
+          "channel": 0,
+          "ctype": "buffer",
+          "id": 101,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        },
+        {
+          "channel": 1,
+          "ctype": "buffer",
+          "id": 104,
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp",
+            "vflip": "false",
+            "srgb": "false"
+          }
+        }
+      ],
+      "outputs": []
+    }
+  ]
+}

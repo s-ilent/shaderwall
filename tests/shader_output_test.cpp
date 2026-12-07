@@ -245,20 +245,38 @@ void mainImage(out float4 c,float2 p) {
             expect(mean(parameterised) > 0.5 * mean(reference), "gradient default is far too dark");
         }
 
-        // Static Gradient retains its independent XY ramps as the default.
+        // Static Gradient is a moving piece now: colour arrives as linear light
+        // and the artwork mixes it directly, so the contract under test is that
+        // the declared defaults reproduce the authored linear colours through
+        // the travelling envelope. The literal below re-derives that artwork at
+        // iTime = 0 without touching the parameter block, so a packing mistake
+        // (11.5x too dark) or a linear/sRGB swap still shows as a large delta.
         {
             const auto source = shader_source::read(dir / "static-gradient.hlsl");
+            const auto metadata = swcolor::authored_metadata(source);
+            expect(metadata.description.color == swcolor::AuthoredColor::SDR_linear,
+                "static-gradient no longer declares linear encoded output");
             const std::string literal = R"(
-void mainImage(out float4 c,float2 p) {
+// @shaderwall encoding linear
+float3 srgbToLinear(float3 c){return lerp(c/12.92,pow((c+0.055)/1.055,2.4),step(0.04045,c));}
+void mainImage(out float4 c,float2 p){
     float2 uv=p/iResolution.xy;
-    float3 rgb=lerp(float3(0,0,.04),float3(.12,.08,.04),float3(uv.x,uv.y,.5));
-    c=float4(rgb,1);
+    float angle=0.0;
+    float2 dir=float2(cos(angle),sin(angle));
+    float2 q=uv-.5;float f=dot(q,dir)/max(abs(dir.x)+abs(dir.y),1e-5);
+    float wave=.5+.5*cos(6.2831853*(f+.5));
+    float crossWave=.5+.5*cos(6.2831853*dot(q,float2(-dir.y,dir.x)));
+    float envelope=lerp(.42+.58*wave,pow(wave,2.5),.85);
+    float3 mixWeight=float3(wave,crossWave,.5*(wave+crossWave));
+    float3 rgb=lerp(srgbToLinear(float3(.025,.055,.085)),srgbToLinear(float3(.20,.30,.42)),mixWeight);
+    c=float4(rgb*envelope,1);
 })";
             const auto parameterised = render(d, source);
             const auto reference = render(d, literal);
             const double diff = max_diff(parameterised, reference);
             std::cout << "static-gradient default vs literal: max|diff|=" << diff << " mean=" << mean(parameterised) << '\n';
-            expect(diff < 0.002, "static-gradient defaults deviate from the original artwork");
+            expect(diff < 0.002, "static-gradient defaults deviate from the authored linear artwork");
+            // A linear-for-sRGB substitution would be roughly 10x darker.
             expect(mean(parameterised) > 0.5 * mean(reference), "static-gradient default is far too dark");
         }
 

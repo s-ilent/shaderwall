@@ -1,12 +1,13 @@
 // @shaderwall encoding linear
-// @shaderwall param float speed .025 0 .18 "Motion speed"
+// @shaderwall param float speed .08 0 .18 "Motion speed"
 // @shaderwall param float size .24 .16 .36 "Module size"
 // @shaderwall param float contrast .8 .25 1 "Contrast"
 // @shaderwall param float brightness 1 .35 1.25 "Brightness"
 // @shaderwall param enum palette 0 "Print colours" "Bauhaus" "Marine" "Mineral"
 // @shaderwall preset "Bauhaus"
 // @shaderwall preset "Marine" palette 1 size .28 contrast .7
-// @shaderwall preset "Mineral" palette 2 size .2 speed .012
+// @shaderwall preset "Mineral" palette 2 size .2 speed .055
+// @shaderwall preset "Afterhours" contrast 1 brightness .65 speed .1
 // Quarter-circle tracks meet at shared tile-edge midpoints. Repeated 2x2
 // blocks supply a coherent print composition instead of isolated fragments.
 float hash21(float2 p){float3 q=frac(float3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return frac((q.x+q.y)*q.z);}
@@ -17,9 +18,8 @@ void mainImage(out float4 c,float2 p){
  if(swParam_palette==1){base=float3(.008,.023,.033);paper=float3(.31,.47,.46);accent=float3(.10,.34,.48);second=float3(.49,.34,.15);}
  if(swParam_palette==2){base=float3(.024,.019,.031);paper=float3(.45,.36,.42);accent=float3(.49,.24,.30);second=float3(.17,.39,.32);}
  float tileSize=min(swParam_size,aspect*.23);
- float cols=max(2.0,min(8.0,2.0*floor(aspect*.39/tileSize))),rows=max(2.0,min(5.0,floor(.83/tileSize)));
- tileSize=min(tileSize,min(aspect*.79/cols,.84/rows));
- float2 frameSize=float2(cols,rows),g=(q-float2(.055*min(aspect,1.65),0))/tileSize+frameSize*.5;
+ float2 drift=float2(.35*sin(t*.54),.25*cos(t*.47));
+ float2 g=(q-drift)/tileSize+float2(8,8);
  float2 id=floor(g),uv=frac(g),block=floor(id*.5);float aa=1.0/iResolution.y/tileSize;
  float r=hash21(block+float2(7,11)),parity=frac((id.x+id.y)*.5)*2.0;
  if(hash21(id+float2(31,9))<.5)uv.x=1.0-uv.x;
@@ -35,9 +35,12 @@ void mainImage(out float4 c,float2 p){
  float2 blockUV=frac(g*.5)*2.0-1.0;
  float disk=mask(length(blockUV)-(.27+.035*sin(t*.8+r*6.283185)),aa);
  if(r>.43&&r<.73)tile=lerp(tile,paper,disk*.9);
- float2 outside=abs(g-frameSize*.5)-frameSize*.5;float frame=mask(max(outside.x,outside.y),aa);
+ 
  float quiet=.52+.48*smoothstep(-aspect*.42,aspect*.15,q.x);
- float3 rgb=base*(.81+.22*exp(-dot(q,q)));
- rgb=lerp(rgb,lerp(base,tile,swParam_contrast)*quiet,frame);
+ float illumination=pow(.5+.5*cos(g.x*.92+g.y*.63-t*1.15),3.0);
+ float2 focus=q-float2(.42*aspect*sin(t*.31),.24*cos(t*.37));
+ illumination*=exp(-dot(focus*float2(.9,1.35),focus*float2(.9,1.35))*2.0);
+ float3 rgb=base*.18;
+ rgb=lerp(base*.10,tile,swParam_contrast)*quiet*(.025+.975*illumination);
  c=float4(saturate(rgb*swParam_brightness),1);
 }

@@ -7,6 +7,7 @@
 // @shaderwall preset "Midnight"
 // @shaderwall preset "Ember" palette 1 speed .035 terrain .85
 // @shaderwall preset "Blueprint" palette 2 density 1.25 terrain .3
+// @shaderwall preset "Dusk" brightness .65 terrain .9 speed .08
 // Integrate periodic stripes across their derivative footprint to reduce moire.
 float stripeIntegral(float x,float w){return floor(x)*w+min(frac(x),w);}
 float stripe(float f,float width){
@@ -22,11 +23,11 @@ void mainImage(out float4 c,float2 p){
  if(swParam_palette==2){sky=float3(.006,.017,.042);fog=float3(.043,.085,.19);ink=float3(.17,.46,.79);sun=float3(.38,.57,.83);}
  float horizon=.055,depth=max(horizon-q.y,0.0);
  float3 rgb=lerp(fog*.69,sky,smoothstep(0.0,.47,abs(q.y-horizon)));
- float2 sv=q-float2(.27*min(aspect,1.7),.205);float sd=length(sv)-.148;
+ float2 sv=q-float2((.10+.26*sin(t*.61))*min(aspect,1.7),.205+.07*cos(t*.47));float sd=length(sv)-.148;
  float disk=1.0-smoothstep(-aa,aa,sd);
  float stripes=1.0-.64*stripe(sv.y*48.0,.23)*(1.0-smoothstep(-.04,.10,sv.y));
  rgb+=sun*.065*exp(-max(sd,0.0)*12.0);
- rgb=lerp(rgb,sun*(.32+.49*saturate(sv.y/.15+.5))*stripes,disk);
+ rgb=lerp(rgb,sun*(.16+.39*saturate(sv.y/.15+.5))*stripes,disk);
  float farRidge=horizon+.018+swParam_terrain*(.022+ridge(q.x*.66+.31,t));
  float nearRidge=horizon-.004+swParam_terrain*(.014+ridge(q.x+.12,t*.8));
  rgb=lerp(rgb,lerp(sky,fog,.48),1.0-smoothstep(farRidge-aa,farRidge+aa,q.y));
@@ -38,7 +39,7 @@ void mainImage(out float4 c,float2 p){
  float lx=gridLine(gx,.66),lz=gridLine(gz,.66),mx=gridLine(gx*.25,1.0),mz=gridLine(gz*.25,1.0);
  float fade=exp(-z*.105)*(.60+.40*smoothstep(-aspect*.42,aspect*.17,q.x));
  float floorMask=(1.0-smoothstep(horizon-aa,horizon+aa,y))*smoothstep(.012,.085,depth);
- float3 ground=lerp(sky*.38,fog*.38,exp(-depth*4.8));
+ float3 ground=lerp(sky*.16,fog*.24,exp(-depth*4.8));
  ground+=ink*fade*(max(lx,lz)*.38+max(mx,mz)*.21);
  rgb=lerp(rgb,ground,floorMask);rgb+=fog*.075*exp(-abs(q.y-horizon)*39.0);
  c=float4(saturate(rgb*swParam_brightness),1);

@@ -58,6 +58,9 @@ int main(int argc, char** argv) {
         rejected = true;
     }
     expect(rejected);
+    // The optical sources gained two optional interaction switches (ambient rain
+    // and cursor lighting) with the optical-rain revision. Their bodies consume
+    // both, so the contract is presence rather than the older slot count.
     for (auto name : {"silk", "contour", "mercury", "phosphor", "spectra-oil-slick", "spectra-newton", "spectra-fire", "spectra-plasma", "spectra-biolume", "spectra-ferro"}) {
         auto path = std::filesystem::u8path(argv[1]) / (std::string(name) + ".hlsl");
         std::ifstream in(path, std::ios::binary);
@@ -65,7 +68,15 @@ int main(int argc, char** argv) {
         auto metadata = swcolor::authored_metadata(std::string(std::istreambuf_iterator<char>(in), {}));
         auto& s = metadata.schema;
         bool optical = std::string(name).rfind("spectra-", 0) == 0;
-        expect(s.presets.size() == 4 && s.parameters.size() == (optical ? 8u : 4u) && s.cursor == optical);
+        expect(s.presets.size() == 4 && s.parameters.size() == (optical ? 10u : 4u) && s.cursor == optical);
+        if (optical) {
+            const auto has = [&s](const char* key) {
+                for (const auto& p : s.parameters)
+                    if (p.key == key) return true;
+                return false;
+            };
+            expect(has("rain") && has("light_follow"));
+        }
         expect(s.presets.front().values.empty());
         for (const auto& p : s.presets) expect(sp::pack_overrides(s, p.values).size() == s.parameters.size());
         if (optical) expect(s.presets[1].label == "Quartz" && s.presets[2].label == "Prism" && s.presets[3].label == "Abyss");

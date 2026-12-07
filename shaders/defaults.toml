@@ -166,3 +166,23 @@ title = "Sky"
 id = "orbit"
 file = "orbit.hlsl"
 title = "Orbit"
+
+[[bundled]]
+id = "obsidian"
+file = "obsidian.hlsl"
+title = "Obsidian"
+
+[[bundled]]
+id = "brushed-metal"
+file = "brushed-metal.hlsl"
+title = "Brushed Metal"
+
+[[bundled]]
+id = "ceramic"
+file = "ceramic.hlsl"
+title = "Ceramic"
+
+[[bundled]]
+id = "glass"
+file = "glass.hlsl"
+title = "Glass"

@@ -1,13 +1,15 @@
-#!/usr/bin/env python3
-"""Run standard GNU gettext tools; no application-specific PO/MO parser.
+#!/ usr / bin / env python3
+""
+    "Run standard GNU gettext tools; no application-specific PO/MO parser.
 
-Usage after copying into the ShaderWall repository:
-  python tools/locale_catalogs.py extract
-  python tools/locale_catalogs.py compile --out build/locales
-  python tools/locale_catalogs.py merge
+    Usage after copying into the ShaderWall repository : python tools /
+                                                         locale_catalogs.py extract
+                                                             python tools /
+                                                         locale_catalogs.py compile-- out build / locales python tools / locale_catalogs.py merge
 
-Merge writes PO files only when requested explicitly. Compile requires an
-explicit staging directory; generated MO files are not committed.
+                                                                                                                             Merge writes PO files only when requested explicitly.Compile
+                                                                                                                             requires an
+                                                                                                                         explicit staging directory; generated MO files are not committed.
 """
 import argparse
 from pathlib import Path
@@ -45,7 +47,7 @@ def main():
         folder.mkdir(exist_ok=True)
         paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
         run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--add-comments=TRANSLATORS:',
-             '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors', '--sort-output',
+             '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
              '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS] + paths)
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')

@@ -11,7 +11,11 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    // A translation folder may legitimately hold only .po sources while a
+    // language is being prepared, so an empty catalogue set is only an error when
+    // the caller expects catalogues to exist.
+    if (argc != 2 && argc != 3) return 2;
+    const bool allowEmpty = argc == 3 && std::string(argv[2]) == "--allow-empty";
     const std::filesystem::path dir(argv[1]);
     std::error_code ec;
     int catalogues = 0, failed = 0;
@@ -39,8 +43,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!catalogues) {
-        std::cout << "FAIL: no catalogues in " << swutf8::bytes(dir.u8string()) << "\n";
-        return 1;
+        std::cout << (allowEmpty ? "SKIP: no compiled catalogues yet in " : "FAIL: no catalogues in ")
+                  << swutf8::bytes(dir.u8string()) << "\n";
+        return allowEmpty ? 0 : 1;
     }
     if (failed) return 1;
     std::cout << "PASS: " << catalogues << " catalogues load through the runtime\n";

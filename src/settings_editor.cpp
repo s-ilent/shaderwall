@@ -1657,25 +1657,41 @@ struct Editor {
                                       languageHelp.c_str(), "application.language"}});
     }
     void display_preferences() {
-        swui::section("Displays");
+        // Every label below is a named local: swui stores some of them in slot
+        // callbacks that run after the event that created them, so a temporary
+        // would dangle. Widget identity comes from the ### id or the Field id, not
+        // from the displayed text, so a translation cannot rename a widget.
+        const std::string displaysHeading = loc.tr("Displays");
+        swui::section(displaysHeading.c_str());
         bool all = draft.all;
-        swui::form("mode", {swui::toggle("Manage all displays", all, "Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.")});
+        const std::string manageLabel = loc.tr("Manage all displays");
+        const std::string manageHelp = loc.tr("Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.");
+        swui::form("mode", {swui::toggle(manageLabel.c_str(), all, manageHelp.c_str(), "displays.manage-all")});
         if (all != draft.all) action([&] {auto next=draft;next.all=all;swmulti::validate(next);draft=std::move(next); });
-        swui::row({swui::button("Refresh displays", [&] { refreshRequested = true; }, true, nullptr, "Detect connected displays again without restarting ShaderWall.")});
-        const bool defaults = swui::disclosure("Defaults for new displays");
-        swui::help_tip("Settings inherited by displays without an individual configuration.");
+        const std::string refreshLabel = loc.label("Refresh displays", "displays.refresh"), refreshHelp = loc.tr("Detect connected displays again without restarting ShaderWall.");
+        swui::row({swui::button(refreshLabel.c_str(), [&] { refreshRequested = true; }, true, nullptr, refreshHelp.c_str())});
+        const std::string defaultsLabel = loc.label("Defaults for new displays", "displays.defaults"), defaultsHelp = loc.tr("Settings inherited by displays without an individual configuration.");
+        const bool defaults = swui::disclosure(defaultsLabel.c_str());
+        swui::help_tip(defaultsHelp.c_str());
         if (defaults) monitor_settings(draft.defaults, -1);
-        swui::section("Profile");
+        const std::string profileHeading = loc.tr("Profile");
+        swui::section(profileHeading.c_str());
         const auto configText = swutf8::path(config);
         ImGui::TextWrapped("%s", configText.c_str());
+        // The display name is a machine identifier and stays untranslated, so the
+        // state marker is its own message with context rather than a sentence
+        // built from two halves.
+        const std::string disconnected = loc.trc("display state", "(disconnected)");
         for (size_t i = 0; i < draft.outputs.size(); ++i)
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));
-                ImGui::TextWrapped("%s (disconnected)", draft.outputs[i].name.c_str());
-                const bool remove = ImGui::Button("Remove");
-                swui::help_tip("Remove this disconnected display's saved configuration.");
+                ImGui::TextWrapped("%s %s", draft.outputs[i].name.c_str(), disconnected.c_str());
+                const std::string removeLabel = loc.label("Remove", "profile.remove"), removeHelp = loc.tr("Remove this disconnected display's saved configuration.");
+                const bool remove = ImGui::Button(removeLabel.c_str());
+                swui::help_tip(removeHelp.c_str());
                 if (remove) {
-                    action([&] { sweditor::remove(draft, i); }, "Could not remove display configuration.");
+                    const std::string removeSummary = loc.tr("Could not remove display configuration.");
+                    action([&] { sweditor::remove(draft, i); }, removeSummary.c_str());
                     ImGui::PopID();
                     break;
                 }

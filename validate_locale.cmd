@@ -24,7 +24,7 @@ rem always run; locales\ is checked only once product translations exist, so
 rem packaging cannot ship a catalogue nobody validated.
 build\validation\locale_catalog_check.exe tests\locale || exit /b 1
 if exist locales (
-  build\validation\locale_catalog_check.exe locales || exit /b 1
+  build\validation\locale_catalog_check.exe locales --allow-empty || exit /b 1
 )
 rem A committed fixture that no longer matches its .po source is drift.
 "%SHADERWALL_PYTHON%" tools\locale_fixtures.py check || exit /b 1

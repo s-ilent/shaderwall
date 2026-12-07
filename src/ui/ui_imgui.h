@@ -134,8 +134,8 @@ inline void form(const char* id, std::initializer_list<Field> fields, float labe
     }
     ImGui::PopID();
 }
-inline Field toggle(const char* label, bool& value, const char* help = nullptr) {
-    return {label, [&value](float) { ImGui::Checkbox("##value", &value); }, help};
+inline Field toggle(const char* label, bool& value, const char* help = nullptr, const char* id = nullptr) {
+    return {label, [&value](float) { ImGui::Checkbox("##value", &value); }, help, id};
 }
 inline Field text(const char* label, std::string& value, const char* hint = "", const char* help = nullptr) {
     return {label, [&value, hint](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##value",hint,&value); }, help};

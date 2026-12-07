@@ -1,0 +1,186 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR ShaderWall contributors
+# This file is distributed under the same license as the ShaderWall package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: ShaderWall\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-08 08:17+1030\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: src/settings_editor.cpp:1613
+msgid "Application"
+msgstr ""
+
+#: src/settings_editor.cpp:1617
+msgid "Start at sign-in uses the default profile."
+msgstr ""
+
+#: src/settings_editor.cpp:1618
+msgid "Windows startup registration could not be read."
+msgstr ""
+
+#: src/settings_editor.cpp:1619
+msgid "Apply the default profile before enabling start at sign-in."
+msgstr ""
+
+#: src/settings_editor.cpp:1620
+msgid "The ShaderWall startup launcher is missing."
+msgstr ""
+
+#: src/settings_editor.cpp:1622
+msgid "Start at sign-in"
+msgstr ""
+
+#: src/settings_editor.cpp:1623
+msgid "Automatically start ShaderWall when you sign in to Windows."
+msgstr ""
+
+#: src/settings_editor.cpp:1627
+msgid "Follow Windows"
+msgstr ""
+
+#: src/settings_editor.cpp:1628
+msgid "Language"
+msgstr ""
+
+#: src/settings_editor.cpp:1629
+msgid ""
+"Choose the language of the settings interface. A language is listed once its "
+"catalogue is installed."
+msgstr ""
+
+#: src/settings_editor.cpp:1664 src/settings_editor.cpp:1837
+msgid "Displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1667
+msgid "Manage all displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1668
+msgid ""
+"Automatically manage every connected display, including newly connected "
+"displays. When disabled, only displays configured in this profile are "
+"managed."
+msgstr ""
+
+#: src/settings_editor.cpp:1671
+msgid "Refresh displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1671
+msgid "Detect connected displays again without restarting ShaderWall."
+msgstr ""
+
+#: src/settings_editor.cpp:1673
+msgid "Defaults for new displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1673
+msgid "Settings inherited by displays without an individual configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1677
+msgid "Profile"
+msgstr ""
+
+#: src/settings_editor.cpp:1684
+msgctxt "display state"
+msgid "(disconnected)"
+msgstr ""
+
+#: src/settings_editor.cpp:1689
+msgid "Remove"
+msgstr ""
+
+#: src/settings_editor.cpp:1689
+msgid "Remove this disconnected display's saved configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1693
+msgid "Could not remove display configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1832
+msgid "General"
+msgstr ""
+
+#: src/settings_editor.cpp:1833
+msgid "Library"
+msgstr ""
+
+#: src/settings_editor.cpp:1834
+msgid "Screensaver"
+msgstr ""
+
+#: src/settings_editor.cpp:1839
+msgid "Appearance"
+msgstr ""
+
+#: src/settings_editor.cpp:1839
+msgid "Settings"
+msgstr ""
+
+#: src/settings_editor.cpp:1840
+msgid "Diagnostics"
+msgstr ""
+
+#: src/settings_editor.cpp:1840
+msgid "Utilities"
+msgstr ""
+
+#: src/settings_editor.cpp:1943
+msgid "Unsaved changes"
+msgstr ""
+
+#: src/settings_editor.cpp:1944
+msgid "Unsaved changes · Restart required"
+msgstr ""
+
+#: src/settings_editor.cpp:1945
+msgid "Apply to create the profile."
+msgstr ""
+
+#: src/settings_editor.cpp:1962
+msgid "Details"
+msgstr ""
+
+#: src/settings_editor.cpp:1962
+msgid "Revert"
+msgstr ""
+
+#: src/settings_editor.cpp:1962 src/settings_editor.cpp:2753
+msgid "Apply"
+msgstr ""
+
+#: src/settings_editor.cpp:1963
+msgid "Show additional information about this message."
+msgstr ""
+
+#: src/settings_editor.cpp:1964
+msgid "Discard unsaved changes and restore saved settings."
+msgstr ""
+
+#: src/settings_editor.cpp:1965
+msgid ""
+"Save all desktop wallpaper settings, including changes made on other display "
+"pages."
+msgstr ""
+
+#: src/settings_editor.cpp:1966
+msgid "Save settings for the next time the screensaver starts."
+msgstr ""
+
+#: src/settings_editor.cpp:1967
+msgid "Save the current appearance settings."
+msgstr ""

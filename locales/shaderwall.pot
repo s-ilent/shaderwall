@@ -1,0 +1,702 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR ShaderWall contributors
+# This file is distributed under the same license as the ShaderWall package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: ShaderWall\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-08 09:31+1030\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: src/settings_editor.cpp:378
+msgid "Frame rate (FPS)"
+msgstr ""
+
+#: src/settings_editor.cpp:379
+msgid "Render scale (%)"
+msgstr ""
+
+#: src/settings_editor.cpp:380
+msgid "Wallpaper brightness (EV)"
+msgstr ""
+
+#: src/settings_editor.cpp:381
+msgid "Allow HDR"
+msgstr ""
+
+#: src/settings_editor.cpp:382
+msgid "HDR output format"
+msgstr ""
+
+#: src/settings_editor.cpp:383
+msgid "Cursor interaction"
+msgstr ""
+
+#: src/settings_editor.cpp:384
+msgid "High-precision SDR"
+msgstr ""
+
+#: src/settings_editor.cpp:385
+msgid "Pause when covered"
+msgstr ""
+
+#: src/settings_editor.cpp:386 src/settings_editor.cpp:1631
+msgid "Limit wallpaper GPU time"
+msgstr ""
+
+#: src/settings_editor.cpp:387
+msgid "GPU time (ms/s)"
+msgstr ""
+
+#: src/settings_editor.cpp:388
+msgid "Adaptive resolution"
+msgstr ""
+
+#: src/settings_editor.cpp:389
+msgid "Restore default"
+msgstr ""
+
+#: src/settings_editor.cpp:390 src/settings_editor.cpp:1617
+msgid "Performance"
+msgstr ""
+
+#: src/settings_editor.cpp:391
+msgid "Packed PQ (10-bit)"
+msgstr ""
+
+#: src/settings_editor.cpp:392
+msgid "FP16 scRGB"
+msgstr ""
+
+#: src/settings_editor.cpp:565
+msgid "Appearance saved"
+msgstr ""
+
+#: src/settings_editor.cpp:567
+msgid "Could not save appearance settings."
+msgstr ""
+
+#: src/settings_editor.cpp:584
+msgid "Could not load screensaver settings."
+msgstr ""
+
+#: src/settings_editor.cpp:611
+msgid "Screensaver settings saved"
+msgstr ""
+
+#: src/settings_editor.cpp:613
+msgid "Could not save screensaver settings."
+msgstr ""
+
+#: src/settings_editor.cpp:638
+msgid "Could not load wallpaper settings."
+msgstr ""
+
+#: src/settings_editor.cpp:708
+msgid "Could not refresh displays."
+msgstr ""
+
+#: src/settings_editor.cpp:732
+msgid "Could not save wallpaper settings."
+msgstr ""
+
+#: src/settings_editor.cpp:736
+msgid "Shader selected. Preview before saving if desired."
+msgstr ""
+
+#: src/settings_editor.cpp:803 src/settings_editor.cpp:835
+#: src/settings_editor.cpp:1869
+msgid "Could not preview wallpaper."
+msgstr ""
+
+#: src/settings_editor.cpp:886
+msgid "Added "
+msgstr ""
+
+#: src/settings_editor.cpp:924
+msgid "Adopted "
+msgstr ""
+
+#: src/settings_editor.cpp:930
+msgid "Could not adopt bundled wallpapers."
+msgstr ""
+
+#: src/settings_editor.cpp:1032
+msgid "Wallpaper imported"
+msgstr ""
+
+#: src/settings_editor.cpp:1035 src/settings_editor.cpp:1179
+#: src/settings_editor.cpp:1490 src/settings_editor.cpp:1995
+msgid "Could not refresh the Library."
+msgstr ""
+
+#: src/settings_editor.cpp:1042 src/settings_editor.cpp:1131
+#: src/settings_editor.cpp:1135 src/settings_editor.cpp:1168
+msgid "Could not import wallpaper."
+msgstr ""
+
+#: src/settings_editor.cpp:1114
+msgid "Copy details"
+msgstr ""
+
+#: src/settings_editor.cpp:1114
+msgid "Close"
+msgstr ""
+
+#: src/settings_editor.cpp:1131
+msgid "Shader file"
+msgstr ""
+
+#: src/settings_editor.cpp:1131
+msgid "Name"
+msgstr ""
+
+#: src/settings_editor.cpp:1135
+msgid "Asset map"
+msgstr ""
+
+#: src/settings_editor.cpp:1136
+msgid "Shadertoy imports support local assets only."
+msgstr ""
+
+#: src/settings_editor.cpp:1151
+msgid "Unsupported shader file."
+msgstr ""
+
+#: src/settings_editor.cpp:1156 src/settings_editor.cpp:1361
+#: src/settings_editor.cpp:1836 src/settings_editor.cpp:2047
+msgid "Details"
+msgstr ""
+
+#: src/settings_editor.cpp:1160 src/settings_editor.cpp:1365
+#: src/settings_editor.cpp:1840 src/settings_editor.cpp:2048
+msgid "Show additional information about this message."
+msgstr ""
+
+#: src/settings_editor.cpp:1166
+msgid "Cancel import"
+msgstr ""
+
+#: src/settings_editor.cpp:1166
+msgid "Cancelling import..."
+msgstr ""
+
+#: src/settings_editor.cpp:1168 src/settings_editor.cpp:2094
+#: src/settings_editor.cpp:2109 build/locale-extract/native_strings.cpp:24
+msgid "Cancel"
+msgstr ""
+
+#: src/settings_editor.cpp:1168
+msgid "Import"
+msgstr ""
+
+#: src/settings_editor.cpp:1168
+msgid "Importing wallpaper..."
+msgstr ""
+
+#: src/settings_editor.cpp:1182
+#, c++-format
+msgid "Preparing thumbnails: {} of {}"
+msgstr ""
+
+#: src/settings_editor.cpp:1184 src/settings_editor.cpp:1186
+#, c++-format
+msgid "{} thumbnail failed. Refresh to retry."
+msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/settings_editor.cpp:1191
+msgid "Adopt updated bundled wallpapers"
+msgstr ""
+
+#: src/settings_editor.cpp:1216 src/settings_editor.cpp:1223
+#: src/settings_editor.cpp:1232
+msgid "Could not read the session log."
+msgstr ""
+
+#: src/settings_editor.cpp:1229
+msgid "Session log"
+msgstr ""
+
+#: src/settings_editor.cpp:1234
+msgid "No session log available."
+msgstr ""
+
+#: src/settings_editor.cpp:1236
+msgid "Showing the most recent log entries."
+msgstr ""
+
+#: src/settings_editor.cpp:1244
+msgid "Refresh"
+msgstr ""
+
+#: src/settings_editor.cpp:1244
+msgid "Copy log"
+msgstr ""
+
+#: src/settings_editor.cpp:1244
+msgid "Log copied."
+msgstr ""
+
+#: src/settings_editor.cpp:1244
+msgid "Open log folder"
+msgstr ""
+
+#: src/settings_editor.cpp:1244
+msgid "Could not open the log folder."
+msgstr ""
+
+#: src/settings_editor.cpp:1282
+msgid "Display"
+msgstr ""
+
+#: src/settings_editor.cpp:1300
+msgid "Collect GPU timing"
+msgstr ""
+
+#: src/settings_editor.cpp:1303
+msgid "Collection disabled"
+msgstr ""
+
+#: src/settings_editor.cpp:1307
+msgid "No recent measurements available."
+msgstr ""
+
+#: src/settings_editor.cpp:1308
+msgid "Measurement details"
+msgstr ""
+
+#: src/settings_editor.cpp:1309
+msgid ""
+"Measurements are collected in one-second intervals. Missing samples appear "
+"as gaps. GPU execution time excludes desktop composition. CPU draw-start "
+"intervals do not measure display scanout. Additional GPU timing collection "
+"stops when Diagnostics is no longer visible."
+msgstr ""
+
+#: src/settings_editor.cpp:1316
+msgid "Retry update"
+msgstr ""
+
+#: src/settings_editor.cpp:1316
+msgid "Could not request an update."
+msgstr ""
+
+#: src/settings_editor.cpp:1316
+msgid "Clear history"
+msgstr ""
+
+#: src/settings_editor.cpp:1321
+msgid "Launch requested. See session.log for engine diagnostics."
+msgstr ""
+
+#: src/settings_editor.cpp:1324
+msgid "Could not update start at sign-in."
+msgstr ""
+
+#: src/settings_editor.cpp:1360 src/settings_editor.cpp:1362
+msgid "Could not read shader parameters."
+msgstr ""
+
+#: src/settings_editor.cpp:1390
+msgid "Shader parameters are unavailable until the wallpaper can be loaded."
+msgstr ""
+
+#: src/settings_editor.cpp:1443
+msgid "Browse shader file..."
+msgstr ""
+
+#: src/settings_editor.cpp:1444
+msgid "Use a shader file outside the Library."
+msgstr ""
+
+#: src/settings_editor.cpp:1445
+msgid "Clear missing wallpaper"
+msgstr ""
+
+#: src/settings_editor.cpp:1455
+msgid "Missing wallpaper cleared. Apply to save the change."
+msgstr ""
+
+#: src/settings_editor.cpp:1483
+msgid "Wallpaper selected. Apply to save the change."
+msgstr ""
+
+#: src/settings_editor.cpp:1492
+msgid "Wallpapers"
+msgstr ""
+
+#: src/settings_editor.cpp:1516 src/settings_editor.cpp:1863
+msgid "Rendering"
+msgstr ""
+
+#: src/settings_editor.cpp:1524
+msgid "Saved wallpaper brightness is inactive for this shader."
+msgstr ""
+
+#: src/settings_editor.cpp:1529
+msgid "Windows HDR is disabled. Using SDR output."
+msgstr ""
+
+#: src/settings_editor.cpp:1605
+msgid ""
+"Saved wallpaper parameters were adjusted for the installed shader. Apply to "
+"save the change."
+msgstr ""
+
+#: src/settings_editor.cpp:1620
+msgid "Pause during games and GPU workloads"
+msgstr ""
+
+#: src/settings_editor.cpp:1620
+msgid "Pause during fullscreen applications"
+msgstr ""
+
+#: src/settings_editor.cpp:1620
+msgid "Additional applications"
+msgstr ""
+
+#: src/settings_editor.cpp:1621
+msgid "Background GPU threshold (%)"
+msgstr ""
+
+#: src/settings_editor.cpp:1633
+msgid "GPU time per adapter (ms/s)"
+msgstr ""
+
+#: src/settings_editor.cpp:1692
+msgid "Application"
+msgstr ""
+
+#: src/settings_editor.cpp:1696
+msgid "Start at sign-in uses the default profile."
+msgstr ""
+
+#: src/settings_editor.cpp:1697
+msgid "Windows startup registration could not be read."
+msgstr ""
+
+#: src/settings_editor.cpp:1698
+msgid "Apply the default profile before enabling start at sign-in."
+msgstr ""
+
+#: src/settings_editor.cpp:1699
+msgid "The ShaderWall startup launcher is missing."
+msgstr ""
+
+#: src/settings_editor.cpp:1701 build/locale-extract/native_strings.cpp:11
+msgid "Start at sign-in"
+msgstr ""
+
+#: src/settings_editor.cpp:1702
+msgid "Automatically start ShaderWall when you sign in to Windows."
+msgstr ""
+
+#: src/settings_editor.cpp:1706
+msgid "Follow Windows"
+msgstr ""
+
+#: src/settings_editor.cpp:1707
+msgid "Language"
+msgstr ""
+
+#: src/settings_editor.cpp:1708
+msgid ""
+"Choose the language of the settings interface. A language is listed once its "
+"catalogue is installed."
+msgstr ""
+
+#: src/settings_editor.cpp:1743 src/settings_editor.cpp:1921
+msgid "Displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1746
+msgid "Manage all displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1747
+msgid ""
+"Automatically manage every connected display, including newly connected "
+"displays. When disabled, only displays configured in this profile are "
+"managed."
+msgstr ""
+
+#: src/settings_editor.cpp:1750
+msgid "Refresh displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1750
+msgid "Detect connected displays again without restarting ShaderWall."
+msgstr ""
+
+#: src/settings_editor.cpp:1752
+msgid "Defaults for new displays"
+msgstr ""
+
+#: src/settings_editor.cpp:1752
+msgid "Settings inherited by displays without an individual configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1756
+msgid "Profile"
+msgstr ""
+
+#: src/settings_editor.cpp:1763
+msgctxt "display state"
+msgid "(disconnected)"
+msgstr ""
+
+#: src/settings_editor.cpp:1768
+msgid "Remove"
+msgstr ""
+
+#: src/settings_editor.cpp:1768
+msgid "Remove this disconnected display's saved configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1772
+msgid "Could not remove display configuration."
+msgstr ""
+
+#: src/settings_editor.cpp:1784
+msgid "Select a wallpaper."
+msgstr ""
+
+#: src/settings_editor.cpp:1835 src/settings_editor.cpp:1837
+msgid "Could not read shader metadata."
+msgstr ""
+
+#: src/settings_editor.cpp:1869
+msgid "Preview"
+msgstr ""
+
+#: src/settings_editor.cpp:1869 src/settings_editor.cpp:1908
+msgid "Restore defaults"
+msgstr ""
+
+#: src/settings_editor.cpp:1878
+msgid "Could not register the screensaver."
+msgstr ""
+
+#: src/settings_editor.cpp:1878
+msgid "Could not add the screensaver to the Windows list."
+msgstr ""
+
+#: src/settings_editor.cpp:1880
+msgid "Windows is not launching ShaderWall as the screen saver."
+msgstr ""
+
+#: src/settings_editor.cpp:1882
+msgid ""
+"Registered and working. Add it to the Screen Saver list to select it from "
+"Windows Settings."
+msgstr ""
+
+#: src/settings_editor.cpp:1907
+msgid "Theme"
+msgstr ""
+
+#: src/settings_editor.cpp:1907
+msgid "Custom accent"
+msgstr ""
+
+#: src/settings_editor.cpp:1907
+msgid "Accent colour"
+msgstr ""
+
+#: src/settings_editor.cpp:1907
+msgid "Compact layout"
+msgstr ""
+
+#: src/settings_editor.cpp:1907
+msgid "UI scale (%)"
+msgstr ""
+
+#: src/settings_editor.cpp:1908
+msgid "Import theme..."
+msgstr ""
+
+#: src/settings_editor.cpp:1908
+msgid "Could not import theme."
+msgstr ""
+
+#: src/settings_editor.cpp:1908
+msgid "Export theme..."
+msgstr ""
+
+#: src/settings_editor.cpp:1908
+msgid "Could not export theme."
+msgstr ""
+
+#: src/settings_editor.cpp:1916
+msgid "General"
+msgstr ""
+
+#: src/settings_editor.cpp:1917
+msgid "Library"
+msgstr ""
+
+#: src/settings_editor.cpp:1918
+msgid "Screensaver"
+msgstr ""
+
+#: src/settings_editor.cpp:1923
+msgid "Appearance"
+msgstr ""
+
+#: src/settings_editor.cpp:1923
+msgid "Settings"
+msgstr ""
+
+#: src/settings_editor.cpp:1924
+msgid "Diagnostics"
+msgstr ""
+
+#: src/settings_editor.cpp:1924
+msgid "Utilities"
+msgstr ""
+
+#: src/settings_editor.cpp:2000
+msgid "The bundled wallpaper catalogue could not be read."
+msgstr ""
+
+#: src/settings_editor.cpp:2028
+msgid "Unsaved changes"
+msgstr ""
+
+#: src/settings_editor.cpp:2029
+msgid "Unsaved changes · Restart required"
+msgstr ""
+
+#: src/settings_editor.cpp:2030
+msgid "Apply to create the profile."
+msgstr ""
+
+#: src/settings_editor.cpp:2047
+msgid "Revert"
+msgstr ""
+
+#: src/settings_editor.cpp:2047 src/settings_editor.cpp:2838
+msgid "Apply"
+msgstr ""
+
+#: src/settings_editor.cpp:2049
+msgid "Discard unsaved changes and restore saved settings."
+msgstr ""
+
+#: src/settings_editor.cpp:2050
+msgid ""
+"Save all desktop wallpaper settings, including changes made on other display "
+"pages."
+msgstr ""
+
+#: src/settings_editor.cpp:2051
+msgid "Save settings for the next time the screensaver starts."
+msgstr ""
+
+#: src/settings_editor.cpp:2052
+msgid "Save the current appearance settings."
+msgstr ""
+
+#: src/settings_editor.cpp:2094 src/settings_editor.cpp:2109
+msgid "Discard"
+msgstr ""
+
+#: src/settings_editor.cpp:2108
+msgid "Could not save all changes."
+msgstr ""
+
+#: src/settings_editor.cpp:2109
+msgid "Save"
+msgstr ""
+
+#: src/settings_editor.cpp:2947
+msgid "Profile loaded."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:6
+msgid "ShaderWall"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:7
+msgid "Pause all wallpapers"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:8
+msgid "Pause individual display"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:9
+msgid "Reload shaders"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:10
+msgid "Retry unavailable displays"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:12
+msgid "Settings..."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:13
+msgid "Exit ShaderWall"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:14
+msgid "ShaderWall screensaver"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:15
+msgid "Shader (blank = built-in):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:16
+msgid "Browse..."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:17
+msgid "Allow HDR when Windows HDR is active"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:18
+msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:19
+msgid "FPS (1-60):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:20
+msgid "Scale (0.1-1):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:21
+msgid "All monitors. Preview uses SDR. Use trusted HLSL, DXBC or SWP files."
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:22
+msgid "Defaults"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:23
+msgid "OK"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:25
+msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:26
+msgid "All files"
+msgstr ""

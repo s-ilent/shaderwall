@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 #include <filesystem>
 #include "utf8_path.h"
+#include "native_text_win.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -483,12 +484,38 @@ void populate(HWND w, const swsaver::Config& c) {
     CheckDlgButton(w, IDC_ENABLE_HDR, c.allowHDR ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(w, IDC_PACKED_HDR, c.packedHDR ? BST_CHECKED : BST_UNCHECKED);
 }
+// Control ids in the dialog template are stable, so the text is set at run time
+// rather than baked into one template per language. The template keeps English
+// strings for its own fallback and for the resource editor.
+void apply_language(HWND w) {
+    SetWindowTextW(w, swnative::text(swnative::IDS_SAVER_CAPTION).c_str());
+    SetDlgItemTextW(w, IDC_SHADER_LABEL, swnative::text(swnative::IDS_SAVER_SHADER_LABEL).c_str());
+    SetDlgItemTextW(w, IDC_BROWSE_SHADER, swnative::text(swnative::IDS_SAVER_BROWSE).c_str());
+    SetDlgItemTextW(w, IDC_ENABLE_HDR, swnative::text(swnative::IDS_SAVER_ALLOW_HDR).c_str());
+    SetDlgItemTextW(w, IDC_PACKED_HDR, swnative::text(swnative::IDS_SAVER_PACKED_HDR).c_str());
+    SetDlgItemTextW(w, IDC_FPS_LABEL, swnative::text(swnative::IDS_SAVER_FPS_LABEL).c_str());
+    SetDlgItemTextW(w, IDC_SCALE_LABEL, swnative::text(swnative::IDS_SAVER_SCALE_LABEL).c_str());
+    SetDlgItemTextW(w, IDC_NOTE, swnative::text(swnative::IDS_SAVER_NOTE).c_str());
+    SetDlgItemTextW(w, IDC_RESET, swnative::text(swnative::IDS_SAVER_DEFAULTS).c_str());
+    SetDlgItemTextW(w, IDOK, swnative::text(swnative::IDS_SAVER_OK).c_str());
+    SetDlgItemTextW(w, IDCANCEL, swnative::text(swnative::IDS_SAVER_CANCEL).c_str());
+}
 void browse(HWND w, int id) {
     std::wstring path(32768, L'\0');
+    // The filter is a double-null terminated list, so the translated names are
+    // joined here rather than pasted into one literal.
+    const std::wstring shaderName = swnative::text(swnative::IDS_SAVER_FILTER_SHADERS);
+    const std::wstring allName = swnative::text(swnative::IDS_SAVER_FILTER_ALL);
+    std::wstring filter;
+    filter += shaderName;
+    filter += L"\0*.hlsl;*.dxbc;*.swp\0";
+    filter += allName;
+    filter += L"\0*.*\0";
+    filter.push_back(L'\0');
     OPENFILENAMEW of{};
     of.lStructSize = sizeof of;
     of.hwndOwner = w;
-    of.lpstrFilter = L"ShaderWall shaders (*.hlsl;*.dxbc;*.swp)\0*.hlsl;*.dxbc;*.swp\0All files\0*.*\0";
+    of.lpstrFilter = filter.c_str();
     of.lpstrFile = path.data();
     of.nMaxFile = static_cast<DWORD>(path.size());
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -500,6 +527,7 @@ INT_PTR CALLBACK config_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             auto* c = reinterpret_cast<swsaver::Config*>(b);
             SetWindowLongPtrW(w, DWLP_USER, reinterpret_cast<LONG_PTR>(c));
             populate(w, *c);
+            apply_language(w);
             return TRUE;
         }
         if (m == WM_COMMAND) {

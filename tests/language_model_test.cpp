@@ -1,4 +1,7 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include "language_model.h"
+#include "native_text_win.h"
 #include <cassert>
 #include <clocale>
 #include <fstream>
@@ -112,6 +115,44 @@ int main(int argc, char** argv) {
     // English needs no file, so it always recovers from a broken catalogue.
     assert(loc.apply(install, "en") && loc.english() && loc.tr("Apply") == "Apply");
 
+    // The two layers must agree on the selected language. dp_intl resolves a
+    // preference to an installed tag, and the native table maps that same tag to the
+    // LANGID the resource compiler wrote. Chinese scripts and regional variants are
+    // where they can drift, so those are the cases that matter.
+    struct Selection {
+        const char* preference;
+        std::vector<std::string> installed, preferred;
+        const char* expected;
+    };
+    const std::vector<Selection> selections{
+        {"system", {"en", "de", "zh-Hans"}, {"zh-CN"}, "zh-Hans"},
+        {"system", {"en", "zh-Hant"}, {"zh-TW"}, "zh-Hant"},
+        {"system", {"en", "zh-Hant"}, {"zh-HK"}, "zh-Hant"},
+        {"system", {"en", "pt-BR"}, {"pt-br"}, "pt-BR"},
+        {"system", {"en", "de"}, {"de-AT"}, "de"},
+        {"system", {"en", "de"}, {"fr-CA", "de-CH"}, "de"},
+        {"system", {"en"}, {"xx-YY"}, "en"},
+        {"de", {"en", "de"}, {}, "de"},
+        {"zh-Hant", {"en", "zh-Hant"}, {}, "zh-Hant"},
+        {"fr", {"en", "de"}, {}, "en"},
+        {"en", {"en", "de"}, {}, "en"},
+    };
+    for (const auto& row : selections) {
+        const auto tag = swlang::resolve(row.preference, row.installed, row.preferred);
+        assert(tag == row.expected);
+        // Everything the picker can offer must be reachable from the resources.
+        if (tag != "en") assert(swnative::lang_id(tag) != 0);
+    }
+    // The aliases that Windows itself maps, which is why one catalogue answers under
+    // several LANGIDs.
+    // The values Windows actually returns, recorded so a drift in the resource
+    // generator is visible rather than silently dropping Traditional Chinese.
+    assert(swnative::lang_id("zh-CN") == 0x0804 && swnative::lang_id("zh-Hans") == 0x0804);
+    assert(swnative::lang_id("zh-Hant") == 0x0C04 && swnative::lang_id("zh-HK") == 0x0C04);
+    assert(swnative::lang_id("zh-TW") == 0x0404);
+    assert(swnative::lang_id("de") != 0 && swnative::lang_id("de-AT") != 0 && swnative::lang_id("de-AT") != swnative::lang_id("de"));
+    assert(swnative::lang_id("system") == 0 && swnative::lang_id("") == 0 && swnative::lang_id("zz") == 0);
+
     fs::remove_all(work, ec);
-    std::cout << "Language preference and catalogue selection checks passed\n";
+    std::cout << "Language preference, catalogue selection and native LANGID agreement passed\n";
 }

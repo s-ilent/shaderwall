@@ -150,4 +150,17 @@ inline bool terminal_on_failure(const sw12::SingleRenderer&, bool recovery, bool
 }
 #endif
 
+
+// --- Debug-layer flush ---
+// Only the Direct3D 12 renderer owns a debug device with a message queue to drain, and only while
+// its shared adapter device is still healthy.
+inline void debug_verify(Renderer&) {}
+#ifdef SW_D3D12_EXPERIMENT
+inline void debug_verify(sw12::SingleRenderer& r) {
+    if (!r.shared || r.shared->poisoned) return;
+    if (FAILED(r.shared->device->GetDeviceRemovedReason())) return;
+    r.verify_debug();
+}
+#endif
+
 } // namespace swops

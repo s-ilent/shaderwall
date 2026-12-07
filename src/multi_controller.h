@@ -1203,10 +1203,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                   << " singleton=" << batchSingletons << " max=" << batchMax
                   << " execute_us/call=" << batchExecuteUs / calls << " signal_us/call=" << batchSignalUs / calls << '\n';
     }
-#ifdef SW_D3D12_EXPERIMENT
     for (auto& p : outputs)
-        if (p->renderer && gpu_healthy(*p->renderer->shared)) p->renderer->verify_debug();
-#endif
+        if (p->renderer) swops::debug_verify(*p->renderer);
     outputs.clear();
     return 0;
 }

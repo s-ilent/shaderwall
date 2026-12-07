@@ -29,7 +29,10 @@ inline std::wstring edid_name(const std::wstring& device) {
         for (size_t i = offset + 5; i < offset + 18; ++i) {
             const unsigned char c = edid[i];
             if (c == 0x0A || c == 0x00) break;
-            if (c < 32 || c > 126) { name.clear(); break; }
+            if (c < 32 || c > 126) {
+                name.clear();
+                break;
+            }
             name.push_back(static_cast<wchar_t>(c));
         }
         while (!name.empty() && name.back() == L' ') name.pop_back();

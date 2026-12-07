@@ -832,14 +832,14 @@ inline int run(swmulti::Config config, const Options& opts) {
             if (p.renderer->needs_frame(opts.continuous)) frame_wake(p.due);
         };
         std::size_t pendingCount = 0;
-#ifdef SW_D3D12_EXPERIMENT
         auto batch_failed = [&](Output& p, const std::exception& e) {
             const auto reason = swops::device_removed_reason(*p.renderer);
-            bool recoverable = device_lost(reason) || p.renderer->shared->poisoned || SUCCEEDED(reason);
+            const auto* hr = dynamic_cast<const HrError*>(&e);
+            bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p.renderer, reason);
             if (FAILED(reason) && !device_lost(reason)) recoverable = false;
             std::cerr << e.what() << '\n';
             p.defer(Clock::now());
-            if (!p.settings.recovery || !recoverable) p.terminal = true;
+            if (swops::terminal_on_failure(*p.renderer, p.settings.recovery, recoverable)) p.terminal = true;
         };
         auto submit_single = [&](const PendingBatch& job) {
             auto& p = *job.output;
@@ -850,7 +850,6 @@ inline int run(swmulti::Config config, const Options& opts) {
                 batch_failed(p, e);
             }
         };
-#endif
         for (auto& p : outputs) {
             if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
             now = Clock::now();
@@ -1037,62 +1036,11 @@ inline int run(swmulti::Config config, const Options& opts) {
                 if (swops::terminal_on_failure(*p->renderer, p->settings.recovery, recoverable)) p->terminal = true;
             }
         }
-#ifdef SW_D3D12_EXPERIMENT
-        // Dispatch in this scheduler sweep, before sleeping or pumping messages.
-        // Later output maintenance can cost time; no artificial coalescing window.
-        if (pendingCount && WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
-            sw12::BatchPlan<swmulti::maxOutputs> plan;
-            for (std::size_t i = 0; i < pendingCount; ++i)
-                plan.add(pendingBatch[i].item.renderer->shared.get(), pendingBatch[i].output);
-            for (std::size_t g = 0; g < plan.count; ++g) {
-                const auto& group = plan.groups[g];
-                if (group.count == 1) {
-                    ++batch.singletons;
-                    submit_single(pendingBatch[group.indices[0]]);
-                    continue;
-                }
-                std::array<MultiRenderer::BatchItem, swmulti::maxOutputs> items{};
-                bool eligible = true;
-                for (std::size_t i = 0; i < group.count; ++i) {
-                    items[i] = pendingBatch[group.indices[i]].item;
-                    // A different output may have poisoned this shared owner
-                    // during the scan. Keep the ordinary recovery path.
-                    try {
-                        eligible &= items[i].renderer->batch_candidate(items[i].phase);
-                    } catch (const std::exception&) {
-                        eligible = false;
-                    }
-                }
-                if (!eligible) {
-                    for (std::size_t i = 0; i < group.count; ++i) submit_single(pendingBatch[group.indices[i]]);
-                    continue;
-                }
-                try {
-                    const auto cost = MultiRenderer::submit_batch(items, group.count);
-                    ++batch.calls;
-                    batch.frames += group.count;
-                    batch.maxWidth = std::max(batch.maxWidth, group.count);
-                    batch.executeUs += cost.executeUs;
-                    batch.signalUs += cost.signalUs;
-                } catch (const std::exception& e) {
-                    for (std::size_t i = 0; i < group.count; ++i) batch_failed(*pendingBatch[group.indices[i]].output, e);
-                    continue;
-                }
-                // All frame fences and timing metadata are sealed. An individual
-                // Present failure must not prevent accounting for other outputs.
-                for (std::size_t i = 0; i < group.count; ++i) {
-                    const auto& job = pendingBatch[group.indices[i]];
-                    auto& p = *job.output;
-                    try {
-                        p.renderer->present_batch_item();
-                        finish_draw(p, job.at);
-                    } catch (const std::exception& e) {
-                        batch_failed(p, e);
-                    }
-                }
-            }
-        }
-#endif
+        // Dispatch in this scheduler sweep, before sleeping or pumping messages. Later output
+        // maintenance can cost time; no artificial coalescing window.
+        if (pendingCount && WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0)
+            swbatch::dispatch<swmulti::maxOutputs>(pendingBatch.data(), pendingCount, batch, submit_single, [&](Output& p, Clock::time_point at) { finish_draw(p, at); }, batch_failed);
+        pendingCount = 0;
         now = Clock::now();
         if (now - report >= std::chrono::seconds(5)) {
             double elapsed = std::chrono::duration<double>(now - report).count();

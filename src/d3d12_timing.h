@@ -24,8 +24,10 @@ struct Timing {
     struct Slot {
         uint64_t fence = 0, frame = 0;
         int phase = -1;
+        unsigned passMask = 0;
     };
-    static constexpr UINT count = 16;
+    static constexpr UINT count = 16, queriesPerSlot = 12;
+    static constexpr UINT64 slotBytes = queriesPerSlot * sizeof(uint64_t);
     std::array<Slot, count> slots{};
     ComPtr<ID3D12QueryHeap> queries;
     ComPtr<ID3D12Resource> results;
@@ -35,11 +37,11 @@ struct Timing {
     explicit Timing(Device& gpu) {
         D3D12_QUERY_HEAP_DESC desc{};
         desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        desc.Count = count * 2;
+        desc.Count = count * queriesPerSlot;
         try {
             require(gpu.queue->GetTimestampFrequency(&frequency), "D3D12 timestamp frequency");
             require(gpu.device->CreateQueryHeap(&desc, IID_PPV_ARGS(&queries)), "D3D12 timestamp heap");
-            results = buffer(gpu, count * 2 * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+            results = buffer(gpu, count * queriesPerSlot * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
             valid = frequency != 0;
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
@@ -51,42 +53,80 @@ struct Timing {
         if (!valid) return -1;
         for (UINT i = 0; i < count; ++i) {
             if (slots[i].fence) continue;
-            list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * 2);
+            slots[i].passMask = 0;
+            list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * queriesPerSlot);
             return static_cast<int>(i);
         }
         ++skipped;
         return -1;
     }
+    void pass_start(ID3D12GraphicsCommandList* list, int slot, unsigned id) {
+        if (slot < 0) return;
+        slots[static_cast<UINT>(slot)].passMask |= 1u << id;
+        list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(slot) * queriesPerSlot + 2 + 2 * id);
+    }
+    void pass_end(ID3D12GraphicsCommandList* list, int slot, unsigned id) {
+        if (slot >= 0) list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(slot) * queriesPerSlot + 3 + 2 * id);
+    }
     void end(ID3D12GraphicsCommandList* list, int slot) {
         if (slot < 0) return;
-        const UINT i = static_cast<UINT>(slot);
-        list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * 2 + 1);
-        list->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i * 2, 2, results.Get(), UINT64(i) * 16);
+        const UINT i = static_cast<UINT>(slot), base = i * queriesPerSlot;
+        list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base + 1);
+        list->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base, 2, results.Get(), UINT64(i) * slotBytes);
+        for (UINT id = 0; id < 5; ++id)
+            if (slots[i].passMask & (1u << id)) {
+                const UINT pair = 2 + id * 2;
+                list->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base + pair, 2, results.Get(), UINT64(i) * slotBytes + pair * sizeof(uint64_t));
+            }
     }
     void submitted(int slot, uint64_t fence, uint64_t frame, int phase) {
-        if (slot >= 0) slots[static_cast<UINT>(slot)] = {fence, frame, phase};
+        if (slot >= 0) {
+            auto& s = slots[static_cast<UINT>(slot)];
+            s.fence = fence;
+            s.frame = frame;
+            s.phase = phase;
+        }
     }
     template <class F, class P>
-    void poll(Device& gpu, F f, P) {
+    void poll(Device& gpu, F f, P perPass) {
         if (!valid || !pending() || FAILED(gpu.device->GetDeviceRemovedReason())) return;
         const auto done = gpu.completed();
         for (UINT i = 0; i < count; ++i) {
             auto& s = slots[i];
             if (!s.fence || s.fence > done) continue;
-            const D3D12_RANGE read{SIZE_T(i) * 16, SIZE_T(i + 1) * 16}, noWrite{0, 0};
+            const D3D12_RANGE read{SIZE_T(i) * slotBytes, SIZE_T(i + 1) * slotBytes}, noWrite{0, 0};
             void* mapped = nullptr;
-            uint64_t ticks[2]{};
+            uint64_t ticks[queriesPerSlot]{};
             const auto hr = results->Map(0, &read, &mapped);
             if (SUCCEEDED(hr)) {
-                std::memcpy(ticks, static_cast<const unsigned char*>(mapped) + read.Begin, sizeof(ticks));
+                const auto* src = static_cast<const unsigned char*>(mapped) + read.Begin;
+                std::memcpy(ticks, src, 2 * sizeof(uint64_t));
+                for (UINT id = 0; id < 5; ++id)
+                    if (s.passMask & (1u << id)) {
+                        const UINT pair = 2 + id * 2;
+                        std::memcpy(ticks + pair, src + pair * sizeof(uint64_t), 2 * sizeof(uint64_t));
+                    }
                 results->Unmap(0, &noWrite);
             }
             const auto sample = s;
             s = {};
-            if (FAILED(hr) || ticks[1] < ticks[0])
+            bool bad = FAILED(hr) || ticks[1] < ticks[0];
+            for (UINT id = 0; id < 5; ++id)
+                if (sample.passMask & (1u << id)) {
+                    const UINT pair = 2 + id * 2;
+                    bad |= ticks[pair] < ticks[0] || ticks[pair + 1] > ticks[1] || ticks[pair + 1] < ticks[pair];
+                }
+            if (bad) {
                 ++rejected;
-            else
-                f(sample.phase, sample.frame, 1000. * double(ticks[1] - ticks[0]) / double(frequency));
+                continue;
+            }
+            auto ms = [&](uint64_t a, uint64_t b) { return 1000. * double(b - a) / double(frequency); };
+            f(sample.phase, sample.frame, ms(ticks[0], ticks[1]));
+            for (UINT id = 0; id < 5; ++id)
+                if (sample.passMask & (1u << id)) {
+                    const UINT pair = 2 + id * 2;
+                    perPass(sample.phase, sample.frame, id, ms(ticks[pair], ticks[pair + 1]));
+                }
         }
     }
     unsigned pending() const {

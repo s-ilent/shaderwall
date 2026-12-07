@@ -7,6 +7,7 @@
 #include "d3d12_native_layout.h"
 #include "d3d12_frame_leases.h"
 #include "d3d12_lut.h"
+#include "d3d12_graph.h"
 #include <climits>
 
 namespace sw12 {
@@ -29,10 +30,6 @@ inline ComPtr<IDXGIAdapter1> monitor_adapter(const std::wstring& name) {
         }
     }
     throw std::runtime_error("No D3D12 adapter for selected monitor");
-}
-inline std::string compile_bytes(const std::string& source, const char* target) {
-    auto code = ::compile(source, target);
-    return {static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()};
 }
 inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
     D3D12_ROOT_PARAMETER p[NativeLayout::Count + 1]{};
@@ -67,32 +64,6 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut) {
     desc.pStaticSamplers = useLut ? samplers : nullptr;
     return make_root(gpu, desc);
 }
-inline ComPtr<ID3D12PipelineState> single_pipeline(Device& gpu, ID3D12RootSignature* root, const std::string& vs, const std::string& ps, DXGI_FORMAT fmt) {
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-    p.pRootSignature = root;
-    p.VS = {vs.data(), vs.size()};
-    p.PS = {ps.data(), ps.size()};
-    auto& rt = p.BlendState.RenderTarget[0];
-    rt.SrcBlend = rt.SrcBlendAlpha = D3D12_BLEND_ONE;
-    rt.DestBlend = rt.DestBlendAlpha = D3D12_BLEND_ZERO;
-    rt.BlendOp = rt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-    rt.LogicOp = D3D12_LOGIC_OP_NOOP;
-    rt.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-    p.SampleMask = UINT_MAX;
-    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-    p.RasterizerState.DepthClipEnable = TRUE;
-    p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-    p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-    p.DepthStencilState.FrontFace = p.DepthStencilState.BackFace = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_COMPARISON_FUNC_ALWAYS};
-    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    p.NumRenderTargets = 1;
-    p.RTVFormats[0] = fmt;
-    p.SampleDesc.Count = 1;
-    ComPtr<ID3D12PipelineState> result;
-    require(gpu.device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&result)), "D3D12 native pipeline");
-    return result;
-}
 struct SingleRenderer {
     using SurfaceFormat = swcolor::SurfaceFormat;
     Device gpu;
@@ -112,6 +83,7 @@ struct SingleRenderer {
     ComPtr<ID3D12RootSignature> root, lutRoot;
     using Pipeline = ComPtr<ID3D12PipelineState>;
     std::shared_ptr<Pipeline> pipeline;
+    std::shared_ptr<Graph12> graph;
     swimmutable::Cache<Pipeline> pipelines;
     LutCache lutCache;
     std::shared_ptr<Lut> lut;
@@ -120,6 +92,7 @@ struct SingleRenderer {
         std::shared_ptr<Pipeline> pipeline;
         std::shared_ptr<Lut> lut;
         std::shared_ptr<LutBaker> baker;
+        std::shared_ptr<Graph12> graph;
     };
     FrameLeases<InFlight, Surface::count> leases;
     unsigned lutBakes = 0;
@@ -189,7 +162,11 @@ struct SingleRenderer {
     SingleRenderer& operator=(const SingleRenderer&) = delete;
     static DXGI_FORMAT target_format(const Surface& s) { return s.buffers[0]->GetDesc().Format; }
     void collect_completed() noexcept {
-        if (leases.pending()) leases.collect(gpu.fence->GetCompletedValue());
+        if (leases.pending() || graph) {
+            const auto completed = gpu.fence->GetCompletedValue();
+            if (graph) graph->collect(completed);
+            leases.collect(completed);
+        }
     }
     bool needs_frame(bool continuous = false) noexcept {
         collect_completed();
@@ -246,7 +223,7 @@ struct SingleRenderer {
     bool set_exposure(double ev) {
         if (!swexposure::valid(ev)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");
         exposureEV = ev;
-        if (pipeline && !bindings.exposure && ev != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
+        if ((pipeline || graph) && !bindings.exposure && ev != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
         return sync_exposure();
     }
     void set_display(const swcolor::DisplayDescription& d) {
@@ -268,7 +245,8 @@ struct SingleRenderer {
         const bool changed = request != requestedSurface;
         if (changed) {
             auto candidate = std::make_unique<Surface>(gpu, w, h, swcolor::surface_attempt(requestedSurface, surface, request));
-            auto nextPipeline = acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
+            auto nextPipeline = graph ? std::shared_ptr<Pipeline>{} : acquire_pipeline(pixel, target_format(*candidate), bindings.lut);
+            auto nextImage = graph ? graph->prepare_image(vertex, target_format(*candidate)) : Pipeline{};
             auto nextDisplay = swcolor::shader_info(target.display);
             nextDisplay.padding[1] = displayInfo.padding[1];
             nextDisplay.encoding = swcolor::surface_encoding(candidate->actual);
@@ -288,6 +266,7 @@ struct SingleRenderer {
             }
             chain.swap(candidate);
             pipeline.swap(nextPipeline);
+            if (graph) graph->replace_image(std::move(nextImage));
             displayInfo = nextDisplay;
             lut = std::move(nextLut);
             surface = chain->actual;
@@ -311,6 +290,7 @@ struct SingleRenderer {
         // A failed compile, reflection or PSO creation never replaces the old shader.
         // The old PSO, texture, descriptor heap and compute pipeline remain
         // owned by their submitted frame slots until GPU completion.
+        graph.reset();
         pixel.swap(code);
         pipeline.swap(nextPipeline);
         lut = std::move(nextLut);
@@ -334,7 +314,34 @@ struct SingleRenderer {
             load_text(shader.source, overrides);
             return;
         }
-        if (shader.type == shader_source::Kind::Package || shader.type == shader_source::Kind::Graph) throw std::runtime_error("D3D12 graph execution is not implemented yet");
+        if (shader.type == shader_source::Kind::Package || shader.type == shader_source::Kind::Graph) {
+            if (shader.type == shader_source::Kind::Graph && !shader.hasGraph) throw std::runtime_error("Missing compiled graph");
+            const auto package = shader.type == shader_source::Kind::Package ? swp::parse(shader.source) : shader.graphPackage;
+            auto nextSchema = package.schema;
+            auto nextValues = swparam::pack_overrides(nextSchema, overrides);
+            collect_completed();
+            auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(*chain));
+            const auto& b = next->bindings;
+            const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
+            auto nextLut = acquire_lut(displayInfo, nextBindings);
+            auto nextBaker = nextBindings.lut ? lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
+            const bool isStatic = swstatic::package_static(package, nextBindings.parameters);
+            // No GPU commands are submitted during candidate preparation.
+            graph = std::move(next);
+            pipeline.reset();
+            pixel.clear();
+            lut = std::move(nextLut);
+            baker = std::move(nextBaker);
+            schema = std::move(nextSchema);
+            values.swap(nextValues);
+            bindings = nextBindings;
+            cursor = {};
+            sync_exposure();
+            if (!bindings.exposure && exposureEV != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
+            cadence.loaded(isStatic);
+            std::cout << (isStatic ? "Graph cadence: static (render once)\n" : "Graph cadence: continuous\n");
+            return;
+        }
         install(shader.compiled_bytes(), {}, overrides, false);
     }
     void load(const fs::path& path, const swparam::Overrides& overrides = {}) { load_prepared(shader_source::prepare(path, stopEvent), overrides); }
@@ -368,40 +375,47 @@ struct SingleRenderer {
         auto* back = chain->buffers[index].Get();
         // Capture the resources before recording; even a failed queue signal
         // must not release objects referenced by executed commands.
-        leases.hold(index, {pipeline, lut, baker});
+        leases.hold(index, {pipeline, lut, baker, graph});
         const bool bake = lut && !lut->baked;
         if (bake) baker->record(list, *lut);
         transition(list, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        float date[4]{};
-        if (bindings.date) {
-            SYSTEMTIME t{};
-            GetLocalTime(&t);
-            date[0] = float(t.wYear);
-            date[1] = float(t.wMonth - 1);
-            date[2] = float(t.wDay);
-            date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
-        }
-        NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
-        if (lut && !bake) lut->bind_heap(list);
-        list->SetGraphicsRootSignature(graphics_root(bindings.lut));
-        list->SetPipelineState(pipeline->Get());
-        if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
-        for (UINT i = 0; i < NativeLayout::Count; ++i)
-            list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
-        const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
-        const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
-        const auto view = chain->view(index);
-        list->RSSetViewports(1, &vp);
-        list->RSSetScissorRects(1, &rect);
-        list->OMSetRenderTargets(1, &view, FALSE, nullptr);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (graph) graph->initialize(list);
         const int slot = timing && phase >= 0 ? timing->start(list) : -1;
-        list->DrawInstanced(3, 1, 0, 0);
+        if (graph) {
+            const swgraph::Frame input{data.w, data.h, data.z, data.t, data.dt, data.frame, {0, 0}};
+            graph->record(list, index, input, chain->view(index), displayInfo, values, cursor, lut.get(), timing.get(), slot);
+        } else {
+            float date[4]{};
+            if (bindings.date) {
+                SYSTEMTIME t{};
+                GetLocalTime(&t);
+                date[0] = float(t.wYear);
+                date[1] = float(t.wMonth - 1);
+                date[2] = float(t.wDay);
+                date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
+            }
+            NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
+            if (lut && !bake) lut->bind_heap(list);
+            list->SetGraphicsRootSignature(graphics_root(bindings.lut));
+            list->SetPipelineState(pipeline->Get());
+            if (lut) list->SetGraphicsRootDescriptorTable(NativeLayout::Count, lut->gpu_handle(0));
+            for (UINT i = 0; i < NativeLayout::Count; ++i)
+                list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + NativeLayout::offset(index, static_cast<NativeLayout::Block>(i)));
+            const D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+            const D3D12_RECT rect{0, 0, LONG(w), LONG(h)};
+            const auto view = chain->view(index);
+            list->RSSetViewports(1, &vp);
+            list->RSSetScissorRects(1, &rect);
+            list->OMSetRenderTargets(1, &view, FALSE, nullptr);
+            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            list->DrawInstanced(3, 1, 0, 0);
+        }
         if (timing) timing->end(list, slot);
         transition(list, back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
         submittedWork = true;
         last = frame.submit(gpu);
         leases.submitted(index, last);
+        if (graph) graph->submitted(last);
         if (bake) {
             lut->baked = true;
             ++lutBakes;

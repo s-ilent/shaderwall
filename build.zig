@@ -153,6 +153,17 @@ pub fn build(b: *std.Build) void {
             .sources = &.{"tests/d3d12_lut_test.cpp"},
             .extra_libs = &.{"d3d12"},
         });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_graph_layout_test",
+            .out_name = "d3d12_graph_layout_test.exe",
+            .sources = &.{"tests/d3d12_graph_layout_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_graph_test",
+            .out_name = "d3d12_graph_test.exe",
+            .sources = &.{"tests/d3d12_graph_test.cpp"},
+            .extra_libs = &.{"d3d12"},
+        });
     }
     product(b, target, optimize, .{
         .name = "ShaderWall",

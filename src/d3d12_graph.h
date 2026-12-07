@@ -1,0 +1,334 @@
+#pragma once
+#include "d3d12_graph_texture.h"
+#include "shader_container.h"
+#include "d3d12_pipeline.h"
+namespace sw12 {
+inline ComPtr<ID3D12RootSignature> graph_root(Device& gpu) {
+    D3D12_ROOT_PARAMETER p[GraphLayout::blocks + 2]{};
+    for (UINT i = 0; i < GraphLayout::blocks; ++i) {
+        p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        p[i].Descriptor.ShaderRegister = GraphLayout::registers[i];
+        p[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+    D3D12_DESCRIPTOR_RANGE r[3]{};
+    r[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 3, 0, 0};
+    r[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 8, 0, 4};
+    r[2] = {D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 4, 3, 0, 0};
+    p[6].ParameterType = p[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[6].DescriptorTable = {2, r};
+    p[7].DescriptorTable = {1, r + 2};
+    p[6].ShaderVisibility = p[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC s[2]{};
+    for (UINT i = 0; i < 2; ++i) {
+        s[i].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        s[i].AddressU = s[i].AddressV = s[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        s[i].MaxAnisotropy = 1;
+        s[i].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        s[i].MaxLOD = D3D12_FLOAT32_MAX;
+        s[i].ShaderRegister = 8 + i;
+        s[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+    D3D12_ROOT_SIGNATURE_DESC d{};
+    d.NumParameters = 8;
+    d.pParameters = p;
+    d.NumStaticSamplers = 2;
+    d.pStaticSamplers = s;
+    return make_root(gpu, d);
+}
+struct GraphMipPipeline {
+    ComPtr<ID3D12RootSignature> root;
+    std::map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>> states;
+    std::string code;
+    explicit GraphMipPipeline(Device& gpu) {
+        D3D12_DESCRIPTOR_RANGE r{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0};
+        D3D12_ROOT_PARAMETER p{};
+        p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        p.DescriptorTable = {1, &r};
+        p.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        D3D12_STATIC_SAMPLER_DESC s{};
+        s.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        s.AddressU = s.AddressV = s.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        s.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        s.MaxAnisotropy = 1;
+        s.MaxLOD = 0;
+        s.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        D3D12_ROOT_SIGNATURE_DESC d{};
+        d.NumParameters = 1;
+        d.pParameters = &p;
+        d.NumStaticSamplers = 1;
+        d.pStaticSamplers = &s;
+        root = make_root(gpu, d);
+        // SV_Position is at pixel centers. The source level dimensions define
+        // the destination extent, including non-power-of-two and 1D tails.
+        code = compile_bytes(R"(
+Texture2DArray<float4> src : register(t0);
+SamplerState linearClamp : register(s0);
+float4 main(float4 p:SV_Position):SV_Target {
+    uint w,h,layers; src.GetDimensions(w,h,layers);
+    float2 uv=p.xy/float2(max(1u,w/2),max(1u,h/2));
+    return src.SampleLevel(linearClamp,float3(uv,0),0);
+})",
+            "ps_5_0");
+    }
+    void add(Device& gpu, const std::string& vs, DXGI_FORMAT fmt) {
+        if (!states.count(fmt)) states.emplace(fmt, single_pipeline(gpu, root.Get(), vs, code, fmt));
+    }
+    void record(ID3D12GraphicsCommandList* list, GraphTexture& tex) {
+        if (tex.levels > 1) tex.mips(list, root.Get(), states.at(tex.format).Get());
+    }
+};
+class Graph12 {
+    Device& gpu;
+    UINT w, h;
+    struct Buffer {
+        std::array<std::unique_ptr<GraphTexture>, 2> tex;
+        bool history = false;
+    };
+    struct Pass {
+        UINT id;
+        std::array<swp::Channel, 4> channels;
+        swgraph::Binding binding;
+        ComPtr<ID3D12PipelineState> pipeline;
+    };
+    std::array<Buffer, 4> buffers;
+    std::vector<std::unique_ptr<GraphTexture>> assets;
+    std::vector<Pass> passes;
+    ComPtr<ID3D12RootSignature> root;
+    std::unique_ptr<GraphMipPipeline> mipper;
+    std::string imageCode;
+    GraphHeap descriptors, samplers;
+    ComPtr<ID3D12Resource> upload;
+    unsigned char* mapped = nullptr;
+    uint32_t frame = 0;
+    float origin = 0;
+    uint64_t initialFence = 0;
+    bool initialized = false;
+    GraphBudget budget;
+    void prepare_mips(GraphTexture& tex, const std::string& vs) {
+        if (tex.levels == 1) return;
+        if (!mipper) mipper = std::make_unique<GraphMipPipeline>(gpu);
+        mipper->add(gpu, vs, tex.format);
+    }
+    void generate(ID3D12GraphicsCommandList* list, GraphTexture& tex) {
+        if (tex.levels > 1) mipper->record(list, tex);
+    }
+    void null_srv(UINT offset, bool lut = false) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC d{};
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        if (lut) {
+            d.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+            d.Texture3D.MipLevels = 1;
+        } else {
+            d.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            d.Texture2D.MipLevels = 1;
+        }
+        gpu.device->CreateShaderResourceView(nullptr, &d, descriptors.cpu(offset));
+    }
+
+  public:
+    swgraph::Binding bindings{};
+    std::array<bool, 5> ids{};
+    Graph12(Device& device, UINT width, UINT height, const swp::Package& package, const std::string& vs, DXGI_FORMAT imageFormat) : gpu(device), w(width), h(height) {
+        root = graph_root(gpu);
+        const auto plan = swp::plan(package);
+        std::array<bool, 20> used{}, mips{};
+        // Validate all shaders and create PSOs before allocating graph textures.
+        for (const auto& p : package.passes) {
+            if (swshader::container(p.code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 graph requires SM5 DXBC");
+            Pass q{p.id, p.channels, swgraph::inspect(p, package.schema), {}};
+            q.pipeline = single_pipeline(gpu, root.Get(), vs, p.code, p.id == 4 ? imageFormat : swgraph::dxgi_format(p.format));
+            ids[p.id] = true;
+            bindings.date |= q.binding.date;
+            bindings.parameters |= q.binding.parameters;
+            bindings.cursor |= q.binding.cursor;
+            bindings.display |= q.binding.display;
+            bindings.exposure |= q.binding.exposure;
+            if (q.binding.lut) {
+                bindings.lut = true;
+                bindings.lutSlot = q.binding.lutSlot;
+                budget.add(swcolor::lutSize, swcolor::lutSize, 8, swcolor::lutSize, false);
+            }
+            if (p.id == 4) imageCode = p.code;
+            for (const auto& c : p.channels)
+                if (c.kind >= 2) {
+                    used[c.index] = true;
+                    mips[c.index] |= c.filter == 2;
+                }
+            passes.push_back(std::move(q));
+        }
+        for (const auto& p : package.passes)
+            if (p.id < 4) {
+                auto& b = buffers[p.id];
+                b.history = plan[p.id].history;
+                const auto x = swp::extent(w, p.scale, p.width), y = swp::extent(h, p.scale, p.height);
+                for (UINT i = 0; i < (b.history ? 2u : 1u); ++i) {
+                    budget.add(x, y, swp::bytes_per_pixel(p.format), 1, plan[p.id].mips);
+                    b.tex[i] = std::make_unique<GraphTexture>(gpu, x, y, 1, swgraph::dxgi_format(p.format), plan[p.id].mips, false);
+                    prepare_mips(*b.tex[i], vs);
+                }
+            }
+        assets.resize(package.assets.size());
+        if (std::any_of(used.begin(), used.end(), [](bool b) { return b; })) {
+            swgraph::ComScope com;
+            ComPtr<IWICImagingFactory> factory;
+            require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "D3D12 graph WIC factory");
+            for (size_t i = 0; i < assets.size(); ++i)
+                if (used[i]) {
+                    const auto& a = package.assets[i];
+                    auto first = swgraph::decode(factory.Get(), a.faces[0], (a.flags & 1) != 0);
+                    if (a.kind == 3 && first.w != first.h) throw std::runtime_error("Cubemap faces must be square");
+                    const auto n = static_cast<UINT>(a.faces.size());
+                    budget.add(first.w, first.h, 4, n, mips[i]);
+                    auto tex = std::make_unique<GraphTexture>(gpu, first.w, first.h, n, (a.flags & 2) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, mips[i], true);
+                    tex->upload_faces(gpu, factory.Get(), a, std::move(first));
+                    prepare_mips(*tex, vs);
+                    assets[i] = std::move(tex);
+                }
+        }
+        descriptors = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, GraphLayout::frames * GraphLayout::passes * 6, true);
+        samplers = GraphHeap(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, GraphLayout::passes * 4, true);
+        for (const auto& p : passes)
+            for (UINT i = 0; i < 4; ++i) {
+                const auto& c = p.channels[i];
+                D3D12_SAMPLER_DESC s{};
+                s.Filter = c.filter == 0 ? D3D12_FILTER_MIN_MAG_MIP_POINT : c.filter == 1 ? D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT
+                                                                                          : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+                s.AddressU = s.AddressV = s.AddressW = c.wrap ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+                s.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+                s.MaxAnisotropy = 1;
+                s.MaxLOD = c.filter == 2 ? D3D12_FLOAT32_MAX : 0;
+                gpu.device->CreateSampler(&s, samplers.cpu(p.id * 4 + i));
+            }
+        upload = buffer(gpu, GraphLayout::bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* raw = nullptr;
+        const D3D12_RANGE noRead{0, 0};
+        require(upload->Map(0, &noRead, &raw), "D3D12 graph constants map");
+        mapped = static_cast<unsigned char*>(raw);
+        std::memset(mapped, 0, GraphLayout::bytes);
+    }
+    ~Graph12() {
+        if (mapped) upload->Unmap(0, nullptr);
+    }
+    Graph12(const Graph12&) = delete;
+    Graph12& operator=(const Graph12&) = delete;
+    ComPtr<ID3D12PipelineState> prepare_image(const std::string& vs, DXGI_FORMAT fmt) { return single_pipeline(gpu, root.Get(), vs, imageCode, fmt); }
+    void replace_image(ComPtr<ID3D12PipelineState> p) noexcept { passes.back().pipeline = std::move(p); }
+    void initialize(ID3D12GraphicsCommandList* list) {
+        if (initialized) return;
+        for (auto& b : buffers)
+            for (auto& t : b.tex)
+                if (t) t->initialize(list);
+        for (auto& a : assets)
+            if (a) {
+                a->initialize(list);
+                generate(list, *a);
+            }
+    }
+    void submitted(uint64_t fence) noexcept {
+        if (!initialized) {
+            initialized = true;
+            initialFence = fence;
+        }
+        ++frame;
+    }
+    void collect(uint64_t completed) noexcept {
+        if (initialFence && completed != UINT64_MAX && completed >= initialFence) {
+            for (auto& a : assets)
+                if (a) {
+                    a->staging.Reset();
+                    a->footprints.clear();
+                }
+            initialFence = 0;
+        }
+    }
+    void record(ID3D12GraphicsCommandList* list, UINT slot, swgraph::Frame input, D3D12_CPU_DESCRIPTOR_HANDLE image,
+        const swcolor::DisplayInfo& display, const std::vector<swparam::Slot>& values, swparam::Cursor cursor, const Lut* lut, Timing* timing = nullptr, int query = -1) {
+        if (frame == 0) {
+            origin = input.t;
+            input.dt = 0;
+        }
+        input.t -= origin;
+        input.frame = frame;
+        float date[4]{};
+        if (bindings.date) {
+            SYSTEMTIME t{};
+            GetLocalTime(&t);
+            date[0] = float(t.wYear);
+            date[1] = float(t.wMonth - 1);
+            date[2] = float(t.wDay);
+            date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
+        }
+        for (auto& p : passes) {
+            UINT x = w, y = h;
+            auto target = image;
+            GraphTexture* dest = nullptr;
+            if (p.id < 4) {
+                auto& b = buffers[p.id];
+                dest = b.tex[b.history ? (frame & 1u) : 0].get();
+                x = dest->w;
+                y = dest->h;
+                target = dest->rtv.cpu(0);
+            }
+            const UINT base = (slot * GraphLayout::passes + p.id) * 6;
+            swgraph::Channels channels{};
+            for (UINT i = 0; i < 4; ++i) {
+                const auto& c = p.channels[i];
+                GraphTexture* t = nullptr;
+                if (c.kind == 1) {
+                    auto& b = buffers[c.index];
+                    t = b.tex[swp::read_index(b.history ? (frame & 1u) : 0, b.history, c.index, p.id)].get();
+                    channels.time[i] = t->time;
+                } else if (c.kind >= 2)
+                    t = assets[c.index].get();
+                if (t) {
+                    if (t == dest) throw std::logic_error("Graph feedback read/write alias");
+                    gpu.device->CopyDescriptorsSimple(1, descriptors.cpu(base + i), t->srv.cpu(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                    channels.resolution[i][0] = float(t->w);
+                    channels.resolution[i][1] = float(t->h);
+                    channels.resolution[i][2] = 1;
+                } else
+                    null_srv(base + i);
+            }
+            for (UINT i = 0; i < 2; ++i) {
+                if (p.binding.lut && lut && p.binding.lutSlot == 8 + i) {
+                    D3D12_SHADER_RESOURCE_VIEW_DESC d{};
+                    d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+                    d.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                    d.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+                    d.Texture3D.MipLevels = 1;
+                    gpu.device->CreateShaderResourceView(lut->texture.Get(), &d, descriptors.cpu(base + 4 + i));
+                } else
+                    null_srv(base + 4 + i, true);
+            }
+            auto data = input;
+            data.w = float(x);
+            data.h = float(y);
+            const auto passCursor = swparam::pass_cursor(cursor, w, h, x, y);
+            GraphLayout::write(mapped, slot, p.id, 0, &data, sizeof(data));
+            GraphLayout::write(mapped, slot, p.id, 1, date, sizeof(date));
+            GraphLayout::write(mapped, slot, p.id, 2, &channels, sizeof(channels));
+            GraphLayout::write(mapped, slot, p.id, 3, values.data(), values.size() * sizeof(swparam::Slot));
+            GraphLayout::write(mapped, slot, p.id, 4, &passCursor, sizeof(passCursor));
+            GraphLayout::write(mapped, slot, p.id, 5, &display, sizeof(display));
+            if (dest) graph_transition(list, dest->texture.Get(), 0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            ID3D12DescriptorHeap* heaps[]{descriptors.heap.Get(), samplers.heap.Get()};
+            list->SetDescriptorHeaps(2, heaps);
+            list->SetGraphicsRootSignature(root.Get());
+            list->SetPipelineState(p.pipeline.Get());
+            for (UINT i = 0; i < GraphLayout::blocks; ++i) list->SetGraphicsRootConstantBufferView(i, upload->GetGPUVirtualAddress() + GraphLayout::offset(slot, p.id, i));
+            list->SetGraphicsRootDescriptorTable(6, descriptors.gpu_handle(base));
+            list->SetGraphicsRootDescriptorTable(7, samplers.gpu_handle(p.id * 4));
+            graph_target(list, target, x, y);
+            if (timing) timing->pass_start(list, query, p.id);
+            list->DrawInstanced(3, 1, 0, 0);
+            if (timing) timing->pass_end(list, query, p.id);
+            if (dest) {
+                dest->time = input.t;
+                graph_transition(list, dest->texture.Get(), 0, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                generate(list, *dest);
+            }
+        }
+    }
+};
+}

@@ -49,7 +49,7 @@ mask a live failure.
 | clang-tidy | 23.1.5 | driven by `build/compile_commands.json` |
 | Cppcheck | absent | reported UNAVAILABLE, never assumed clean |
 | MSVC `/analyze` | via cl | audit stage |
-| dxc, fxc, glslang | Vulkan SDK 1.4.363.0 | shader checks stay in the gate |
+| glslang, SPIRV-Cross | Vulkan SDK 1.4.363.0 | shader checks stay in the gate; HLSL uses the shipped compiler |
 
 `tools/verify.py` emits `build/compile_commands.json` through clang-cl using the
 same defines and include paths as `build.zig`, so tidy analyses the source

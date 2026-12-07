@@ -12,6 +12,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include "shader_compiler.h"
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
 #include <wrl/client.h>
@@ -83,7 +84,7 @@ void make(Device& d) {
     const char vsrc[] =
         "float4 main(uint id:SV_VertexID):SV_Position{float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}";
     ComPtr<ID3DBlob> blob, errors;
-    check(D3DCompile(vsrc, sizeof(vsrc) - 1, nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &blob, &errors), "vs");
+    check(swcompile::compile_raw(vsrc, sizeof(vsrc) - 1, "vs_5_0", blob, errors), "vs");
     check(d.dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &d.vs), "vs object");
     D3D11_TEXTURE2D_DESC td{};
     td.Width = W;
@@ -122,8 +123,7 @@ Rendered render(Device& d, const std::string& source) {
     const auto metadata = swcolor::authored_metadata(source);
     const auto wrapped = swnative::wrap(source, metadata);
     ComPtr<ID3DBlob> code, errors;
-    const HRESULT hr = D3DCompile(wrapped.data(), wrapped.size(), nullptr, nullptr, nullptr, "main", "ps_5_0",
-        D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    const HRESULT hr = swcompile::compile_raw(wrapped.data(), wrapped.size(), "ps_5_0", code, errors);
     if (FAILED(hr)) {
         std::string text = errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()),
                                         static_cast<size_t>(errors->GetBufferSize()))

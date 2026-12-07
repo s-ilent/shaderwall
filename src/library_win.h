@@ -1,6 +1,7 @@
 #pragma once
 // Included only by the nonresident settings editor, after shader_source/renderer.
 #include "library_model.h"
+#include "shader_compiler.h"
 #include <future>
 namespace swlibrary {
 inline std::string new_id() {
@@ -29,7 +30,7 @@ inline void check_cancel(HANDLE stop) {
 inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs::path& output, const fs::path& assets, HANDLE stop) {
     auto python = shader_source::python_exe();
     auto script = exeDir / L"tools" / L"pack_wallpaper.py";
-    if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslang, SPIRV-Cross and FXC.");
+    if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslangValidator and SPIRV-Cross; HLSL compiles through the bundled compiler.");
     auto cmd = shader_source::quote(python.wstring()) + L" -E -s " + shader_source::quote(script.wstring()) + L" " + shader_source::quote(input.wstring()) + L" -o " + shader_source::quote(output.wstring());
     if (!assets.empty()) cmd += L" --assets " + shader_source::quote(assets.wstring());
     auto log = output.parent_path() / L"compiler.log";
@@ -70,7 +71,7 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
             const auto metadata = swcolor::authored_metadata(source);
             auto wrapped = swnative::wrap(source, metadata);
             Microsoft::WRL::ComPtr<ID3DBlob> blob, errors;
-            HRESULT hr = D3DCompile(wrapped.data(), wrapped.size(), nullptr, nullptr, nullptr, "main", "ps_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
+            HRESULT hr = swcompile::compile_raw(wrapped.data(), wrapped.size(), swcompile::defaultProfile, blob, errors);
             if (FAILED(hr)) throw std::runtime_error("HLSL compilation failed:\n" + (errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()), std::min<size_t>(errors->GetBufferSize(), 16384)) : std::string{}));
             (void)shader_source::inspect_bindings(std::string(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize()), &metadata.schema);
         }

@@ -7,6 +7,7 @@
 #include <d3d11shader.h>
 #include "file_io.h"
 #include "package.h"
+#include "shader_compiler.h"
 #include "shader_parameters.h"
 #include "exposure_reflection.h"
 namespace shader_source {
@@ -222,7 +223,7 @@ inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const
 inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema* schema = nullptr) {
     if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Expected ShaderWall SM5 DXBC bytecode");
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;
-    if (FAILED(D3DReflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(reflection.GetAddressOf())))) throw std::runtime_error("Cannot reflect DXBC; use ShaderWall compiler output with reflection retained");
+    if (FAILED(swcompile::reflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(reflection.GetAddressOf())))) throw std::runtime_error("Cannot reflect DXBC; use ShaderWall compiler output with reflection retained");
     D3D11_SHADER_DESC desc{};
     if (FAILED(reflection->GetDesc(&desc))) throw std::runtime_error("Cannot inspect shader resources");
     Bindings result;

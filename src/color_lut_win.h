@@ -1,6 +1,7 @@
 #pragma once
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "shader_compiler.h"
 #include <wrl/client.h>
 #include <stdexcept>
 #include "immutable_cache.h"
@@ -36,7 +37,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 )";
         Blob code, errors;
-        HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+        HRESULT hr = swcompile::compile_raw(source.data(), source.size(), "cs_5_0", code, errors);
         if (FAILED(hr) && errors) throw std::runtime_error("Colour LUT baker: " + std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()));
         require(hr, "Colour LUT compilation");
         require(dev->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &baker), "Colour LUT compute shader");

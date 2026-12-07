@@ -46,6 +46,7 @@ class ReleaseTests(unittest.TestCase):
         s=(root or self.d)/f"ShaderWall-{r.version(ROOT)}-win-x64{suffix}"
         (s/'shaders').mkdir(parents=True)
         for name,sub in r.EXES.items():(s/name).write_bytes(fake_pe(sub))
+        (s/r.COMPILER_DLL).write_bytes(fake_pe(2,dll=b'd3dcompiler_47.dll'))
         for name in r.NOTICES:(s/name).write_text("Synthetic notice for packaging test only")
         for name in r.DOCS:
             p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("Synthetic document")
@@ -53,6 +54,7 @@ class ReleaseTests(unittest.TestCase):
         (s/'shaders'/'hdr-aurora.hlsl').write_text('void mainImage(out float4 c,float2 p){c=1;}')
         # The shipped catalogue names the bundled files packaging must require.
         (s/r.CATALOG).write_text(CATALOG_TOML)
+        (s/r.HISTORY).write_text("version = 1\n[payload]\naurora = [\"0123456789abcdef\"]\n")
         if variant=='import':
             for name in r.TOOLS:
                 p=s/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("# synthetic tool")

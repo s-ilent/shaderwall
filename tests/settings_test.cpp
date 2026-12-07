@@ -5,6 +5,7 @@
 #include <iostream>
 #include <vector>
 using namespace swsettings;
+
 int main() {
     unsigned passed = 0;
     auto test = [&](bool ok) {assert(ok);++passed; };
@@ -62,7 +63,14 @@ int main() {
     test(same(typed, reversed));
     reversed.parameters.clear();
     test(!same(typed, reversed));
-    for (auto invalid : {"gain=nan", "gain=inf", "gain=1e100", "count=2147483648", "tint=[1,0,2]", "tint=[0,1]", "name='wrong'", "bad-key=true"}) test(bad(std::string("version=1\n[parameters]\n") + invalid));
+    for (auto invalid : {"gain=nan", "gain=inf", "gain=1e100", "count=2147483648", "tint=[1,0,2]", "tint=[0,1]", "bad-key=true"}) test(bad(std::string("version=1\n[parameters]\n") + invalid));
+    // An enum choice is stored as its option label so a later reorder keeps the
+    // meaning. The storage layer accepts any well-formed label because the shader
+    // may be missing; only the schema can say whether it names a real option.
+    const auto labelled = parse("version=1\n[parameters]\nname='wrong'\n");
+    test(labelled.parameters.size() == 1 && std::holds_alternative<std::string>(labelled.parameters.front().second));
+    test(same(labelled, parse(serialize(labelled))));
+    test(bad(std::string("version=1\n[parameters]\nname='") + std::string(120, 'x') + "'"));
     auto bytes = serialize(d);
     test(parse(bytes).shader.empty());
     // All fields are part of the same cheap equality used by the editor.

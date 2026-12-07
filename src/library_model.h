@@ -2,6 +2,7 @@
 // Editor-only local library. No graphics, compiler, or Windows dependency.
 #include "settings.h"
 #include "defaults_config.h"
+#include "payload_history.h"
 #include "package.h"
 #include "authored_color.h"
 #include <algorithm>
@@ -35,6 +36,23 @@ inline void write(const fs::path& p, const std::string& bytes) {
     f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     f.close();
     if (!f) throw std::runtime_error("Cannot write library file");
+}
+// Publish a small file atomically. Adoption's metadata write is the commit point,
+// so a torn write must be impossible rather than merely unlikely.
+inline void write_atomic(const fs::path& p, const std::string& bytes) {
+    fs::path temporary = p;
+    temporary += ".tmp";
+    // Portable by design: no Win32 flush here. A truncated marker is instead
+    // recovered by repair_adoption(), which treats an unparseable marker as a
+    // failed commit and restores the payload.
+    write(temporary, bytes);
+    std::error_code ec;
+    fs::rename(temporary, p, ec);
+    if (ec) {
+        std::error_code ignore;
+        fs::remove(temporary, ignore);
+        throw std::runtime_error("Cannot publish library metadata");
+    }
 }
 inline bool valid_id(const std::string& s) {
     if (s.size() != 38 || s.front() != '{' || s.back() != '}') return false;
@@ -74,48 +92,180 @@ inline bool already_offered(const swdefaults::Entry& seed, const std::vector<Ent
         if (entry.bundledId == seed.id || swdefaults::trim_title(entry.title) == seed.title) return true;
     return false;
 }
+inline constexpr const char* retired_prefix = "retired-";
+
+// The local payload copy, or empty for a linked entry. Shared by the entry
+// loaders and the thumbnail stamp, which has to hash exactly these bytes.
+inline fs::path payload_file(const fs::path& folder) {
+    fs::path payload;
+    for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
+        auto p = folder / (std::string("wallpaper") + e);
+        if (ordinary(p)) {
+            if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
+            payload = p;
+        }
+    }
+    return payload;
+}
+
+// A linked entry stores a catalogue id instead of a payload copy, so a bundled
+// shader update reaches it without touching the user's library. The payload is
+// resolved from the install tree on every scan; a folder whose id left the
+// catalogue, or whose file is missing, is treated as malformed and skipped.
+inline bool linked(const fs::path& folder) { return ordinary(folder / "bundled.txt"); }
+inline bool linked_id(const fs::path& folder, std::string& id) {
+    if (!linked(folder)) return false;
+    id = read(folder / "bundled.txt", 64);
+    while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ' || id.back() == '\t')) id.pop_back();
+    if (!swsettings::bundled_id_valid(id)) throw std::runtime_error("Invalid linked wallpaper id");
+    return true;
+}
+
+// A payload whose filename marks it as a retired copy. Scan ignores it, so it
+// never becomes a second card.
+inline bool retired_payload(const fs::path& payload) {
+    return payload.filename().u8string().rfind(retired_prefix, 0) == 0;
+}
+// The retired copy of a payload, if exactly one exists. Used to keep a saved path
+// resolvable when an adoption was interrupted after the rename but before the
+// commit; repair_adoption() restores the real name on the next library refresh.
+inline fs::path retired_payload_file(const fs::path& folder) {
+    fs::path found;
+    std::error_code ec;
+    for (const auto& item : fs::directory_iterator(folder, ec)) {
+        const auto name = item.path().filename().u8string();
+        if (name.rfind(retired_prefix, 0) != 0) continue;
+        const auto ext = extension(item.path());
+        if (ext != ".hlsl" && ext != ".dxbc" && ext != ".swp") continue;
+        if (!found.empty()) return {}; // ambiguous: never guess
+        found = item.path();
+    }
+    return found;
+}
 // A legacy copy of a bundled wallpaper: the folder holds a real payload and no
-// catalogue id, and its title matches a shipped entry. Comparing bytes proves the
-// user never replaced the copy, which is what makes retiring it safe.
+// catalogue id, and its title matches a shipped entry. The payload must also be
+// byte-identical to something ShaderWall shipped — either what ships now, or a
+// previously shipped version recorded in the payload history. That is what makes
+// retiring the copy safe: an edited wallpaper is never offered.
 struct Adoption {
     fs::path folder, retired;
     std::string bundledId;
+    bool historical = false; // matched a previous release rather than the current file
 };
+
+// True when the payload is exactly a version ShaderWall shipped for this entry.
+// `history` may be empty, in which case only the current bytes qualify and an
+// updated bundled shader is conservatively left alone.
+inline bool shipped_payload(const Entry& e, const swdefaults::Entry& seed, const swdefaults::Config& catalog,
+    const fs::path& exe, const swpayload::History& history, bool& historical) {
+    historical = false;
+    const auto source = catalog.payload(seed, exe);
+    if (!ordinary(source)) return false;
+    // .swp payloads are legal up to swp::MaxPackage, so the limit follows the
+    // extension rather than the source-text bound. Everything below is guarded:
+    // the caller runs this while drawing.
+    const auto limit = [](const fs::path& p) { return extension(p) == ".swp" ? swp::MaxPackage : maxSource; };
+    std::string bytes, shipped;
+    try {
+        if (fs::file_size(e.payload) > limit(e.payload) || fs::file_size(source) > limit(source)) return false;
+        bytes = read(e.payload, limit(e.payload));
+        shipped = read(source, limit(source));
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (bytes == shipped) return true;
+    const auto known = swpayload::text(swpayload::fingerprint(bytes));
+    if (!history.recognises(seed.id, known)) return false;
+    historical = true;
+    return true;
+}
 // `catalog` decides the candidates; `exe` is the install directory.
-inline std::vector<Adoption> adoption_candidates(const std::vector<Entry>& entries, const swdefaults::Config& catalog, const fs::path& exe) {
+inline std::vector<Adoption> adoption_candidates(const std::vector<Entry>& entries, const swdefaults::Config& catalog,
+    const fs::path& exe, const swpayload::History& history = {}) {
     std::vector<Adoption> out;
     for (const auto& e : entries) {
         if (!e.bundledId.empty()) continue; // already linked
+        if (e.payload.empty() || retired_payload(e.payload)) continue;
         for (const auto& seed : catalog.entries) {
             if (swdefaults::trim_title(e.title) != seed.title) continue;
-            const auto source = catalog.payload(seed, exe);
-            std::error_code ec;
-            if (!ordinary(source) || fs::file_size(e.payload, ec) != fs::file_size(source, ec) || ec) break;
-            try {
-                if (read(e.payload, maxSource) != read(source, maxSource)) break;
-            } catch (const std::exception&) {
-                break;
-            }
-            out.push_back({e.folder, e.payload, seed.id});
+            bool historical = false;
+            if (!shipped_payload(e, seed, catalog, exe, history, historical)) break;
+            out.push_back({e.folder, e.payload, seed.id, historical});
             break;
         }
     }
     return out;
 }
 // Links the folder to the catalogue id and moves the old copy aside, so a saved
-// profile that still names its path keeps loading. The caller rescans afterwards.
+// profile that still names its path keeps loading.
+//
+// Ordering is the commit protocol: the payload is renamed first and the metadata
+// file is the single commit point, written atomically. A crash before the commit
+// leaves a folder that repair_adoption() rolls back; a failure during the commit
+// rolls back in place. There is no state where the folder claims a catalogue id
+// while still holding a duplicate payload, or claims one with no payload at all.
 inline void adopt(const Adoption& candidate) {
     if (!swsettings::bundled_id_valid(candidate.bundledId)) throw std::runtime_error("Invalid linked wallpaper id");
-    write(candidate.folder / "bundled.txt", candidate.bundledId);
-    if (candidate.retired.empty()) return;
+    const auto marker = candidate.folder / "bundled.txt";
+    if (ordinary(marker)) throw std::runtime_error("Library entry is already linked");
+    if (candidate.retired.empty()) throw std::runtime_error("Adoption requires the previous payload");
+    const auto aside = candidate.retired.parent_path() / (std::string(retired_prefix) + candidate.retired.filename().u8string());
     std::error_code ec;
-    // A second copy beside the first would make payload_file ambiguous, so the
-    // link is undone rather than left pointing at an unloadable folder.
-    fs::rename(candidate.retired, candidate.retired.parent_path() / ("retired-" + candidate.retired.filename().u8string()), ec);
-    if (ec) {
+    if (ordinary(aside)) throw std::runtime_error("Previous wallpaper copy is already retired");
+    fs::rename(candidate.retired, aside, ec);
+    if (ec) throw std::runtime_error("Cannot retire the previous wallpaper copy");
+    try {
+        write_atomic(marker, candidate.bundledId);
+    } catch (...) {
+        // Put the payload back so the entry keeps rendering with its old copy.
+        std::error_code restore;
+        fs::rename(aside, candidate.retired, restore);
+        if (restore) throw std::runtime_error("Adoption failed and the previous copy could not be restored: " + aside.u8string());
+        throw;
+    }
+}
+// Completes or reverses an adoption that a crash interrupted. Called before a
+// library scan so the grid never shows a half-converted folder.
+inline void repair_adoption(const fs::path& folder) {
+    std::string committed;
+    bool linked = false;
+    try {
+        linked = linked_id(folder, committed);
+    } catch (const std::exception&) {
+        // A truncated marker is not a commit; fall through to the restore path so
+        // the payload is not stranded behind a file no reader can parse.
         std::error_code ignore;
-        fs::remove(candidate.folder / "bundled.txt", ignore);
-        throw std::runtime_error("Cannot retire the previous wallpaper copy");
+        fs::remove(folder / "bundled.txt", ignore);
+    }
+    if (linked) {
+        // The commit happened; a leftover payload beside it would make the folder
+        // ambiguous for anything that looks at payload_file, so retire it too.
+        const auto payload = payload_file(folder);
+        if (!payload.empty()) {
+            std::error_code ec;
+            const auto aside = payload.parent_path() / (std::string(retired_prefix) + payload.filename().u8string());
+            if (!ordinary(aside)) fs::rename(payload, aside, ec);
+        }
+        return;
+    }
+    // No commit: restore the single retired payload, which is what the folder held
+    // before adoption started. More than one candidate is ambiguous, so leave it.
+    if (!payload_file(folder).empty()) return;
+    const auto found = retired_payload_file(folder);
+    if (found.empty()) return;
+    std::error_code ec;
+    fs::rename(found, folder / ("wallpaper" + extension(found)), ec);
+}
+inline void repair_adoptions(const fs::path& root) {
+    std::error_code ec;
+    if (!fs::is_directory(root, ec)) return;
+    for (const auto& item : fs::directory_iterator(root, ec)) {
+        if (!fs::is_directory(item.symlink_status())) continue;
+        try {
+            repair_adoption(item.path());
+        } catch (const std::exception&) {
+            // A folder that cannot be repaired stays as it is; the scan skips it.
+        }
     }
 }
 // Inspector-only, read on selection or explicit library refresh. A package
@@ -181,30 +331,12 @@ inline int find_folder(const std::vector<Entry>& entries, const fs::path& folder
         if (entries[i].folder == folder) return static_cast<int>(i);
     return -1;
 }
-// A linked entry stores a catalogue id instead of a payload copy, so a bundled
-// shader update reaches it without touching the user's library. The payload is
-// resolved from the install tree on every scan; a folder whose id left the
-// catalogue, or whose file is missing, is treated as malformed and skipped.
-inline bool linked(const fs::path& folder) { return ordinary(folder / "bundled.txt"); }
-inline bool linked_id(const fs::path& folder, std::string& id) {
-    if (!linked(folder)) return false;
-    id = read(folder / "bundled.txt", 64);
-    while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ' || id.back() == '\t')) id.pop_back();
-    if (!swsettings::bundled_id_valid(id)) throw std::runtime_error("Invalid linked wallpaper id");
-    return true;
-}
-// The local payload copy, or empty for a linked entry. Shared by the entry
-// loaders and the thumbnail stamp, which has to hash exactly these bytes.
-inline fs::path payload_file(const fs::path& folder) {
-    fs::path payload;
-    for (const auto* e : {".hlsl", ".dxbc", ".swp"}) {
-        auto p = folder / (std::string("wallpaper") + e);
-        if (ordinary(p)) {
-            if (!payload.empty()) throw std::runtime_error("Ambiguous wallpaper payload");
-            payload = p;
-        }
-    }
-    return payload;
+// Entry lookup for a folder whose payload was renamed aside by an interrupted
+// adoption. A saved profile still names "wallpaper.<ext>", so scanning must keep
+// seeing that entry until repair runs.
+inline fs::path resolvable_payload(const fs::path& folder) {
+    if (auto payload = payload_file(folder); !payload.empty()) return payload;
+    return retired_payload_file(folder);
 }
 inline Entry entry(const fs::path& folder) {
     auto mode = read(folder / "mode.txt", 4);
@@ -216,7 +348,7 @@ inline Entry entry(const fs::path& folder) {
         // The caller resolves the id; without a catalogue it is not an entry.
         throw std::runtime_error("Linked wallpaper requires a catalogue");
     }
-    auto payload = payload_file(folder);
+    auto payload = resolvable_payload(folder);
     if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
     return {folder, payload, display_title(title, payload), mode == "hdr", {}};
 }
@@ -227,7 +359,7 @@ inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, co
     validate_title(title);
     std::string id;
     if (!linked_id(folder, id)) {
-        auto payload = payload_file(folder);
+        auto payload = resolvable_payload(folder);
         if (payload.empty()) throw std::runtime_error("Missing wallpaper payload");
         return {folder, payload, display_title(title, payload), mode == "hdr", {}};
     }

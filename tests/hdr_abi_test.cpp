@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include "shader_compiler.h"
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
 #include <wrl/client.h>
@@ -24,7 +25,7 @@ using Microsoft::WRL::ComPtr;
 using swgraph::check;
 static ComPtr<ID3DBlob> compile(const std::string& src, const char* profile) {
     ComPtr<ID3DBlob> code, errors;
-    HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "main", profile, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    HRESULT hr = swcompile::compile_raw(src.data(), src.size(), profile, code, errors);
     if (errors) std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()), static_cast<std::streamsize>(errors->GetBufferSize()));
     check(hr, "compile");
     return code;

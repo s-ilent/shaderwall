@@ -19,7 +19,9 @@ inline Overrides read_overrides(const toml::node& n) {
             const auto x = swconfig::exact<int64_t>(node, key.str());
             if (x < INT32_MIN || x > INT32_MAX) throw std::runtime_error("Shader parameter integer out of range");
             v = static_cast<int32_t>(x);
-        } else if (node.is_floating_point())
+        } else if (node.is_string())
+            v = swconfig::exact<std::string>(node, key.str());
+        else if (node.is_floating_point())
             v = profile_float(node, key.str());
         else if (const auto* a = node.as_array(); a && a->size() == 3) {
             Color c{};
@@ -42,6 +44,8 @@ inline toml::table write_overrides(const Overrides& values) {
             t.insert(key, static_cast<int64_t>(*x));
         else if (const auto* x = std::get_if<bool>(&value))
             t.insert(key, *x);
+        else if (const auto* name = std::get_if<std::string>(&value))
+            t.insert(key, *name);
         else {
             toml::array a;
             for (auto c : std::get<Color>(value)) a.push_back(static_cast<double>(c));

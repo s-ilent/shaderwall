@@ -232,7 +232,7 @@ def encode(assets,passes,hdr=False,schema=None):
     return b
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));p.add_argument('--no-cache',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('-o','--output',type=Path,required=True);p.add_argument('--assets',type=Path,help='JSON map of Shadertoy src/ID to local path(s), relative to map');p.add_argument('--scale',action='append',default=[],help='e.g. "Buffer A=0.5"');p.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));p.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));p.add_argument('--compiler',default=os.getenv('SHADERWALL_COMPILE'));p.add_argument('--no-cache',action='store_true');a=p.parse_args()
     try:
         if a.output.suffix.lower()!='.swp' or a.output.resolve()==a.input.resolve(): raise ValueError('Output must be a distinct .swp file')
         scales={}
@@ -245,7 +245,7 @@ def main():
         assets,passes=parse(obj,c.parse_json(c.read_source(a.assets)) if a.assets else {},a.assets.parent if a.assets else a.input.parent,scales)
         authored_hdr = image_hdr(obj)
         schema = input_schema(obj)
-        tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('fxc.exe',a.fxc)]
+        tools=[c.resolve('glslangValidator',a.glslang),c.resolve('spirv-cross',a.spirv_cross),c.resolve('ShaderWallCompile.exe',a.compiler)]
         compiled=[]
         cache = None if a.no_cache else c.default_cache()
         metadata = c.compiler_metadata(tools)

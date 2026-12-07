@@ -108,6 +108,12 @@ pub fn build(b: *std.Build) void {
         .wide_entry = true,
     });
     product(b, target, optimize, .{
+        .name = "ShaderWallCompile",
+        .out_name = "ShaderWallCompile.exe",
+        .sources = &.{"src/compile_cli.cpp"},
+        .wide_entry = true,
+    });
+    product(b, target, optimize, .{
         .name = "ShaderWallStartup",
         .out_name = "ShaderWallStartup.exe",
         .sources = &.{"src/startup.cpp"},
@@ -217,12 +223,20 @@ pub fn build(b: *std.Build) void {
         .wide_entry = true,
     });
 
+    // Pinned redistributable HLSL compiler. Shipping it is what removes the
+    // fxc.exe and Windows SDK requirement from packaged builds and validation.
+    const compilerDll = b.addInstallFileWithDir(b.path("third_party/d3dcompiler/d3dcompiler_47.dll"), .bin, "d3dcompiler_47.dll");
+    b.getInstallStep().dependOn(&compilerDll.step);
     const shaders = b.addInstallDirectory(.{ .source_dir = b.path("shaders"), .install_dir = .bin, .install_subdir = "shaders" });
     b.getInstallStep().dependOn(&shaders.step);
     // The bundled shader catalogue ships beside the executable, not inside the
     // shaders directory the runtime resolves payloads from.
     const catalog = b.addInstallFileWithDir(b.path("shaders/defaults.toml"), .bin, "defaults.toml");
     b.getInstallStep().dependOn(&catalog.step);
+    // Historical payload identities: adopted legacy copies must stay recognisable
+    // after a bundled shader is updated.
+    const payloadHistory = b.addInstallFileWithDir(b.path("shaders/payload-history.toml"), .bin, "payload-history.toml");
+    b.getInstallStep().dependOn(&payloadHistory.step);
     const fixtures = b.addInstallDirectory(.{ .source_dir = b.path("fixtures"), .install_dir = .bin, .install_subdir = "fixtures" });
     b.getInstallStep().dependOn(&fixtures.step);
 }

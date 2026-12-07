@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include <string>
 #include <string_view>
+#include "shader_compiler.h"
 namespace swexposure {
 // Both FXC native and SPIRV-Cross generated HLSL use a struct member in b7.
 // Check the named scalar, not just the size of the legacy-compatible buffer.
@@ -30,7 +31,7 @@ inline bool reflected(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHAD
 }
 inline bool reflected_bytecode(const std::string& bytes) {
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> ref;
-    if (FAILED(D3DReflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())))) return false;
+    if (FAILED(swcompile::reflect(bytes.data(), bytes.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())))) return false;
     D3D11_SHADER_DESC desc{};
     if (FAILED(ref->GetDesc(&desc))) return false;
     for (UINT i = 0; i < desc.BoundResources; ++i) {

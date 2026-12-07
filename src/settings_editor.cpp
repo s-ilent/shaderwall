@@ -62,6 +62,8 @@ static void check(HRESULT hr, const char* message) {
 #include "saver_policy.h"
 #include "saver_preview_win.h"
 #include "defaults_config.h"
+#include "payload_history.h"
+#include "library_model.h"
 #include "editor_scope.h"
 #include "thumbnail_stamp.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -299,9 +301,14 @@ struct Editor {
     std::optional<swlog::Tail> sessionLog;
     swlibrary::ImportJob importJob;
     std::vector<swlibrary::Entry> library;
+    std::string thumbnailPolicyCache;
+    std::vector<swlibrary::Adoption> adoptionCache;
     // The shipped catalogue, loaded once when the window opens. It decides the
     // built-in default, the bundled library entries and bundled: references.
+    swpayload::History payloadHistory;
     swdefaults::Config shaderCatalog = swdefaults::legacy();
+    // Fingerprints of payloads shipped in earlier releases, so adoption still
+    // recognises an untouched copy after a bundled shader has been updated.
     std::string shaderCatalogWarning;
     ID3D11ShaderResourceView* headerMark = nullptr;
     bool seedLibrary = false;
@@ -352,6 +359,7 @@ struct Editor {
             auto loaded = swdefaults::load_optional(dir / L"defaults.toml");
             shaderCatalog = std::move(loaded.config);
             shaderCatalogWarning = std::move(loaded.warning);
+            payloadHistory = swpayload::load_optional(dir / L"payload-history.toml");
         }
         if (!fixture)
             refresh();
@@ -679,20 +687,25 @@ struct Editor {
     // explicit and reversible: the folder starts naming the catalogue id, and
     // the old payload is renamed aside rather than deleted, because a saved
     // profile may still name its path. No profile is rewritten here.
-    std::vector<swlibrary::Adoption> adoption_candidates() const {
-        return swlibrary::adoption_candidates(library, shaderCatalog, app_dir());
+    // Computed once per library refresh. The check reads and fingerprints every
+    // candidate payload, so running it per frame would read the whole library
+    // repeatedly on the UI thread.
+    const std::vector<swlibrary::Adoption>& adoption_candidates() const { return adoptionCache; }
+    void refresh_adoption_candidates() {
+        adoptionCache = swlibrary::adoption_candidates(library, shaderCatalog, app_dir(), payloadHistory);
     }
     void adopt_bundled_updates() {
         const auto candidates = adoption_candidates();
         if (candidates.empty()) return;
         action(
             [&] {
-                size_t adopted = 0;
+                size_t adopted = 0, historical = 0;
                 std::string firstError;
                 for (const auto& candidate : candidates) {
                     try {
                         swlibrary::adopt(candidate);
                         ++adopted;
+                        if (candidate.historical) ++historical;
                     } catch (const std::exception& e) {
                         if (firstError.empty()) firstError = e.what();
                     }
@@ -704,6 +717,9 @@ struct Editor {
                     release_preview();
                 }
                 status = "Adopted " + std::to_string(adopted) + " bundled wallpaper" + (adopted == 1 ? "" : "s") + " from the installed version.";
+                // Say when a copy matched an earlier release rather than the
+                // installed one, because that is the case a user cannot verify.
+                if (historical) status += " " + std::to_string(historical) + (historical == 1 ? " matched a previous release." : " matched previous releases.");
                 if (!firstError.empty()) status += " " + firstError;
             },
             "Could not adopt bundled wallpapers.");
@@ -711,9 +727,14 @@ struct Editor {
     // A cached picture is valid only for the bytes that produced it, so a
     // bundled update retires the thumbnails whose shader changed and leaves the
     // rest untouched. The whole library is never regenerated on an update.
+    // Recomputed once per pass: it is a hash of the shared wrapper and preview
+    // surface, so editing either retires the affected thumbnails.
+    std::string thumbnail_policy() const { return swnative::thumbnail_policy(); }
+    // Cached because it is hashed per queued entry; refreshed whenever the queue
+    // is rebuilt, which is the only time staleness is decided.
     bool thumbnail_stale(const swlibrary::Entry& e) const {
         if (!swlibrary::has_thumbnail(e.folder)) return true;
-        const auto expected = swlibrary::current_stamp(e.payload);
+        const auto expected = swlibrary::current_stamp(e.payload, thumbnailPolicyCache);
         if (expected.empty()) return true;
         try {
             return swlibrary::read(e.folder / swlibrary::thumbnailStampName, 32) != expected;
@@ -723,6 +744,8 @@ struct Editor {
     }
     void queue_thumbnails() {
         thumbnailQueue.clear();
+        thumbnailPolicyCache = thumbnail_policy();
+        refresh_adoption_candidates();
         for (const auto& e : library) {
             if (!thumbnail_stale(e)) continue;
             thumbnailQueue.push_back(e.folder);
@@ -752,7 +775,7 @@ struct Editor {
             // Stamp after the pixels: a crash between the two leaves the old
             // stamp, so the entry is simply regenerated rather than trusted.
             {
-                const auto stamp = swlibrary::stamp_for(item.payload);
+                const auto stamp = swlibrary::stamp_for(item.payload, thumbnailPolicyCache);
                 if (!stamp.empty()) swsettings::atomic_save_bytes(folder / swlibrary::thumbnailStampName, stamp);
             }
             galleryCache.invalidate(folder);
@@ -762,6 +785,9 @@ struct Editor {
         ++thumbnailDone;
     }
     void refresh_library() {
+        // Finish or undo any adoption a crash interrupted, so the grid never shows
+        // a folder that claims a catalogue id while holding a duplicate payload.
+        swlibrary::repair_adoptions(library_root());
         auto next = swlibrary::scan(library_root(), shaderCatalog, app_dir());
         library = std::move(next);
         libraryLoaded = true;
@@ -829,9 +855,10 @@ struct Editor {
         if (s.shader.empty()) return -1;
         const bool bundled = swsettings::is_bundled(s.shader);
         if (bundled) {
-            const auto id = std::string(swsettings::bundled_id(s.shader));
+            // A string_view comparison avoids allocating inside a noexcept helper.
+            const auto id = swsettings::bundled_id(s.shader);
             for (size_t i = 0; i < library.size(); ++i)
-                if (library[i].bundledId == id) return static_cast<int>(i);
+                if (std::string_view{library[i].bundledId} == id) return static_cast<int>(i);
             // A bundled id whose payload the catalogue no longer names cannot be
             // matched by path either: there is nothing to resolve.
             if (swdefaults::find(shaderCatalog, id, dir).empty()) return -1;
@@ -853,8 +880,8 @@ struct Editor {
     const char* missing_reason(const swsettings::Settings& s) const noexcept {
         if (s.shader.empty() || find_wallpaper(s) >= 0) return nullptr;
         if (!swsettings::is_bundled(s.shader)) return "Wallpaper file missing";
-        const auto id = std::string(swsettings::bundled_id(s.shader));
-        return shaderCatalog.find(id) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+        // The catalogue lookup takes a view, so nothing allocates here.
+        return shaderCatalog.find(swsettings::bundled_id(s.shader)) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
     }
     void error_details_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(480), swui::dp(260)), ImGuiCond_Appearing);

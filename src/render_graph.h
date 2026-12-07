@@ -12,6 +12,7 @@
 #include "native_inputs.h"
 #include "graph_input_reflection.h"
 #include "exposure_reflection.h"
+#include "shader_compiler.h"
 namespace swgraph {
 using Microsoft::WRL::ComPtr;
 inline void check(HRESULT hr, const char* what) {
@@ -35,7 +36,7 @@ struct Binding {
 };
 inline Binding inspect(const swp::Pass& p, const swparam::Schema& schema = {}) {
     ComPtr<ID3D11ShaderReflection> ref;
-    check(D3DReflect(p.code.data(), p.code.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())), "Graph reflection");
+    check(swcompile::reflect(p.code.data(), p.code.size(), IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())), "Graph reflection");
     D3D11_SHADER_DESC desc{};
     check(ref->GetDesc(&desc), "Graph reflection description");
     Binding b;

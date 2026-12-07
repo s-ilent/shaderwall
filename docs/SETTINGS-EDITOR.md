@@ -61,7 +61,27 @@ Native HLSL shaders may declare parameters before their Image code, alongside th
 // @shaderwall param color tint 0.1 0.3 0.6 "Tint"
 ```
 
-The shader uses `swParam_flow`, `swParam_samples`, etc. A colour picker stores sRGB values; the GPU constant is linear Rec.709. Bool is a 32-bit unsigned 0/1; enum is a zero-based integer (keep existing option order stable). Other parameters use their declared types. There are at most 16 parameters per shader.
+The shader uses `swParam_flow`, `swParam_samples`, etc. A colour picker stores sRGB values; the GPU constant is linear Rec.709. Bool is a 32-bit unsigned 0/1. Other parameters use their declared types. There are at most 16 parameters per shader.
+
+An enum is stored as **the option label**, not its ordinal, so reordering the declared options later keeps the author's choice. The GPU still receives a zero-based integer.
+
+### Upgrading saved parameters
+
+A linked bundled wallpaper can change its parameter declarations independently of the profiles that name it, so saved overrides are reconciled against the current schema whenever a display page loads.
+
+| Change | Behaviour |
+|---|---|
+| Parameter added | Nothing to migrate; the authored default applies |
+| Parameter removed | The override is dropped and the repair is reported |
+| Range narrowed | The value is clamped into the new range and reported |
+| Type changed | Converted where unambiguous (float to int, int to float), otherwise dropped |
+| Enum option removed | The label no longer resolves, so the override is dropped |
+| Enum option reordered | The label still resolves, so the meaning is preserved |
+| Default changed | The explicit override is kept and does not follow the new default |
+
+Repairs happen in the draft, so they appear as an ordinary unsaved change rather than a silent rewrite.
+
+**Legacy limitation.** A profile written before labels were recorded stores an enum as a bare index. An index carries no meaning, so a reordered declaration changes what it selects. Likewise, a profile that predates this rule may omit an override that happened to equal the old default, because such values were not stored, and that parameter now follows the current default. Reconciling cannot recover either fact from the file alone.
 
 Desktop defaults, monitor overrides and the screensaver have independent `parameters` TOML tables. For example `parameters = { flow = 0.4, samples = 6, glints = true, film = 1, tint = [0.1, 0.3, 0.6] }`. Floats must be TOML floating-point values (`1.0`, not `1`); int and enum use integers, colours use a three-component array. Missing keys use shader defaults. A monitor using a different shader does not inherit unrelated parameters; an explicit empty table also clears inherited overrides. A shader selection change in the editor clears that assignment's old parameter values. The CLI `--shader` override clears saved values as well. Old profiles without the field remain readable.
 

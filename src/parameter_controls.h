@@ -84,13 +84,17 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 }
                                 case swparam::Kind::Bool: edited = ImGui::Checkbox("##value", &std::get<bool>(value)); break;
                                 case swparam::Kind::Enum: {
-                                    auto& v = std::get<int32_t>(value);
+                                    // Resolve any stored form to an index for display,
+                                    // and save the label so reordering keeps meaning.
+                                    int32_t v = 0;
+                                    if (!swparam::numeric(p, value, v)) v = 0;
+                                    v = std::clamp(v, std::get<int32_t>(p.minimum), std::get<int32_t>(p.maximum));
                                     if (ImGui::BeginCombo("##value", p.options.at(static_cast<size_t>(v)).c_str())) {
                                         for (size_t i = 0; i < p.options.size(); ++i) {
                                             ImGui::PushID(static_cast<int>(i));
                                             const ImVec2 pos = ImGui::GetCursorScreenPos();
                                             if (ImGui::Selectable("##option", v == static_cast<int32_t>(i), 0, ImVec2(0, ImGui::GetTextLineHeight()))) {
-                                                v = static_cast<int32_t>(i);
+                                                value = p.options[i];
                                                 edited = true;
                                             }
                                             ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), p.options[i].c_str());
@@ -103,7 +107,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 case swparam::Kind::Color: edited = ImGui::ColorEdit3("##value", std::get<swparam::Color>(value).data(), ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB); break;
                                 }
                                 if (ImGui::BeginPopupContextItem("##parameter-reset")) {
-                                    if (ImGui::MenuItem("Restore default", nullptr, false, value != p.initial)) {
+                                    if (ImGui::MenuItem("Restore default", nullptr, false, !swparam::equals_default(p, value))) {
                                         value = p.initial;
                                         edited = true;
                                     }

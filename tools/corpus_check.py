@@ -79,9 +79,9 @@ def run(root,out,tools=None):
 
 def main():
     import os
-    a=argparse.ArgumentParser(description=__doc__);a.add_argument('root',type=Path);a.add_argument('--out',type=Path,required=True);a.add_argument('--compile',action='store_true');a.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));a.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));a.add_argument('--fxc',default=os.getenv('SHADERWALL_FXC'));o=a.parse_args()
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument('root',type=Path);a.add_argument('--out',type=Path,required=True);a.add_argument('--compile',action='store_true');a.add_argument('--glslang',default=os.getenv('SHADERWALL_GLSLANG'));a.add_argument('--spirv-cross',default=os.getenv('SHADERWALL_SPIRV_CROSS'));a.add_argument('--compiler',default=os.getenv('SHADERWALL_COMPILE'));o=a.parse_args()
     try:
-        tools=[c.resolve('glslangValidator',o.glslang),c.resolve('spirv-cross',o.spirv_cross),c.resolve('fxc.exe',o.fxc)] if o.compile else None
+        tools=[c.resolve('glslangValidator',o.glslang),c.resolve('spirv-cross',o.spirv_cross),c.resolve('ShaderWallCompile.exe',o.compiler)] if o.compile else None
         r=run(o.root,o.out,tools)
         for row in r['rows']:print(row['status'],row['path'],row.get('reason',''))
         return int(any(x['status'] in ('input-error','compile-failed') for x in r['rows']))

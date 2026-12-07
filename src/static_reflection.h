@@ -3,6 +3,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include "static_policy.h"
+#include "shader_compiler.h"
 #include "package.h"
 namespace swstatic {
 // Conservative classification: a reflected variable marked USED is considered used in its
@@ -10,7 +11,7 @@ namespace swstatic {
 // Textures/samplers are immutable only when the caller owns and validates a graph's inputs.
 inline bool is_static(const void* code, size_t bytes, bool graph = false, bool validatedParameters = false) noexcept {
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> ref;
-    if (!has_rdef(code, bytes) || FAILED(D3DReflect(code, bytes, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())))) return false;
+    if (!has_rdef(code, bytes) || FAILED(swcompile::reflect(code, bytes, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(ref.GetAddressOf())))) return false;
     D3D11_SHADER_DESC desc{};
     if (FAILED(ref->GetDesc(&desc)) || D3D11_SHVER_GET_TYPE(desc.Version) != D3D11_SHVER_PIXEL_SHADER) return false;
     for (UINT i = 0; i < desc.BoundResources; ++i) {

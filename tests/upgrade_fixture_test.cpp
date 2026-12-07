@@ -9,6 +9,7 @@
 #include "thumbnail_stamp.h"
 #include "parameter_migration.h"
 #include "parameter_file.h"
+#include "payload_history.h"
 #include <cassert>
 #include <iostream>
 #include <string>
@@ -214,6 +215,151 @@ int main(int argc, char** argv) {
         const auto repaired = swparam::reconcile(schema, saved);
         expect(repaired.values.empty() && repaired.dropped.size() == 1);
         (void)swparam::pack_overrides(schema, repaired.values);
+    }
+
+    // 9. An untouched legacy copy is still recognised after the bundled payload has
+    //    already been updated. Its bytes match a previous release, not the file that
+    //    ships now, so the current-version comparison alone cannot see it.
+    {
+        auto stale = LegacyLibrary(root / "stale", install);
+        // Simulate the upgrade order the review names: the bundled shader changed
+        // before the user ever ran adoption.
+        const auto original = lib::read(install.shaders / "aurora.hlsl", lib::maxSource);
+        lib::write(install.shaders / "aurora.hlsl",
+            "// @shaderwall param float speed .9 0 1 \"Speed\"\nvoid mainImage(out float4 c,float2 p){c=float4(speed,0,0,1);}");
+        const auto current = install.catalog();
+
+        // Without history the copy is refused: it is not the shipped version and
+        // nothing proves the user did not edit it.
+        // Without history the updated shader's copy is refused: it is not the
+        // shipped version and nothing proves the user did not edit it. The other
+        // entry still matches its current payload and remains a candidate.
+        const auto conservative = lib::adoption_candidates(lib::scan(stale.root), current, install.root);
+        for (const auto& c : conservative) expect(c.bundledId != "aurora");
+
+        // With the historical fingerprint of the previous release it is offered,
+        // and marked as historical rather than current.
+        swpayload::History history;
+        history.known["aurora"] = {swpayload::text(swpayload::fingerprint(original))};
+        const auto recognised = lib::adoption_candidates(lib::scan(stale.root), current, install.root, history);
+        bool historicalFound = false;
+        for (const auto& c : recognised)
+            if (c.bundledId == "aurora") {
+                historicalFound = true;
+                expect(c.historical);
+            }
+        expect(historicalFound);
+
+        // Adoption retires the old bytes beside the linked entry, which now renders
+        // the updated payload.
+        lib::adopt(recognised[0]);
+        const auto after = lib::scan(stale.root, current, install.root);
+        expect(after.size() == 2);
+        for (const auto& e : after)
+            if (e.bundledId == "aurora") expect(lib::read(e.payload, lib::maxSource) != original);
+        const auto folder = lib::fs::path(stale.root / "{11111111-1111-1111-1111-111111111111}");
+        expect(lib::read(folder / "retired-wallpaper.hlsl", lib::maxSource) == original);
+
+        // An edited copy is still refused even when history exists.
+        auto edited = LegacyLibrary(root / "stale-edited", install);
+        lib::write(edited.root / edited.auroraFolder / "wallpaper.hlsl", "// hand edited\n" + original);
+        for (const auto& c : lib::adoption_candidates(lib::scan(edited.root), current, install.root, history))
+            expect(c.bundledId != "aurora");
+        lib::write(install.shaders / "aurora.hlsl", original);
+    }
+
+    // 10. An interrupted adoption is recovered rather than leaving the folder
+    //     claiming one thing and holding another.
+    {
+        auto interrupted = LegacyLibrary(root / "interrupted", install);
+        const auto catalogNow = install.catalog();
+        const auto candidates = lib::adoption_candidates(lib::scan(interrupted.root), catalogNow, install.root);
+        expect(candidates.size() == 2);
+        const auto& candidate = candidates[0];
+        const auto folder = candidate.folder;
+        const auto payload = candidate.retired;
+        const auto aside = payload.parent_path() / ("retired-" + payload.filename().u8string());
+
+        // State left by a crash after the payload was moved but before the commit:
+        // no payload under its old name, no metadata, one retired copy. The folder
+        // must stay resolvable meanwhile, because a saved profile still names the
+        // pre-adoption payload path and the renderer does not run a repair.
+        lib::fs::rename(payload, aside);
+        expect(!lib::fs::exists(folder / "bundled.txt"));
+        const auto midConversion = lib::scan(interrupted.root, catalogNow, install.root);
+        expect(midConversion.size() == 2);
+        bool resolvable = false;
+        for (const auto& e : midConversion)
+            if (e.folder == folder) {
+                resolvable = true;
+                expect(e.payload == aside);
+            }
+        expect(resolvable);
+        lib::repair_adoptions(interrupted.root);
+        expect(lib::fs::is_regular_file(payload));
+        expect(!lib::fs::exists(aside));
+        // The restored folder is a normal candidate again.
+        expect(lib::adoption_candidates(lib::scan(interrupted.root), catalogNow, install.root).size() == 2);
+
+        // State left by a crash after the commit but before the copy was retired:
+        // linked and still carrying a duplicate payload. Repair retires it.
+        lib::write(folder / "bundled.txt", candidate.bundledId);
+        lib::repair_adoption(folder);
+        expect(lib::fs::exists(folder / "bundled.txt"));
+        expect(lib::fs::is_regular_file(aside));
+        expect(lib::payload_file(folder).empty());
+        const auto repaired = lib::scan(interrupted.root, catalogNow, install.root);
+        expect(repaired.size() == 2 && !repaired[0].bundledId.empty());
+
+        // A failed adoption rolls the payload back and never writes the id.
+        auto failing = LegacyLibrary(root / "failing", install);
+        const auto failingCandidates = lib::adoption_candidates(lib::scan(failing.root), catalogNow, install.root);
+        expect(failingCandidates.size() == 2);
+        const auto& target = failingCandidates[0];
+        // Occupy the retire destination so the rename fails before anything moves.
+        lib::write(target.retired.parent_path() / ("retired-" + target.retired.filename().u8string()), "occupied");
+        bool rejected = false;
+        try {
+            lib::adopt(target);
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        expect(rejected);
+        expect(!lib::fs::exists(target.folder / "bundled.txt"));
+        expect(lib::fs::is_regular_file(target.retired));
+        expect(lib::scan(failing.root, catalogNow, install.root).size() == 2);
+    }
+
+    // 11. Thumbnail validity follows the rendered content, including the shared
+    //     wrapper and preview policy, not just the shader bytes.
+    {
+        const auto folder = legacy.root / legacy.horizonFolder;
+        const auto payload = folder / "wallpaper.hlsl";
+        // Earlier steps rewrote the install copy, so remember this folder's own
+        // bytes to restore later.
+        const auto originalPayload = lib::read(payload, lib::maxSource);
+        const auto policyA = std::string("wrapper-a|320x180|exposure=0");
+        const auto policyB = std::string("wrapper-b|320x180|exposure=0");
+
+        lib::write(folder / lib::thumbnailStampName, lib::stamp_for(payload, policyA));
+        expect(lib::thumbnail_current(folder, policyA));
+        // A change to shared shader code changes the policy, so the picture is
+        // stale even though the shader itself did not move.
+        expect(!lib::thumbnail_current(folder, policyB));
+        // Restamping with the new policy makes it current again.
+        lib::write(folder / lib::thumbnailStampName, lib::stamp_for(payload, policyB));
+        expect(lib::thumbnail_current(folder, policyB));
+
+        // A different payload with the same policy is stale in the same way.
+        const auto before = lib::stamp_for(payload, policyB);
+        lib::write(payload, "// @shaderwall param float haze .75 0 1 \"Haze\"\nvoid mainImage(out float4 c,float2 p){c=float4(haze,0,0,1);}");
+        expect(lib::stamp_for(payload, policyB) != before);
+        expect(!lib::thumbnail_current(folder, policyB));
+
+        // The stamp is bound to the payload bytes, so restoring them restores the
+        // identity: nothing depends on modification time.
+        lib::write(payload, originalPayload);
+        expect(lib::thumbnail_current(folder, policyB));
     }
 
     std::cout << "PASS: " << checks << " upgrade fixture assertions\n";

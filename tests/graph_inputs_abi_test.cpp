@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include "shader_compiler.h"
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
 #include <wrl/client.h>
@@ -26,7 +27,7 @@ int wmain(int argc, wchar_t** argv) {
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "test device");
         const char source[] = "float4 main(uint id:SV_VertexID):SV_Position{float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}";
         ComPtr<ID3DBlob> code, errors;
-        check(D3DCompile(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &code, &errors), "VS compile");
+        check(swcompile::compile_raw(source, sizeof(source) - 1, "vs_5_0", code, errors), "VS compile");
         ComPtr<ID3D11VertexShader> vs;
         check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "VS");
         constexpr UINT W = 8, H = 4;

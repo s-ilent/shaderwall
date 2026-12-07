@@ -107,6 +107,26 @@ inline Reconciliation reconcile(const Schema& schema, const Overrides& saved) {
         }
         Value converted;
         bool retyped = false;
+        // An enum label keeps its meaning: it resolves to whatever index the
+        // shader declares for that option now. An index is only an ordinal and
+        // cannot express meaning, which is the documented legacy limitation.
+        if (const auto* name = std::get_if<std::string>(&value)) {
+            if (it->kind != Kind::Enum) {
+                result.dropped.push_back(key);
+                continue;
+            }
+            const auto index = option_index(*it, *name);
+            if (index < 0) {
+                // The option no longer exists; keep nothing rather than guess.
+                result.dropped.push_back(key);
+                continue;
+            }
+            // The label names a declared option, so the resolved index is in range
+            // by construction and needs no clamping.
+            converted = *name;
+            result.values.emplace_back(key, std::move(converted));
+            continue;
+        }
         if (!valid(*it, value)) {
             if (!detail::convert(value, it->kind, converted)) {
                 result.dropped.push_back(key);
@@ -122,9 +142,10 @@ inline Reconciliation reconcile(const Schema& schema, const Overrides& saved) {
         }
         if (retyped) result.retyped.push_back(key);
         if (clamped) result.clamped.push_back(key);
-        // An override equal to the authored default is not stored; keeping it
-        // would make an untouched parameter look edited.
-        if (converted != it->initial) result.values.emplace_back(key, std::move(converted));
+        // An explicit override is kept even when it happens to equal the current
+        // default. The default may change in a later release, and dropping the
+        // value here would silently make the user's choice follow that change.
+        result.values.emplace_back(key, std::move(converted));
     }
     // Sparse overrides only, and never more than the wire format allows.
     if (result.values.size() > maxParams) result.values.resize(maxParams);

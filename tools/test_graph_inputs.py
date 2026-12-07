@@ -79,11 +79,12 @@ class GraphInputs(unittest.TestCase):
             elif args[0]==tools[1]:
                 args[args.index('--output')+1].write_text('cbuffer SWParameters : register(b10) { uint4 sw_parameters_swSlot0 : packoffset(c0); };\ncbuffer SWCursor : register(b11) { uint4 sw_cursor_swCursorSlot : packoffset(c0); };\nTexture2D t : register(t3); SamplerState s : register(s3);')
             else:
-                h=args[-1].read_text()
+                h=args[args.index('--input')+1].read_text()
+                self.assertEqual(args[args.index('--profile')+1],'ps_5_0')
                 self.assertIn('register(b3)',h);self.assertIn('register(b4)',h)
                 self.assertNotIn('register(b10)',h);self.assertNotIn('register(b11)',h)
                 self.assertIn('register(t3)',h);self.assertIn('register(s3)',h)
-                args[args.index('/Fo')+1].write_bytes(fake_dxbc())
+                args[args.index('--output')+1].write_bytes(fake_dxbc())
         cache=self.root/'cache'
         with contextlib.redirect_stdout(io.StringIO()):
             a=c.compile_bytes(wrapped,cache,tools,runner=runner,metadata=metadata,input_schema=schema)

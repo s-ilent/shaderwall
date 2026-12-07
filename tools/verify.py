@@ -417,6 +417,7 @@ def build_and_tests():
         record('release-gate', 'UNAVAILABLE', 'zig.exe not found; install Zig or add it to PATH')
         return False
     # The isolated gate builds all binaries itself. Do not also build in the working tree.
+    prune_gate_staging()
     staging = Path(tempfile.mkdtemp(prefix='sw-verify-'))
     out = staging / 'gate'
     ok = False
@@ -437,6 +438,24 @@ def build_and_tests():
             detail = 'isolated build and validators passed'
     record('release-gate', 'PASS' if ok else 'FAIL', detail)
     return ok
+
+
+def prune_gate_staging(keep=1):
+    """Remove stale gate staging trees, keeping the newest few.
+
+    A failed run deliberately retains its ``sw-verify-*`` tree for inspection,
+    but without a sweep every failure left a full extracted distribution in the
+    system temp directory. The newest ``keep`` trees survive so the failure a
+    user is looking at is still available.
+    """
+    staging_root = Path(tempfile.gettempdir())
+    try:
+        candidates = sorted((p for p in staging_root.glob('sw-verify-*') if p.is_dir()),
+                            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return
+    for stale in candidates[keep:]:
+        shutil.rmtree(stale, ignore_errors=True)
 
 
 def main():

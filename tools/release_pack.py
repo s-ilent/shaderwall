@@ -22,7 +22,15 @@ MAX_TOTAL = 128 * 1024 * 1024
 # Released at the package root beside the executable; authored under shaders/.
 CATALOG = 'defaults.toml'
 CATALOG_SOURCE = 'shaders/defaults.toml'
-EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2}
+# Historical payload identities, shipped beside the catalogue so adoption still
+# recognises an untouched legacy copy after a bundled shader changes.
+HISTORY = 'payload-history.toml'
+HISTORY_SOURCE = 'shaders/payload-history.toml'
+EXES = {'ShaderWall.exe': 3, 'ShaderWallStartup.exe': 2, 'ShaderWall.scr': 2, 'ShaderWallSettings.exe': 2,
+        'ShaderWallCompile.exe': 3}
+# The redistributable HLSL compiler the renderer and the build tooling share.
+# Shipping it is what removes the fxc.exe and Windows SDK requirement.
+COMPILER_DLL = 'd3dcompiler_47.dll'
 NOTICES = ('ShaderWallSettings-ImGui-LICENSE.txt',)
 LEGACY_DOCS = ('README.md',) + tuple('docs/'+n for n in ('README-0.2.md', 'README-0.3.md', 'README-0.4.md', 'README-0.4-HDR.md', 'README-0.5.md', 'README-0.6.md', 'README-0.6.1.md', 'QUICKSTART.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'RELEASE-GATES.md', 'SCREENSAVER.md', 'STATIC-SHADERS.md', 'PERFORMANCE.md', 'SETTINGS-EDITOR.md', 'WALLPAPER-LIBRARY.md', 'APPEARANCE.md'))
 DOCS = ('README.md', 'LICENSE', 'docs/QUICKSTART.md', 'docs/COMPATIBILITY.md', 'docs/SETTINGS-EDITOR.md',
@@ -212,7 +220,7 @@ def create(stage, out, variant=None):
     if stage.name!=expected:
         raise ValueError(f'Stage directory must be named {expected}')
     files=staged_files(stage)
-    required=set(EXES)|set(DOCS)|set(NOTICES)|{CATALOG}|(set(TOOLS) if variant=='import' else set())
+    required=set(EXES)|set(DOCS)|set(NOTICES)|{CATALOG,HISTORY,COMPILER_DLL}|(set(TOOLS) if variant=='import' else set())
     catalog_shaders(files, required)
     # The identical bytes are validated through the runtime parser, so a package
     # cannot pass packaging with a catalogue the application would reject.
@@ -265,6 +273,14 @@ def verify(path):
         legacy=actual_docs==set(LEGACY_DOCS)
         if not legacy and actual_docs!=set(DOCS):raise ValueError('Unexpected or missing documentation')
         required=set(EXES)|set(LEGACY_DOCS if legacy else DOCS)|set(NOTICES)|(set(TOOLS) if m['variant']=='with-import-tools' else set())
+        # Schema 1 predates the shared compiler, its DLL and the payload history.
+        # Those files are optional there: an old archive never shipped them, and
+        # one built from the current tree may still contain them.
+        optional=set()
+        if m['schema']==1:
+            optional={'ShaderWallCompile.exe',COMPILER_DLL,HISTORY}
+            required-=optional
+        else:required|={COMPILER_DLL,HISTORY}
         # A schema-1 archive predates the catalogue; verify still accepts its
         # historical pair. Schema-2 archives must carry the catalogue itself.
         if m['schema']==1:
@@ -274,7 +290,7 @@ def verify(path):
             catalog_shaders({n:z.read(logical[n]) for n in logical if n==CATALOG}, required)
         if not required<=set(logical):raise ValueError('Missing required files')
         for n in logical:
-            if n in required:continue
+            if n in required or n in optional:continue
             if not allowed_shader(n,m['variant'],allow_test=legacy):raise ValueError('Unexpected distribution file: '+n)
         for n,info in m['files'].items():
             b=z.read(logical[n])

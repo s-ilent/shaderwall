@@ -70,9 +70,9 @@ int main() {
         const auto narrower = authored("// @shaderwall param float speed .5 0 .5 \"Speed\"\n");
         const auto r = swparam::reconcile(narrower, {{"speed", .9f}});
         test(r.changed() && r.clamped.size() == 1 && r.dropped.empty(), "r.changed() && r.clamped.size() == 1 && r.dropped.empty()");
-        // Clamped onto the authored default, so it is not stored as an override;
-        // the packed payload still resolves it to the clamped value.
-        test(r.values.empty(), "r.values.empty()");
+        // Clamped onto the authored default but kept as an explicit override: the
+        // default may move in a later release and the choice must not follow it.
+        test(r.values.size() == 1 && std::get<float>(r.values.front().second) == .5f, "clamped value kept explicitly");
         const auto packed = swparam::pack_overrides(narrower, r.values);
         test(packed.size() == 1 && packed.front().words[0] == swparam::bits(.5f), "packed.size() == 1 && packed.front().words[0] == swparam::bits(.5f)");
     }
@@ -82,16 +82,16 @@ int main() {
         const auto clamped = swparam::reconcile(shifted, {{"speed", .1f}});
         test(clamped.changed() && clamped.values.size() == 1 && std::get<float>(clamped.values.front().second) == .25f, "clamped.changed() && clamped.values.size() == 1 && std::get<float>(clamped.values.front().second) == .25f");
         const auto atDefault = swparam::reconcile(shifted, {{"speed", .5f}});
-        test(atDefault.values.empty(), "atDefault.values.empty()");
+        test(atDefault.values.size() == 1 && !atDefault.changed(), "explicit default preserved without a change report");
     }
     // A changed type converts where unambiguous and drops where it is not.
     {
         const auto retyped = authored("// @shaderwall param int speed 0 0 100 \"Speed\"\n");
-        // float 0.5 truncates to int 0, which is the authored default, so the
-        // conversion is recorded but no override is stored.
+        // float 0.5 truncates to int 0, which equals the authored default. The
+        // converted value is kept and the conversion is reported.
         const auto r = swparam::reconcile(retyped, {{"speed", .5f}});
         test(r.retyped.size() == 1 && r.dropped.empty(), "r.retyped.size() == 1 && r.dropped.empty()");
-        test(r.values.empty(), "r.values.empty()");
+        test(r.values.size() == 1 && std::get<int32_t>(r.values.front().second) == 0, "converted default kept and reported");
         // A conversion that lands off the default is kept as the converted value.
         const auto offDefault = swparam::reconcile(retyped, {{"speed", 2.75f}});
         test(offDefault.values.size() == 1 && std::get<int32_t>(offDefault.values.front().second) == 2, "converted value off the default is kept");
@@ -100,15 +100,48 @@ int main() {
         const auto dropped = swparam::reconcile(toColour, {{"speed", .5f}});
         test(dropped.dropped.size() == 1 && dropped.values.empty(), "dropped.dropped.size() == 1 && dropped.values.empty()");
     }
-    // Reordered enum options keep the stored index, which is what the shader
-    // reads; reconciling must not reinterpret it as a label.
+    // A label records which option the author chose, so reordering the declarations
+    // keeps that choice. An index is only an ordinal and cannot express meaning;
+    // that is the documented limitation of profiles written before labels existed.
     {
-        const auto reordered = authored("// @shaderwall param enum mode 1 \"Mode\" \"C\" \"B\" \"A\"\n");
-        const auto r = swparam::reconcile(reordered, {{"mode", int32_t(2)}});
-        test(!r.changed() && r.values.size() == 1 && std::get<int32_t>(r.values.front().second) == 2, "!r.changed() && r.values.size() == 1 && std::get<int32_t>(r.values.front().second) == 2");
+        const auto original = authored("// @shaderwall param enum mode 1 \"Mode\" \"C\" \"B\" \"A\"\n");
+        test(swparam::option_index(original.parameters.front(), "A") == 2, "original declaration puts A at 2");
+        // Saved as the label "A", which the original declaration puts at index 2.
+        const auto labelled = swparam::reconcile(original, {{"mode", std::string("A")}});
+        test(!labelled.changed() && labelled.values.size() == 1, "label kept on an unchanged schema");
+        test(std::get<std::string>(labelled.values.front().second) == "A", "label round-trips");
+
+        // The same option reordered: "A" is now index 0, and the label follows the
+        // option rather than the old ordinal.
+        const auto reordered = authored("// @shaderwall param enum mode 0 \"Mode\" \"A\" \"B\" \"C\"\n");
+        const auto kept = swparam::reconcile(reordered, {{"mode", std::string("A")}});
+        test(kept.dropped.empty() && kept.values.size() == 1, "label survives reordering");
+        const auto packed = swparam::pack_overrides(reordered, kept.values);
+        test(packed.size() == 1 && packed.front().words[0] == 0u, "label packs to the new index");
+
+        // A label the shader no longer declares is dropped rather than guessed at.
+        const auto removed = authored("// @shaderwall param enum mode 0 \"Mode\" \"B\" \"C\"\n");
+        const auto gone = swparam::reconcile(removed, {{"mode", std::string("A")}});
+        test(gone.dropped.size() == 1 && gone.values.empty(), "unknown label dropped");
+
+        // Legacy index data keeps index semantics, so reordering changes what it
+        // means. New saves record labels precisely to avoid that.
+        const auto legacy = swparam::reconcile(reordered, {{"mode", int32_t(2)}});
+        test(legacy.values.size() == 1 && std::get<int32_t>(legacy.values.front().second) == 2, "legacy index kept as an index");
         const auto shrunk = authored("// @shaderwall param enum mode 0 \"Mode\" \"C\" \"B\"\n");
         const auto clamped = swparam::reconcile(shrunk, {{"mode", int32_t(2)}});
-        test(clamped.changed() && clamped.values.size() == 1 && std::get<int32_t>(clamped.values.front().second) == 1, "clamped.changed() && clamped.values.size() == 1 && std::get<int32_t>(clamped.values.front().second) == 1");
+        test(clamped.changed() && clamped.values.size() == 1 && std::get<int32_t>(clamped.values.front().second) == 1, "out-of-range legacy index clamped");
+    }
+    // An explicit override survives a default change instead of following it.
+    {
+        const auto before = authored("// @shaderwall param float speed .5 0 1 \"Speed\"\n");
+        const auto after = authored("// @shaderwall param float speed .7 0 1 \"Speed\"\n");
+        const auto saved = swparam::reconcile(before, {{"speed", .5f}});
+        test(saved.values.size() == 1, "override saved at the old default");
+        const auto moved = swparam::reconcile(after, saved.values);
+        test(!moved.changed() && moved.values.size() == 1, "override preserved across a default change");
+        const auto packed = swparam::pack_overrides(after, moved.values);
+        test(packed.size() == 1 && packed.front().words[0] == swparam::bits(.5f), "packed value is the explicit one");
     }
     // Removed presets are irrelevant to stored values; a saved override that
     // matched an old preset is just a value now.

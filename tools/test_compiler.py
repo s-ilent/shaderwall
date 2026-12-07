@@ -21,7 +21,7 @@ class CompilerTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix='shader wall test ')
         self.addCleanup(self.tmp.cleanup)
         self.d = Path(self.tmp.name)
-        self.tools = [self.d / n for n in ('glslang fake', 'cross fake', 'fxc fake')]
+        self.tools = [self.d / n for n in ('glslang fake', 'cross fake', 'compiler fake')]
         for i,p in enumerate(self.tools): p.write_text(str(i))
         self.out = self.d/'out.dxbc'; self.cache = self.d/'cache'; self.calls=[]
     def runner(self, args, cwd):
@@ -31,7 +31,10 @@ class CompilerTests(unittest.TestCase):
         elif args[0] == self.tools[1]:
             self.assertEqual(args[1].read_bytes(), b'fake spv'); args[args.index('--output')+1].write_text('fake hlsl')
         else:
-            self.assertEqual(args[-1].read_text(), 'fake hlsl'); args[args.index('/Fo')+1].write_bytes(fake_dxbc())
+            # ShaderWallCompile: --input HLSL --output DXBC --profile ps_5_0
+            self.assertEqual(args[args.index('--input')+1].read_text(), 'fake hlsl')
+            self.assertEqual(args[args.index('--profile')+1], 'ps_5_0')
+            args[args.index('--output')+1].write_bytes(fake_dxbc())
     def compile(self, wrapped=None, **kw):
         with contextlib.redirect_stdout(io.StringIO()):
             return c.compile_source(wrapped or c.wrap(SIMPLE,'glsl'), self.out, self.cache, self.tools, runner=self.runner, **kw)

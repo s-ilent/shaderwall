@@ -278,6 +278,14 @@ def resolve(tool, override):
     name = override or tool
     p = Path(name).expanduser()
     found = str(p.resolve()) if p.is_file() else shutil.which(name)
+    if not found:
+        # ShaderWallCompile ships beside the executable while this script lives in
+        # tools/, so look there first; a source tree keeps it under build/bin.
+        root = Path(__file__).resolve().parents[1]
+        for candidate in (root / name, root / 'build' / 'bin' / name):
+            if candidate.is_file():
+                found = str(candidate)
+                break
     if not found or not Path(found).is_file():
         raise ValueError('Compiler not found: %s; install it or specify the tool path' % name)
     resolved = Path(found).resolve()
@@ -413,7 +421,9 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
                 raise ValueError('Remapped HLSL exceeds size limit')
             hlsl.write_bytes(remapped)
         if not translate_only:
-            runner([tools[2], '/nologo', '/T', 'ps_5_0', '/E', 'main', '/O3', '/Ges', '/Fo', dxbc, hlsl], d)
+            # The shared compiler frontend applies the same flags the renderer
+            # uses, so build and runtime bytecode cannot drift apart.
+            runner([tools[2], '--input', hlsl, '--output', dxbc, '--profile', 'ps_5_0', '--name', hlsl.name], d)
         data = read_bounded(hlsl if translate_only else dxbc, limit)
         if not valid(data):
             raise ValueError('Compiler output is not a valid-looking ' + suffix + ' file')
@@ -440,11 +450,11 @@ def main():
     p.add_argument('--format', choices=['glsl','json'], help='Override input extension (used by host)')
     p.add_argument('--glslang', default=os.environ.get('SHADERWALL_GLSLANG'))
     p.add_argument('--spirv-cross', default=os.environ.get('SHADERWALL_SPIRV_CROSS'))
-    p.add_argument('--fxc', default=os.environ.get('SHADERWALL_FXC'))
+    p.add_argument('--compiler', default=os.environ.get('SHADERWALL_COMPILE'), help='Path to ShaderWallCompile.exe')
     p.add_argument('--cache-dir', type=Path, default=default_cache())
     p.add_argument('--no-cache', action='store_true')
     g = p.add_mutually_exclusive_group()
-    g.add_argument('--translate-only', action='store_true', help='Emit generated HLSL without FXC')
+    g.add_argument('--translate-only', action='store_true', help='Emit generated HLSL without compiling it')
     g.add_argument('--wrap-only', action='store_true', help='Emit Vulkan GLSL wrapper, no tools needed')
     a = p.parse_args()
     try:
@@ -459,7 +469,7 @@ def main():
             return 0
         tools = [resolve('glslangValidator', a.glslang), resolve('spirv-cross', a.spirv_cross)]
         if not a.translate_only:
-            tools.append(resolve('fxc.exe', a.fxc))
+            tools.append(resolve('ShaderWallCompile.exe', a.compiler))
         compile_source(wrapped, a.output, None if a.no_cache else a.cache_dir, tools, a.translate_only)
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as e:

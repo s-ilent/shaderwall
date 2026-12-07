@@ -33,7 +33,7 @@ ShaderWall draws shader wallpapers on the Windows desktop, behind the icons. Eac
 | Build | Zig 0.17.1 on `PATH`. The build targets `x86_64-windows-gnu` and needs no Visual Studio or Windows SDK. |
 | Verification | Visual Studio 2022 with the C++ workload and LLVM 23.1.5 for the syntax and clang-tidy stages. |
 | Tooling | Python 3.11 or later for the verification pipeline and compiler tools. Git to fetch the pinned Dear ImGui dependency for the settings editor. |
-| Shader import | Python, glslangValidator, SPIRV-Cross and fxc on `PATH` for GLSL and Shadertoy JSON. |
+| Shader import | Python, glslangValidator and SPIRV-Cross on `PATH` for GLSL and Shadertoy JSON. HLSL compiles through the shipped `d3dcompiler_47.dll`; no fxc or Windows SDK is required. |
 
 ## Build
 

@@ -1,4 +1,4 @@
-"""Check the shipped graph contract using the actual production packer (no FXC required)."""
+"""Check the shipped graph contract using the actual production packer (no external HLSL compiler required)."""
 import json
 from pathlib import Path
 import unittest

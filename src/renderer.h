@@ -1,11 +1,14 @@
 #pragma once
+#include "shader_compiler.h"
 #include "static_reflection.h"
 #include "native_inputs.h"
 #include "wallpaper_exposure.h"
 // Shared renderer.
+// The single compilation entry point for the renderer. Diagnostics are printed
+// before the failure so the session log keeps the compiler's own message.
 static ComPtr<ID3DBlob> compile(const std::string& src, const char* target) {
     ComPtr<ID3DBlob> blob, errors;
-    HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "main", target, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
+    const HRESULT hr = swcompile::compile_raw(src.data(), src.size(), target, blob, errors);
     if (errors) std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()) << '\n';
     check(hr, "shader compile");
     return blob;

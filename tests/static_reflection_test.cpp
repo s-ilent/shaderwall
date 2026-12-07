@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include "shader_compiler.h"
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <filesystem>
@@ -14,7 +15,7 @@
 using Microsoft::WRL::ComPtr;
 static std::string compile(const std::string& source) {
     ComPtr<ID3DBlob> code, errors;
-    auto hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", "ps_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    auto hr = swcompile::compile_raw(source.data(), source.size(), "ps_5_0", code, errors);
     if (FAILED(hr)) {
         if (errors) std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
         throw std::runtime_error("compile failed");
@@ -43,7 +44,7 @@ int wmain(int argc, wchar_t** argv) {
         ok(!classify(compile("cbuffer F:register(b0){float4 packed;} float4 main():SV_Target{return float4(packed.xy,0,1);}")), "legacy ambiguous packed vector");
         ok(!classify("bad"), "missing reflection");
         ComPtr<ID3DBlob> stripped;
-        ok(SUCCEEDED(D3DStripShader(code.data(), code.size(), D3DCOMPILER_STRIP_REFLECTION_DATA, &stripped)), "strip reflection fixture");
+        ok(SUCCEEDED(swcompile::strip(code.data(), code.size(), swcompile::stripFlags, stripped)), "strip reflection fixture");
         ok(!swstatic::is_static(stripped->GetBufferPointer(), stripped->GetBufferSize()), "stripped reflection stays continuous");
         ok(classify(read(argv[1])), "actual static GLSL");
         ok(!classify(read(argv[2])), "actual dynamic GLSL");

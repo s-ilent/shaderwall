@@ -48,6 +48,10 @@ def main():
     # blocks deleting `source` but not renaming it, because the parent directory is
     # free. Rename first, delete the renamed tree, and only fail if the rename
     # itself fails; that distinguishes a real lock from a stalled delete.
+    # A crashed run can leave a renamed tree behind; the next run sweeps any so a
+    # hard kill does not accumulate copies of the source.
+    for stale in workspace.glob('source-stale-*'):
+        shutil.rmtree(stale,ignore_errors=True)
     if build.exists():
         doomed=build.with_name(build.name+'-stale-'+str(os.getpid()))
         shutil.rmtree(doomed,ignore_errors=True)
@@ -55,7 +59,11 @@ def main():
         try:
             build.rename(doomed)
         except OSError as e:
-            raise RuntimeError('Cannot clear the previous source tree at '+str(build)+': '+str(e)) from e
+            # Report through the normal failure path rather than escaping as an
+            # uncaught traceback with no gate.json and no exit status.
+            print('Gate: cannot clear the previous source tree at '+str(build)+': '+str(e),file=sys.stderr)
+            (out/'gate.json').write_text(json.dumps({'schema':1,'candidate':rp.version(ROOT),'status':'incomplete-or-failed','steps':[]},indent=2),encoding='utf-8')
+            return 1
         shutil.rmtree(doomed,ignore_errors=True)
     build.mkdir(parents=True)
     # Allowlisted source files; no old .exe/.obj/report/config artifacts are ever
@@ -67,6 +75,11 @@ def main():
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+    compiler = Path('third_party/d3dcompiler/d3dcompiler_47.dll')
+    compiler_dest = build / compiler
+    compiler_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / compiler, compiler_dest)
+    manifest[compiler.as_posix()] = hashlib.sha256(compiler_dest.read_bytes()).hexdigest()
     rel = Path('third_party/tomlplusplus/toml.hpp')
     src = ROOT / rel
     dest = build / rel

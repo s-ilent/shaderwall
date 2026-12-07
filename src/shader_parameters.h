@@ -21,7 +21,10 @@ enum class Kind { Float,
     Enum,
     Color };
 using Color = std::array<float, 3>;
-using Value = std::variant<float, int32_t, bool, Color>;
+// Enum overrides may be stored as an option label. `int32_t` remains valid and
+// means "index into the declared options", which is what a profile written before
+// labels were recorded contains.
+using Value = std::variant<float, int32_t, bool, Color, std::string>;
 struct Parameter {
     Kind kind;
     std::string key, label;
@@ -170,16 +173,42 @@ inline float real(const Token& token) {
     if (!std::isfinite(v)) throw std::runtime_error("Nonfinite shader parameter number");
     return v;
 }
+// Index of an enum option by label, or -1. Used wherever an enum value has to
+// become a number for the GPU or for the editor's combo box.
+inline int32_t option_index(const Parameter& p, const std::string& label) noexcept {
+    for (size_t i = 0; i < p.options.size(); ++i)
+        if (p.options[i] == label) return static_cast<int32_t>(i);
+    return -1;
+}
+// The numeric form of a value, resolving a stored label. Returns false when the
+// value cannot be expressed for this parameter.
+inline bool numeric(const Parameter& p, const Value& v, int32_t& out) noexcept {
+    if (const auto* x = std::get_if<int32_t>(&v)) {
+        out = *x;
+        return true;
+    }
+    if (const auto* name = std::get_if<std::string>(&v)) {
+        if (p.kind != Kind::Enum) return false;
+        const auto index = option_index(p, *name);
+        if (index < 0) return false;
+        out = index;
+        return true;
+    }
+    return false;
+}
 inline bool valid(const Parameter& p, const Value& v) {
     switch (p.kind) {
     case Kind::Float: {
         auto x = std::get_if<float>(&v);
         return x && std::isfinite(*x) && *x >= std::get<float>(p.minimum) && *x <= std::get<float>(p.maximum);
     }
-    case Kind::Int:
-    case Kind::Enum: {
+    case Kind::Int: {
         auto x = std::get_if<int32_t>(&v);
         return x && *x >= std::get<int32_t>(p.minimum) && *x <= std::get<int32_t>(p.maximum);
+    }
+    case Kind::Enum: {
+        int32_t index = 0;
+        return numeric(p, v, index) && index >= std::get<int32_t>(p.minimum) && index <= std::get<int32_t>(p.maximum);
     }
     case Kind::Bool: return std::holds_alternative<bool>(v);
     case Kind::Color: {
@@ -307,8 +336,15 @@ inline Slot pack(const Parameter& p, const Value& v) {
     Slot slot;
     switch (p.kind) {
     case Kind::Float: slot.words[0] = bits(std::get<float>(v)); break;
-    case Kind::Int:
-    case Kind::Enum: slot.words[0] = static_cast<uint32_t>(std::get<int32_t>(v)); break;
+    case Kind::Int: slot.words[0] = static_cast<uint32_t>(std::get<int32_t>(v)); break;
+    case Kind::Enum: {
+        // A label resolves to the index the shader reads; reordering the options
+        // therefore keeps the author's choice rather than the old ordinal.
+        int32_t index = 0;
+        if (!numeric(p, v, index)) throw std::runtime_error("Invalid shader parameter value: " + p.key);
+        slot.words[0] = static_cast<uint32_t>(index);
+        break;
+    }
     case Kind::Bool: slot.words[0] = std::get<bool>(v) ? 1u : 0u; break;
     case Kind::Color:
         for (size_t i = 0; i < 3; ++i) slot.words[i] = bits(srgb_to_linear(std::get<Color>(v)[i]));

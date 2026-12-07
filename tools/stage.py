@@ -32,6 +32,9 @@ def stage(variant, build, out):
         copy(build / exe, target / exe)
     for notice in rp.NOTICES:
         copy(build / notice, target / notice)
+    # The pinned HLSL compiler travels with the product, so neither the runtime
+    # nor the import tooling needs fxc.exe or an installed Windows SDK.
+    copy(build / rp.COMPILER_DLL, target / rp.COMPILER_DLL)
     for doc in rp.DOCS:
         copy(rp.ROOT / doc, target / doc)
 
@@ -43,6 +46,7 @@ def stage(variant, build, out):
     # The catalogue describes the bundled set, so the stage follows it rather
     # than a hard-coded pair of default shader files.
     copy(rp.ROOT / rp.CATALOG_SOURCE, target / rp.CATALOG)
+    copy(rp.ROOT / rp.HISTORY_SOURCE, target / rp.HISTORY)
     catalog = rp.read_catalog(rp.ROOT / rp.CATALOG_SOURCE)
     for required in catalog['files']:
         if not (target / 'shaders' / required).is_file():

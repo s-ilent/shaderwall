@@ -11,7 +11,7 @@ verify.cmd --quick
 verify.cmd --full
 ```
 
-Without ImGui, the build produces only the renderer, startup launcher and screensaver. The full verification/release gate requires the dependency and glslangValidator, SPIRV-Cross and FXC. See [code quality](CODE-QUALITY.md) and [release gates](RELEASE-GATES.md). Keep generated artifacts out of Git. Follow `AGENTS.md` for verification and formatting conventions.
+Without ImGui, the build produces only the renderer, startup launcher and screensaver. The full verification/release gate requires the dependency and glslangValidator and SPIRV-Cross. HLSL compiles through `ShaderWallCompile.exe` and the pinned `d3dcompiler_47.dll`, so no fxc or Windows SDK is required. See [code quality](CODE-QUALITY.md) and [release gates](RELEASE-GATES.md). Keep generated artifacts out of Git. Follow `AGENTS.md` for verification and formatting conventions.
 
 ## Build layout
 

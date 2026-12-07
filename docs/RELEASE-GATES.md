@@ -4,7 +4,9 @@ ShaderWall is a source release. There is no installer, updater, code signing or 
 
 ## Automated gate
 
-Run with Zig 0.17.1, Python 3.11, glslangValidator, SPIRV-Cross and fxc on `PATH`. `verify --quick` and `--full` also need Visual Studio's MSVC and LLVM 23.1.5 for the syntax and clang-tidy stages.
+Run with Zig 0.17.1, Python 3.11, glslangValidator and SPIRV-Cross on `PATH`. HLSL
+compiles through the shipped `ShaderWallCompile.exe` and `d3dcompiler_47.dll`, so no
+fxc or Windows SDK is required. `verify --quick` and `--full` also need Visual Studio's MSVC and LLVM 23.1.5 for the syntax and clang-tidy stages.
 
 ```bat
 verify.cmd --quick

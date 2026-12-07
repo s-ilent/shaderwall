@@ -25,7 +25,7 @@ Optional telemetry uses NVML and CUDA driver queries where available. Missing re
 | Input | Status and restriction |
 |---|---|
 | HLSL SM5 `mainImage` | Native. Host-generated Image colour transform. |
-| GLSL `mainImage` | Offline glslang/SPIRV-Cross/fxc translation. No standalone channel bindings. |
+| GLSL `mainImage` | Offline glslang/SPIRV-Cross translation, then HLSL through the shipped compiler. No standalone channel bindings. |
 | Shadertoy JSON | Direct for Image plus optional Common; no channels. |
 | JSON with buffers, textures or cubemaps | Requires the packer and a local asset map; produces SWP7 or SWP8 (for declared inputs). |
 | Precompiled DXBC | ShaderWall ABI with reflection required. Authored colour cannot be inferred from raw bytecode. |

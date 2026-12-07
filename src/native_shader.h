@@ -73,6 +73,17 @@ float4 main(float4 p: SV_Position): SV_Target {
     mainImage(c,float2(p.x,iResolution.y-p.y));
     return float4(swPresentHDR(c.rgb * swExposureGain()),1);
 })";
+// Everything the host adds around an authored shader, plus the preview surface,
+// in one string. The settings editor fingerprints thumbnails against this, so a
+// change to shared shader code retires exactly the pictures it affected.
+inline std::string thumbnail_policy() {
+    // `params` and `lines` name the emissions whose layout is not visible in the
+    // strings above: the parameter cbuffer slots and the #line placement. Bump the
+    // token when either changes so thumbnails are re-rendered.
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + lut_library(swcolor::Gamut::Rec709) +
+        footer + linearFooter + hdrFooter +
+        "\nsurface=320x180 rgba8 exposure=0 default-parameters\nparams=b3-b4-v1 lines=v1\n";
+}
 inline std::string wrap(const std::string& source, const swcolor::AuthoredMetadata& metadata) {
     const auto& authored = metadata.description;
     const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;

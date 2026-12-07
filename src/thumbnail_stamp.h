@@ -46,12 +46,12 @@ inline std::string stamp_text(uint64_t hash) {
 }
 // Empty when the payload cannot be read: an unreadable payload has no valid
 // thumbnail, and the caller re-renders (then reports the real failure).
-inline std::string current_stamp(const fs::path& payload) {
+inline std::string current_stamp(const fs::path& payload, const std::string& policy = thumbnailPolicy) {
     std::error_code ec;
     const auto size = fs::file_size(payload, ec);
     if (ec || size > maxSource) return {};
     try {
-        return stamp_text(content_hash(read(payload, maxSource), thumbnailPolicy));
+        return stamp_text(content_hash(read(payload, maxSource), policy));
     } catch (const std::exception&) {
         return {};
     }
@@ -60,7 +60,7 @@ inline std::string current_stamp(const fs::path& payload) {
 // exist. A missing stamp is stale, so the first run after this change re-renders
 // each entry once and writes one stamp. Entries whose shader did not change keep
 // their picture; the whole library is never regenerated on an update.
-inline bool thumbnail_current(const fs::path& folder) {
+inline bool thumbnail_current(const fs::path& folder, const std::string& policy = thumbnailPolicy) {
     if (!has_thumbnail(folder)) return false;
     std::string id;
     fs::path payload;
@@ -68,7 +68,7 @@ inline bool thumbnail_current(const fs::path& folder) {
         return false; // the caller resolves the catalogue payload and stamps it
     payload = payload_file(folder);
     if (payload.empty()) return false;
-    const auto expected = current_stamp(payload);
+    const auto expected = current_stamp(payload, policy);
     if (expected.empty()) return false;
     try {
         return read(folder / thumbnailStampName, 32) == expected;
@@ -80,5 +80,5 @@ inline bool thumbnail_current(const fs::path& folder) {
 // stamp in place and the entry is simply regenerated next time. The bytes are
 // returned rather than written here: this header stays portable, and the editor
 // already owns the atomic-write helper.
-inline std::string stamp_for(const fs::path& payload) { return current_stamp(payload); }
+inline std::string stamp_for(const fs::path& payload, const std::string& policy = thumbnailPolicy) { return current_stamp(payload, policy); }
 }

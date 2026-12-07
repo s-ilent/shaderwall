@@ -34,7 +34,7 @@ inline bool valid_file(std::string_view file) {
     std::string ext(file.substr(dot));
     for (auto& c : ext)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return ext == ".hlsl" || ext == ".dxbc" || ext == ".swp";
+    return ext == ".hlsl" || ext == ".dxbc" || ext == ".swp" || ext == ".swg";
 }
 inline std::string trim_title(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();

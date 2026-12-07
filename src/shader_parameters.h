@@ -335,6 +335,29 @@ inline std::vector<Slot> pack_overrides(const Schema& schema, const Overrides& o
     }
     return result;
 }
+// Declarations for shaders that live inside a graph pass.
+// The graph ABI packs every parameter into uint4 slots (swSlotN) that reflection
+// validates by name and offset, so a graph cannot use the typed packoffset form:
+// the slot IS the wire format. Reads go through asfloat() for float and colour.
+inline std::string hlsl_packed(const Schema& schema) {
+    std::string result;
+    if (!schema.parameters.empty()) {
+        result = "cbuffer SWParameters : register(b3) {\n";
+        for (size_t i = 0; i < schema.parameters.size(); ++i) {
+            result += "    uint4 swSlot" + std::to_string(i) + " : packoffset(c" + std::to_string(i) + ");\n";
+        }
+        result += "};\n";
+    }
+    return result;
+}
+// A scalar view of slot N word 0, matching the host's packing for each kind.
+inline std::string packed_read(const Schema& schema, size_t index) {
+    const auto& p = schema.parameters[index];
+    const std::string slot = "swSlot" + std::to_string(index) + ".x";
+    if (p.kind == Kind::Float || p.kind == Kind::Color) return "asfloat(" + slot + ")";
+    if (p.kind == Kind::Bool) return slot;
+    return "int(" + slot + ")";
+}
 // Explicit packoffsets preserve the host's 16-byte slot layout independently of type.
 // This helper is not injected into production wrappers until the renderer binds b3/b4.
 inline std::string hlsl(const Schema& schema) {

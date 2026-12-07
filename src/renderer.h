@@ -415,11 +415,13 @@ struct Renderer {
             return;
         }
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
-        if (shader.type == shader_source::Kind::Package) {
-            auto parsed = swp::parse(shader.source);
+        if (shader.type == shader_source::Kind::Package || (shader.type == shader_source::Kind::Graph && shader.hasGraph)) {
+            // A native graph source arrives already compiled into the same
+            // package shape, so both kinds share one executor path.
+            const swp::Package parsed = shader.type == shader_source::Kind::Package ? swp::parse(shader.source) : shader.graphPackage;
             auto packed = swparam::pack_overrides(parsed.schema, values);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
-            swparam::NativeInputs nextInputs(dev.Get(), std::move(parsed.schema), candidate->usesParameters, candidate->usesCursor);
+            swparam::NativeInputs nextInputs(dev.Get(), parsed.schema, candidate->usesParameters, candidate->usesCursor);
             nextInputs.apply_packed(ctx.Get(), std::move(packed));
             std::unique_ptr<GpuTiming> newTiming;
             if (instrumented || adaptive) {

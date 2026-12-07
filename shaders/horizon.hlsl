@@ -4,9 +4,12 @@
 // @shaderwall param float brightness 1 .3 1.4 "Brightness"
 // @shaderwall param enum palette 0 "Atmosphere" "Evening" "Mist" "Indigo"
 // @shaderwall param float sunOffset 0 -5 10 "Sun elevation offset"
+// @shaderwall param float clouds .90 0 1 "Cloud cover"
 // @shaderwall preset "Evening"
 // @shaderwall preset "Mist" palette 1 relief .8
 // @shaderwall preset "Indigo" palette 2 brightness .7 relief 1.2
+// @shaderwall preset "Twilight" palette 0 sunOffset -4.0 brightness .65 clouds .45
+// @shaderwall preset "Clear" clouds 0
 // Sky model: FAST (Fitted Analytic Sky and Twilight) by TheNuclearWolf,
 // adapted from https://www.shadertoy.com/view/7XGGDG (MIT licensed).
 // Fitted coefficients retained; the wallpaper port adds a perspective view
@@ -222,19 +225,109 @@ float sunDisk(float3 view, SkySun sun, float radius) {
     return (1.0-smoothstep(radius-aa,radius+aa,angle))*smoothstep(-.004,.004,sun.direction.y);
 }
 
+// Shape-first cumulus: projected elliptical density fields. Independent implementation
+// inspired by the form-first approach of VarshaD's Ghibli Clouds (NXsGWB).
+// No volume march or Worley noise. Compact fields fuse lobes and provide
+// analytic gradients for painted light-facing shoulders and shaded undersides.
+struct CloudSurface {
+    float field;
+    float2 slope;
+};
+void cloudCap(inout CloudSurface s,float2 p,float2 center,float2 radius,float z,float thick){
+    float2 v=(p-center)/radius;
+    float k=max(1.0-dot(v,v),0.0);
+    // Compact polynomial metaball: smooth field and gradient vanish at the edge.
+    // A projected depth field supplies softly fused internal lobe shading.
+    float weight=k*k;
+    float2 grad=-4.0*k*v/radius;
+    s.field+=weight;
+    s.slope+=(thick+z*.5)*grad;
+}
+CloudSurface cumulus(float2 p,float morph,float variant){
+    CloudSurface s;s.field=0.0;s.slope=float2(0,0);
+    // Low broad support, a rising tower on one side, smaller crowns and a
+    // trailing shoulder. The irregular arrangement avoids a row of identical balls.
+    cloudCap(s,p,float2(-.20,.018),float2(.188,.062),-.07,.10);
+    cloudCap(s,p,float2(.015,.012),float2(.25,.070),-.06,.13);
+    cloudCap(s,p,float2(.235,.017),float2(.14,.052),-.09,.08);
+    cloudCap(s,p,float2(-.245,.064),float2(.115,.077),-.045,.105);
+    cloudCap(s,p,float2(-.135,.119),float2(.142,.126),-.035,.15);
+    cloudCap(s,p,float2(-.068+.065*variant,.211+.008*morph-.04*variant),float2(.092+.025*variant,.104),-.03,.11);
+    cloudCap(s,p,float2(.051+.046*variant,.151+.04*variant),float2(.112,.132),-.015,.12);
+    cloudCap(s,p,float2(.159,.086),float2(.119,.105),-.04,.11);
+    cloudCap(s,p,float2(.281,.053),float2(.083,.066),-.035,.075);
+    // Smaller front lobes break the large silhouette into shaded volumes.
+    cloudCap(s,p,float2(-.155,.039),float2(.116,.071),.065,.105);
+    cloudCap(s,p,float2(-.015,.078),float2(.135,.094),.05,.13);
+    cloudCap(s,p,float2(.129,.025),float2(.143,.073),.05,.10);
+    return s;
+}
+// FAST supplies the illumination spectrum for both clouds and sky. The two
+// projected banks share neutral cloud material, with separate direct/ambient
+// scattering and an approximate distance-dependent aerial perspective.
+float3 cloudBank(float2 q,float t,float3 sky,float3 skyRadiance,SkySun sun,float gain,float3 grade,float strength){
+    float3 rgb=sky;
+    // A distant low bank, then a taller foreground bank. Empty margins at
+    // the repeat seam keep drift continuous on wide and portrait displays.
+    [unroll] for(int i=0;i<2;i++){
+        float f=float(i),size=lerp(.52,.83,f);
+        float x=frac((q.x-t*(.11+.035*f)-.49+f*1.04)/2.9+.5)*2.9-1.45;
+        float2 p=float2(x,q.y-(.245-.155*f))/size;
+        p.x*=1.0-2.0*(1.0-f);
+        p.y*=lerp(1.45,1.0,f);
+        if(abs(p.x)<.43 && p.y>-.09 && p.y<.34){
+            CloudSurface s=cumulus(p,sin(t*.7+f*2.0),1.0-f);
+            if(s.field>.10){
+                float3 n=normalize(float3(-s.slope*.25,1.0));
+                // Soft directional proxy for unresolved multiple scattering on the
+                // visible billows; not a physical 3D normal or phase integral.
+                float3 l=normalize(float3(sin(sun.direction.x*1.4)*(1.0-2.0*(1.0-f)),.75,.52));
+                float diffuse=saturate(dot(n,l));
+                float lower=smoothstep(-.02,.17,p.y);
+                float lit=smoothstep(.08,.77,diffuse)*(.30+.70*lower);
+                // One representative sunward sky sample plus the local sky radiance.
+                // Desaturate slightly to approximate repeated scattering; retain
+                // the environment's luminance and time-of-day hue.
+                float3 overhead=atmosphere(normalize(float3(sun.flatDirection.x,.38,sun.flatDirection.y)),sun);
+                float3 ambient=lerp(skyRadiance,overhead,.36);
+                float lum=dot(ambient,float3(.2126,.7152,.0722));
+                ambient=lerp(ambient,float3(lum,lum,lum),.18);
+                float sunVisible=smoothstep(-.035,.028,sun.direction.y);
+                float3 direct=sun.transmittance*(.23*sunVisible);
+                float3 cloud=ambient*(.65+1.15*lit)+direct*(.08+.92*lit);
+                // Effective optical depth for these two stylised layers. Aerial
+                // scattering tends toward the same local sky as distance grows.
+                float T=lerp(.72,.89,f);
+                cloud=cloud*T+skyRadiance*(1.0-T);
+                float3 pigment=skyExposure(cloud,gain)*grade;
+                float coverage=smoothstep(.10,.19,s.field);
+                // More distant bank is slightly less opaque and lower contrast.
+                rgb=lerp(rgb,pigment,coverage*strength*(.81+.19*f));
+            }
+        }
+    }
+    return rgb;
+}
 void mainImage(out float4 c,float2 p){
     float2 q=(p-.5*iResolution.xy)/iResolution.y;
+    float t=iTime*swParam_speed;
     float elevation=4.2,azimuth=.29,gain=8.5;
     float3 nearColor=float3(.007,.013,.023);
     if(swParam_palette==1){elevation=11.0;azimuth=-.24;gain=4.5;nearColor=float3(.016,.041,.05);}
     if(swParam_palette==2){elevation=-2.8;azimuth=2.65;gain=180.0;nearColor=float3(.004,.008,.022);}
-    SkySun sun=wallpaperSun(elevation+swParam_sunOffset,azimuth);
+    SkySun sun=wallpaperSun(elevation+swParam_sunOffset+ .45*sin(t*.5),azimuth+.12*sin(t*.7));
     float3 view=skyView(q);
-    float3 rgb=skyExposure(atmosphere(view,sun),gain);
+    float3 skyRadiance=atmosphere(view,sun);
+    float3 rgb=skyExposure(skyRadiance,gain);
     if(swParam_palette==2)rgb*=float3(.8,.86,1.14);
     float3 air=rgb;
     float3 disk=skyExposure(sun.transmittance,8.0);
     rgb=lerp(rgb,disk,sunDisk(view,sun,.014));
+    if(swParam_clouds>0.0){
+        float3 grade=float3(1,1,1);
+        if(swParam_palette==2)grade=float3(.8,.86,1.14);
+        rgb=cloudBank(q,t,rgb,skyRadiance,sun,gain,grade,swParam_clouds);
+    }
     float aa=1.15/iResolution.y;
     // Far layers inherit horizon radiance; nearby slopes retain their own albedo.
     [unroll] for(int i=0;i<6;i++){
@@ -248,5 +341,5 @@ void mainImage(out float4 c,float2 p){
         float cover=1.0-smoothstep(profile-aa,profile+aa,q.y);
         rgb=lerp(rgb,ink,cover);
     }
-    rgb*=.94+.06*exp(-dot(q,q));c=float4(rgb*swParam_brightness,1);
+    rgb*=.94+.06*exp(-dot(q,q));c=float4(saturate(rgb*swParam_brightness),1);
 }

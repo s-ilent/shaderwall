@@ -22,6 +22,16 @@ inline std::string output_extension(const fs::path& p) {
     if (!swformat::has(e, swformat::Import)) throw std::runtime_error("Unsupported library input extension");
     return swformat::output_extension(e);
 }
+// Why a resolved assignment has no usable payload. An assignment is only
+// missing when the file it resolves to cannot be opened: a valid shader that
+// simply has no library card is not missing, and must keep its hover preview.
+inline const char* assignment_problem(const fs::path& resolved, bool bundled, bool catalogue_has) {
+    if (resolved.empty()) return nullptr;
+    std::error_code ec;
+    if (fs::is_regular_file(resolved, ec)) return nullptr;
+    if (!bundled) return "Wallpaper file missing";
+    return catalogue_has ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+}
 inline bool ordinary(const fs::path& p) {
     std::error_code ec;
     return fs::is_regular_file(fs::symlink_status(p, ec)) && !ec;

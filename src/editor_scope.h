@@ -31,10 +31,20 @@ class Notices : public swui::Notices<5> {
     };
 };
 using Footer = swui::Footer;
+// A document that failed to parse keeps usable defaults, so the footer has to
+// say which file is wrong and that applying replaces it. One sentence per
+// scope: the screensaver wording must not stand in for a rejected profile or
+// appearance file.
+inline const char* repair_text(Scope scope) noexcept {
+    switch (scope) {
+    case Scope::Screensaver: return "The saved screensaver settings are invalid. Apply to replace them.";
+    case Scope::Appearance: return "The saved appearance settings are invalid. Apply to replace them.";
+    default: return "The saved wallpaper settings are invalid. Apply to replace them.";
+    }
+}
 inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modified, bool available, bool newProfile, bool repair, bool restart) {
-    static const swui::FooterWords words{
-        "Unsaved changes", u8"Unsaved changes · Restart required", "Apply to create the profile.",
-        "The saved screensaver settings are invalid. Apply to replace them."};
+    const swui::FooterWords words{
+        "Unsaved changes", u8"Unsaved changes · Restart required", "Apply to create the profile.", repair_text(scope)};
     return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words);
 }
 inline const char* discard_message(Scope scope) noexcept {

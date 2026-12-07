@@ -16,6 +16,17 @@ int main(int argc, char** argv) {
     unsigned checks = 0;
     auto expect = [&](bool b) {if(!b)throw std::runtime_error("Library assertion failed: "+std::to_string(checks+1));++checks; };
     auto reject = [&](auto fn) {bool failed=false;try{fn();}catch(const std::exception&){failed=true;}expect(failed); };
+    // Availability is a filesystem question, not a library-membership one: a
+    // shader that reads is present even with no library card, and only an
+    // absent payload is reported.
+    lib::fs::create_directories(root);
+    const auto external = root / L"external.hlsl";
+    lib::write(external, "source");
+    expect(lib::assignment_problem(external, false, false) == nullptr);
+    expect(lib::assignment_problem({}, false, false) == nullptr);
+    expect(std::string(lib::assignment_problem(root / L"absent.hlsl", false, false)) == "Wallpaper file missing");
+    expect(std::string(lib::assignment_problem(root / L"absent.hlsl", true, true)) == "Wallpaper payload missing");
+    expect(std::string(lib::assignment_problem(root / L"absent.hlsl", true, false)) == "Wallpaper no longer bundled");
     const std::string id = "{01234567-1234-ABCD-9876-0123456789ab}", id2 = "{01234567-1234-ABCD-9876-0123456789ac}";
     expect(lib::scan(root).empty());
     expect(lib::valid_id(id));

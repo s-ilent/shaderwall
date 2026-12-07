@@ -171,6 +171,16 @@ struct Appearance {
     swtheme::Preferences& prefs = document.draft;
     swtheme::Preferences& saved = document.base;
     std::optional<std::string>& original = document.original;
+    bool& repair = document.repair;
+    std::string& warning = document.warning;
+    // The reference members alias this object's own document, so a copy would
+    // alias the source's document instead of copying its state. Nothing needs
+    // to copy an Appearance, and the compiler would otherwise allow it.
+    Appearance() = default;
+    Appearance(const Appearance&) = delete;
+    Appearance& operator=(const Appearance&) = delete;
+    Appearance(Appearance&&) = delete;
+    Appearance& operator=(Appearance&&) = delete;
     fs::path path;
     std::optional<swtheme::Preferences> applied;
     bool light = false, appliedLight = false;
@@ -193,9 +203,10 @@ struct Appearance {
         }
         path = custom ? fs::path(config.wstring() + L".appearance.toml") : swsettings::default_path().parent_path() / L"appearance.toml";
         // Load through the document so it owns the snapshot and the loaded flag.
-        // An unreadable file keeps the defaults and reports through warning,
-        // matching how the profile and screensaver documents behave.
+        // A rejected file keeps the defaults and flags repair; the footer names
+        // the file and offering Apply is what replaces it.
         document.load(sweditor::snapshot(path), [](const std::string& bytes, swtheme::Preferences& out) { out = swtheme::parse(bytes); });
+        if (document.repair) document.warning = "Invalid appearance settings: " + document.warning + ". Defaults shown; Apply replaces the file.";
         update(hwnd);
     }
     // Document-backed operations, so appearance has the same shape as the other
@@ -332,6 +343,9 @@ struct Editor {
     std::optional<fs::file_time_type> parameterStamp;
     Clock::time_point parameterPoll{};
     swparam::Schema parameterSchema;
+    // False while the shader is unresolved or its schema could not be read, so a
+    // parsed-and-empty schema is distinguishable from "we know nothing".
+    bool parameterSchemaKnown = false;
     std::string parameterError;
     std::string parameterNote;
     // Set when saved overrides had to be repaired for the current schema; the
@@ -523,6 +537,13 @@ struct Editor {
                 desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path())));
             else
                 desktop.load(bytes, [](const std::string& text, swmulti::Config& out) { out = swmulti::parse(text); });
+            if (desktop.repair) {
+                // The document kept a usable default draft. Say so, and let Apply
+                // replace the file, rather than presenting the defaults as the
+                // state that was saved.
+                desktop.warning = "Invalid wallpaper settings: " + desktop.warning + ". Defaults shown; Apply replaces the file.";
+                notices.active.detail = desktop.warning;
+            }
             status.clear();
         },
             "Could not load wallpaper settings.");
@@ -972,11 +993,21 @@ struct Editor {
     // Why an assignment shows no library card, for the picker's placeholder.
     // Never substitutes another shader: the saved value stays exactly as written
     // until the user picks a replacement.
-    const char* missing_reason(const swsettings::Settings& s) const noexcept {
+    const char* missing_reason(const swsettings::Settings& s, bool saver) const noexcept {
         if (s.shader.empty() || find_wallpaper(s) >= 0) return nullptr;
-        if (!swsettings::is_bundled(s.shader)) return "Wallpaper file missing";
-        // The catalogue lookup takes a view, so nothing allocates here.
-        return shaderCatalog.find(swsettings::bundled_id(s.shader)) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+        const bool bundled = swsettings::is_bundled(s.shader);
+        // A shader that resolves to a readable file is present even when it has
+        // no library card, so only a failed resolution or an absent payload is
+        // reported. Custom profiles and the screensaver resolve differently.
+        fs::path path;
+        try {
+            path = resolve(s, saver);
+        } catch (const std::exception&) {
+            if (!bundled) return "Wallpaper file missing";
+            // The catalogue lookup takes a view, so nothing allocates here.
+            return shaderCatalog.find(swsettings::bundled_id(s.shader)) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+        }
+        return swlibrary::assignment_problem(path, bundled, bundled && shaderCatalog.find(swsettings::bundled_id(s.shader)) != nullptr);
     }
     void error_details_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(480), swui::dp(260)), ImGuiCond_Appearing);
@@ -1211,6 +1242,7 @@ struct Editor {
                 parameterPath = p;
                 parameterStamp = nextStamp;
                 parameterSchema = {};
+                parameterSchemaKnown = false;
                 parameterExposure = false;
                 parameterError.clear();
                 parameterNote.clear();
@@ -1218,6 +1250,7 @@ struct Editor {
                 try {
                     if (!p.empty()) {
                         parameterSchema = swparam::file_schema(p);
+                        parameterSchemaKnown = true;
                         try {
                             parameterExposure = shader_source::exposure_supported(p);
                         } catch (const std::exception&) {
@@ -1242,9 +1275,11 @@ struct Editor {
         // Linked wallpapers let the schema change under a saved profile, so
         // reconcile before the controls pack a value the shader cannot accept.
         // The result stays in the caller's draft, which makes the repair an
-        // ordinary unsaved change the user reviews and applies.
+        // ordinary unsaved change the user reviews and applies. An unresolved or
+        // unreadable shader is not a shader without parameters, so its saved
+        // overrides are left exactly as written.
         {
-            auto reconciled = swparam::reconcile(parameterSchema, values);
+            auto reconciled = swparam::reconcile(parameterSchema, values, parameterSchemaKnown);
             if (reconciled.changed()) {
                 values = std::move(reconciled.values);
                 parameterNote = repaired_parameters(reconciled);
@@ -1263,7 +1298,7 @@ struct Editor {
         // An assignment naming a shader this install no longer ships still has to
         // draw: the row reports it and the context menu offers a replacement. The
         // saved value is never rewritten behind the user's back.
-        const char* missing = missing_reason(s);
+        const char* missing = missing_reason(s, saver);
         ImGui::BeginGroup();
         if (ImGui::GetContentRegionAvail().x >= swui::dp(170)) {
             swgallery::thumbnail_view(ImVec2(swui::dp(80), swui::dp(45)), appearance.colors(), [&](ImVec2 lo, ImVec2 hi) {
@@ -1789,17 +1824,21 @@ struct Editor {
         const bool desktop = scope == swscope::Scope::Desktop, saver = scope == swscope::Scope::Screensaver, theme = scope == swscope::Scope::Appearance;
         const bool modified = desktop ? dirty() : saver ? saver_dirty()
                                                         : theme && appearance_dirty();
+        // A rejected settings file keeps defaults and must say so. The repair
+        // state that enables Apply belongs to every editable scope, not only the
+        // screensaver.
+        const bool repairing = (desktop && this->desktop.repair) || (saver && saverRepair) || (theme && appearance.repair);
         const auto footer = swscope::footer(scope, notices.active, modified, desktop ? loaded : saver ? saverLoaded
                                                                                                       : theme,
-            desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, saver && saverRepair, desktop && modified && !sweditor::live_compatible(base, draft));
+            desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, repairing, desktop && modified && !sweditor::live_compatible(base, draft));
         std::string summary = footer.text;
         if (summary.empty() && scope == swscope::Scope::Library) summary = std::to_string(library.size()) + (library.size() == 1 ? " wallpaper" : " wallpapers");
         if (summary.empty() && scope == swscope::Scope::Diagnostics) {
             swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
             if (owner.valid()) summary = "ShaderWall running";
         }
-        const auto statusColor = error ? palette.error : modified || (saver && saverRepair) ? palette.warning
-                                                                                            : palette.muted;
+        const auto statusColor = error ? palette.error : modified || repairing ? palette.warning
+                                                                               : palette.muted;
         std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
         if (!notices.active.detail.empty()) actions.push_back(swui::button("Details", [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, "Show additional information about this message."));
         if (footer.controls) {

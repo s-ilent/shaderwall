@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace {
@@ -99,6 +100,52 @@ int main() {
         const auto toColour = authored("// @shaderwall param color speed 1 1 1 \"Speed\"\n");
         const auto dropped = swparam::reconcile(toColour, {{"speed", .5f}});
         test(dropped.dropped.size() == 1 && dropped.values.empty(), "dropped.dropped.size() == 1 && dropped.values.empty()");
+    }
+    // A shader that cannot be resolved or read supplies no schema at all. That is
+    // not a shader declaring no parameters, so a saved profile keeps its overrides
+    // instead of having them silently reported as dropped.
+    {
+        const swparam::Overrides saved{{"speed", .25f}, {"steps", int32_t(2)}};
+        const auto unknown = swparam::reconcile(swparam::Schema{}, saved, false);
+        test(!unknown.changed(), "an unknown schema reports no change");
+        test(swparam::same_overrides(unknown.values, saved), "an unknown schema preserves every saved override");
+        const auto knownEmpty = swparam::reconcile(swparam::Schema{}, saved);
+        test(knownEmpty.dropped.size() == 2 && knownEmpty.values.empty(), "a parsed schema with no parameters still drops overrides");
+    }
+    // A float override whose declared kind became int has no int32_t form when it
+    // is NaN, an infinity or outside the int32_t range. Casting one is undefined, so
+    // those are dropped through the same path as any other unconvertible value
+    // rather than clamped onto a bound the user never chose. The declared range is
+    // wide, so the conversion is the only step that can reject them.
+    {
+        const auto wide = authored("// @shaderwall param int steps 0 -1000000000 1000000000 \"Steps\"\n");
+        const float inf = std::numeric_limits<float>::infinity();
+        const struct {
+            float value;
+            const char* what;
+        } hostile[] = {
+            {std::numeric_limits<float>::quiet_NaN(), "NaN float override of an int parameter is dropped, not clamped"},
+            {inf, "+inf float override of an int parameter is dropped, not clamped"},
+            {-inf, "-inf float override of an int parameter is dropped, not clamped"},
+            {1e30f, "float above INT32_MAX is dropped, not clamped"},
+            {-1e30f, "float below INT32_MIN is dropped, not clamped"},
+        };
+        for (const auto& c : hostile) {
+            const auto r = swparam::reconcile(wide, {{"steps", c.value}});
+            test(r.dropped.size() == 1 && r.dropped[0] == "steps", c.what);
+            test(r.values.empty() && r.retyped.empty() && r.clamped.empty(), "an unrepresentable float keeps no value and reports no retype or clamp");
+        }
+        // The guard rejects only what cannot be represented: these still convert
+        // and are reported as a retype, never as a drop.
+        const float convertible[] = {2.0f, -3.0f};
+        for (float v : convertible) {
+            const auto r = swparam::reconcile(wide, {{"steps", v}});
+            test(r.dropped.empty() && r.retyped.size() == 1 && r.clamped.empty() && r.values.size() == 1, "a representable float override of an int parameter is kept as a retype");
+            test(std::get<int32_t>(r.values.front().second) == static_cast<int32_t>(v), "a representable float override converts to its truncated value");
+        }
+        // INT32_MIN itself is representable, so the guard must stop just below it.
+        const auto atMin = swparam::reconcile(wide, {{"steps", -2147483648.0f}});
+        test(atMin.dropped.empty() && atMin.values.size() == 1 && std::get<int32_t>(atMin.values.front().second) == -1000000000, "a float at INT32_MIN converts and is clamped into range");
     }
     // A label records which option the author chose, so reordering the declarations
     // keeps that choice. An index is only an ordinal and cannot express meaning;

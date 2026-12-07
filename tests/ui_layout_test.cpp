@@ -100,7 +100,12 @@ int main() {
                 check(result.controls == settings);
                 check(result.apply == (settings && available && (modified || fresh || repair)));
                 check(result.revert == (settings && modified));
-                check(result.text == (failed || !settings ? "message" : repair ? "The saved screensaver settings are invalid. Apply to replace them."
+                // A rejected document names its own file: the screensaver
+                // sentence must not stand in for a profile or appearance repair.
+                const char* repairText = scope == Scope::Screensaver ? "The saved screensaver settings are invalid. Apply to replace them."
+                    : scope == Scope::Appearance                     ? "The saved appearance settings are invalid. Apply to replace them."
+                                                                     : "The saved wallpaper settings are invalid. Apply to replace them.";
+                check(result.text == (failed || !settings ? "message" : repair ? repairText
                                              : modified                        ? (restart ? u8"Unsaved changes · Restart required" : "Unsaved changes")
                                              : fresh                           ? "Apply to create the profile."
                                                                                : "message"));

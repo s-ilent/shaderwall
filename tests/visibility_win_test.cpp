@@ -52,7 +52,7 @@ int wmain(int argc, wchar_t** argv) {
     fs::create_directories(library / L"steamapps" / L"common" / L"Not Installed");
     {
         std::ofstream out(steam / L"steamapps" / L"libraryfolders.vdf");
-        out << "libraryfolders { 0 { path \"" << swutf8::path(library) << "\" } }";
+        out << "libraryfolders { 0 { path \"" << swutf8::generic(library) << "\" } }";
         assert(out.good());
     }
     {

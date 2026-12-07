@@ -26,6 +26,13 @@ int main(int argc, char** argv) {
     expect(swutf8::path(lib::fs::path(u8"\u661f\U0001f30c.hlsl")) == unicode);
     expect(swutf8::bytes({}).empty());
     expect(swutf8::path(lib::fs::path{}) == "");
+    // The two conversions are deliberately different. path() returns the stored
+    // separators, so a path written with a backslash keeps it; generic() always
+    // reports forward slashes for text another program parses. On Windows a '/'
+    // is already a separator, so that spelling is the one that distinguishes them.
+    const lib::fs::path native("mixed\\dir");
+    expect(swutf8::path(native) == "mixed\\dir");
+    expect(swutf8::generic(native) == "mixed/dir");
     const auto external = root / L"external.hlsl";
     lib::write(external, "source");
     expect(lib::assignment_problem(external, false, false) == nullptr);

@@ -354,7 +354,7 @@ struct Output {
         resolution.reset(settings.scale, attached);
         paused = true;
         reserved = false;
-        std::print("Attached {} ({}, {})\n", swcon::narrow(label), swcon::narrow(monitor.name), swcolor::hdr_surface(renderer->surface) ? "HDR" : "SDR");
+        std::print("Attached {} ({}, {})\n", swcon::narrow(label), swcon::narrow(monitor.name), swcolor::hdr_surface(swops::surface(*renderer)) ? "HDR" : "SDR");
     }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
@@ -1212,10 +1212,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                      << "Active shader: " << swutf8::path(p->path) << "\n";
                 text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->effective_fps()) << " | Configured FPS: " << p->settings.fps << "\n";
                 p->diagnosticPresents = 0;
-                if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (p->renderer->graph ? "ineligible (multipass)" : swops::cadence(*p->renderer).renderOnce ? "ineligible (static)"
-                                                                                                                                                              : !p->budget.enabled()                                                           ? "inactive (no GPU budget)"
-                                                                                                                                                              : p->resolution.blocked                                                          ? "disabled after failure"
-                                                                                                                                                                                                                                               : "enabled")
+                if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (swops::has_graph(*p->renderer) ? "ineligible (multipass)" : swops::cadence(*p->renderer).renderOnce ? "ineligible (static)"
+                                                                                                                                                              : !p->budget.enabled()                                                                       ? "inactive (no GPU budget)"
+                                                                                                                                                              : p->resolution.blocked                                                                      ? "disabled after failure"
+                                                                                                                                                                                                                                                           : "enabled")
                                                                                                                                                     : "off")
                                       << "\n"
                                       << swops::width(*p->renderer) << " x " << swops::height(*p->renderer) << (swcolor::hdr_surface(swops::surface(*p->renderer)) ? " HDR" : " SDR") << " | " << (swops::cadence(*p->renderer).renderOnce && !opts.continuous ? "static" : "animated") << "\n";
@@ -1230,9 +1230,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                      << "\n";
                 if (p->renderer && p->settings.adaptiveResolution) {
                     text << "Resolution policy: effective scale " << p->resolution.current << " | expensive samples " << p->resolution.expensive << " | cheap samples " << p->resolution.cheap << " | budget " << p->budget.limit << " ms/s | target " << p->effective_fps() << " FPS\n";
-                    if (p->renderer->timing)
-                        text << "Timing ring: " << (swops::timing_valid(*p->renderer) ? "valid" : "invalid") << " | pending " << p->renderer->timing->pending() << " | skipped " << p->renderer->timing->skipped << " | rejected " << p->renderer->timing->rejected << "\n";
-                    else
+                    if (swops::has_timing(*p->renderer)) {
+                        const auto counters = swops::timing_counters(*p->renderer);
+                        text << "Timing ring: " << (swops::timing_valid(*p->renderer) ? "valid" : "invalid") << " | pending " << counters.pending << " | skipped " << counters.skipped << " | rejected " << counters.rejected << "\n";
+                    } else
                         text << "Timing ring: absent\n";
                     if (p->budget.sampled)
                         text << "Estimated full-rate demand: " << p->budget.estimate * p->effective_fps() << " ms/s\n";

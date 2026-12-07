@@ -48,19 +48,29 @@ struct Entry {
 struct Snapshot {
     std::vector<Entry> order;
     bool complete = false;
-    void collect() {
+    // Only windows above the wallpaper root can cover it, so the walk starts at the root and
+    // moves toward the top of the Z order. Scanning the whole desktop from the top required the
+    // root to appear within a fixed prefix of the Z order, and a desktop with more top-level
+    // windows than that prefix reported "not covered" forever, so the occlusion pause never
+    // engaged. The bound is defensive only: it guards against a corrupt or cycling Z order.
+    bool collect(HWND root) {
         order.clear();
         complete = false;
+        if (!root || !IsWindow(root)) return false;
+        static constexpr std::size_t maxAbove = 8192;
         std::unordered_set<HWND> seen;
-        HWND w = GetTopWindow(nullptr);
-        // Bounded Z-order walk: abort if windows disappear/repeat or the list is too long.
-        for (; w && order.size() < 512; w = GetWindow(w, GW_HWNDNEXT)) {
-            if (!IsWindow(w) || !seen.insert(w).second) return;
+        std::size_t count = 0;
+        for (HWND w = GetWindow(root, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV)) {
+            if (++count > maxAbove) return false;
+            if (!IsWindow(w) || !seen.insert(w).second) return false;
             Rect r{};
-            bool eligible = opaque_candidate(w, r);
+            const bool eligible = opaque_candidate(w, r);
             order.push_back({w, eligible, r});
         }
-        complete = !w;
+        // The root terminates the coverage walk below.
+        order.push_back({root, false, {}});
+        complete = true;
+        return true;
     }
     bool covered(HWND root, Rect area) const {
         if (!complete || !root) return false;
@@ -79,19 +89,20 @@ inline bool covered(HWND wallpaper, RECT area) {
         RECT area;
         bool value;
     };
-    static Snapshot snapshot;
     static std::vector<Cached> cache;
     static Clock::time_point next{};
-    auto now = Clock::now();
+    const auto now = Clock::now();
     if (now >= next) {
-        snapshot.collect();
+        // Each root is walked at most once per window, so the 250 ms cache still bounds the work.
         cache.clear();
         next = now + std::chrono::milliseconds(250);
     }
-    HWND root = GetAncestor(wallpaper, GA_ROOT);
+    const HWND root = GetAncestor(wallpaper, GA_ROOT);
+    if (!root) return false;
     for (const auto& c : cache)
         if (c.root == root && EqualRect(&c.area, &area)) return c.value;
-    bool value = snapshot.covered(root, rect(area));
+    Snapshot snapshot;
+    const bool value = snapshot.collect(root) && snapshot.covered(root, rect(area));
     if (cache.size() < 64) cache.push_back({root, area, value});
     return value;
 }

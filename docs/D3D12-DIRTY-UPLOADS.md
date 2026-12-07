@@ -90,3 +90,28 @@ single runs showed about a 3% submission improvement on the recording path and
 no improvement on the replay path, well inside noise. No performance claim is
 made and the optimization is not accepted until the A/B run happens with an idle
 GPU.
+
+## Removed after measurement
+
+The optimization was removed from the code at the direction that it be retained
+only where measurements justify it. The results above are kept as the record.
+
+Submission microseconds per frame, medians, aurora 20 FPS:
+
+| Workload | reference | dirty | result |
+| --- | --- | --- | --- |
+| preview, single pass | 158.4 | 161.1 | 1.7% slower |
+| desktop, single pass | 0.199 ms | 0.158 ms | 20% faster |
+| desktop, five-pass graph, DXBC | 0.181 ms | 0.212 ms | 17% slower, GPU also higher |
+| desktop, five-pass graph, DXIL | 0.273 ms | 0.247 ms | 10% faster |
+
+Logical stores fell by 92 percent in every case, from 55680 to 4480 bytes on a
+600 block workload, so the store reduction was real but did not map to a
+consistent time reduction. The five-pass graph, which writes the most constant
+data and should favour the approach most, regressed on DXBC and improved on
+DXIL, so the effect is not a property of the optimization but of the surrounding
+code generation and cache behaviour.
+
+With no consistent benefit, the wrapper, the experiment switch and the build
+targets were removed rather than carried as permanent complexity. The constant
+writers returned to `NativeLayout::write` and `GraphLayout::write`.

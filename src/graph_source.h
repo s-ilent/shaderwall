@@ -17,7 +17,7 @@
 //     pass A
 //     // @shaderwall channel 0 buffer B mipmap clamp
 //     <HLSL body>
-//     pass image
+//     image          (the image pass takes no buffer name and no 'pass' keyword)
 //     // @shaderwall channel 0 buffer A linear clamp
 //     <HLSL body>
 //

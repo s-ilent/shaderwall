@@ -5,6 +5,7 @@
 #include "cli.h"
 #include "console_output.h"
 #include "backend_pool.h"
+#include "batch_session.h"
 #include "renderer_error.h"
 #include "utf8_path.h"
 #include <print>
@@ -508,18 +509,19 @@ inline int run(swmulti::Config config, const Options& opts) {
     std::vector<Output*> owners;
     handles.reserve(swmulti::maxOutputs + 2);
     owners.reserve(swmulti::maxOutputs);
+    // Counters exist for both backends so the report below needs no backend branch. Only the
+    // Direct3D 12 build can form a batch, so the switch and the pending storage stay guarded.
+    const bool batchEnabled = swbatch::enabled();
+    uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
+    std::size_t batchMax = 0;
+    double batchExecuteUs = 0, batchSignalUs = 0;
 #ifdef SW_D3D12_EXPERIMENT
-    wchar_t batchOption[2]{};
-    const bool batchEnabled = GetEnvironmentVariableW(L"SHADERWALL_D3D12_BATCH", batchOption, 2) == 1 && batchOption[0] == L'1';
     struct PendingBatch {
         Output* output = nullptr;
         MultiRenderer::BatchItem item;
         Clock::time_point at{};
     };
     std::array<PendingBatch, swmulti::maxOutputs> pendingBatch{};
-    uint64_t batchCalls = 0, batchFrames = 0, batchSingletons = 0;
-    std::size_t batchMax = 0;
-    double batchExecuteUs = 0, batchSignalUs = 0;
 #endif
     auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
         auto p = std::make_unique<Output>();
@@ -1201,13 +1203,13 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
-#ifdef SW_D3D12_EXPERIMENT
     if (batchEnabled) {
         const double calls = batchCalls ? double(batchCalls) : 1.;
         std::cout << "D3D12 batch: calls=" << batchCalls << " frames=" << batchFrames
                   << " singleton=" << batchSingletons << " max=" << batchMax
                   << " execute_us/call=" << batchExecuteUs / calls << " signal_us/call=" << batchSignalUs / calls << '\n';
     }
+#ifdef SW_D3D12_EXPERIMENT
     for (auto& p : outputs)
         if (p->renderer && gpu_healthy(*p->renderer->shared)) p->renderer->verify_debug();
 #endif

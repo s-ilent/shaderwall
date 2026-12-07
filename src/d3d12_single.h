@@ -530,6 +530,14 @@ struct SingleRenderer {
             auto nextValues = swparam::pack_overrides(nextSchema, overrides);
             collect_completed();
             swbench::graph(package);
+            // The package holds compiled bytecode only, so the pass sources come from the graph
+            // source itself and are paired with pass-N.bin by the comparison tool.
+            if (shader.type == shader_source::Kind::Graph) {
+                try {
+                    swbench::graph_source(swg::parse_source(shader.source));
+                } catch (const std::exception&) {
+                }
+            }
             auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(), &shared->graphs);
             const auto& b = next->bindings;
             const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
@@ -605,9 +613,13 @@ struct SingleRenderer {
             swbench::record("adapter.txt", adapter);
             swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
             swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
-            swbench::record("wrapped-4.hlsl", wrappedPixel);
+            // A graph records its own per-pass sources; only the single-pass path has a wrapped
+            // pixel source here, and writing an empty one would conflict with it.
+            if (!wrappedPixel.empty()) swbench::record("wrapped-4.hlsl", wrappedPixel);
             swbench::record("vertex.bin", vertex);
-            swbench::record("pass-4.bin", pixel);
+            // A graph has no single pixel program: its passes are recorded individually by the
+            // graph recorder, so an empty fallback here would conflict with pass-4.bin.
+            if (!pixel.empty()) swbench::record("pass-4.bin", pixel);
         }
         if (shared->poisoned) throw std::runtime_error("D3D12 adapter queue invalidated");
         const auto start = Clock::now();

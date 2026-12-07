@@ -43,6 +43,13 @@ inline void vertex(const void* bytes, size_t size) {
 inline void pixel(std::string_view bytes) {
     if (active) record("pass-4.bin", bytes);
 }
+// Compiled bytecode alone cannot name the source that produced each pass, so the parsed source
+// bodies are recorded under the names the comparison tool pairs with pass-N.bin.
+template <class Source>
+void graph_source(const Source& src) {
+    if (!active) return;
+    for (const auto& p : src.passes) record("wrapped-" + std::to_string(p.id) + ".hlsl", p.body);
+}
 template <class Package>
 void graph(const Package& package) {
     if (!active) return;

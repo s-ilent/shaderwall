@@ -437,6 +437,14 @@ struct Renderer {
             // A native graph source arrives already compiled into the same
             // package shape, so both kinds share one executor path.
             const swp::Package parsed = shader.type == shader_source::Kind::Package ? swp::parse(shader.source) : shader.graphPackage;
+            swbench::graph(parsed);
+            pixelBytes.clear();
+            if (shader.type == shader_source::Kind::Graph) {
+                try {
+                    swbench::graph_source(swg::parse_source(shader.source));
+                } catch (const std::exception&) {
+                }
+            }
             auto packed = swparam::pack_overrides(parsed.schema, values);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
             swparam::NativeInputs nextInputs(dev.Get(), parsed.schema, candidate->usesParameters, candidate->usesCursor);
@@ -548,7 +556,7 @@ struct Renderer {
             swbench::record("adapter.txt", adapter);
             swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
             swbench::record("vertex.bin", vertexBytes);
-            swbench::record("pass-4.bin", pixelBytes);
+            if (!pixelBytes.empty()) swbench::record("pass-4.bin", pixelBytes);
         }
         auto start = submit ? Clock::now() : Clock::time_point{};
         render(data, phase);

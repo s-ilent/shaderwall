@@ -1,5 +1,6 @@
 #pragma once
 #include "d3d12_graph_texture.h"
+#include "d3d12_dirty_upload_win.h"
 #include "shader_container.h"
 #include "d3d12_pipeline.h"
 #ifdef SW_DXC_EXPERIMENT
@@ -159,6 +160,9 @@ class Graph12 {
     }
 
   public:
+    // Exposed so the native validator can drive and read the upload counters. It holds no state
+    // that other code depends on, and the writer it fronts is unchanged.
+    GraphUploads constantUploads{upload_option(L"SHADERWALL_D3D12_DIRTY_UPLOADS"), upload_option(L"SHADERWALL_D3D12_UPLOAD_STATS")};
     swgraph::Binding bindings{};
     std::array<bool, 5> ids{};
 #ifdef SW_DXC_EXPERIMENT
@@ -265,8 +269,10 @@ class Graph12 {
         require(upload->Map(0, &noRead, &raw), "D3D12 graph constants map");
         mapped = static_cast<unsigned char*>(raw);
         std::memset(mapped, 0, GraphLayout::bytes);
+        constantUploads.bind(mapped);
     }
     ~Graph12() {
+        report_uploads("graph", constantUploads.traffic, constantUploads.dirty_enabled());
         if (mapped) upload->Unmap(0, nullptr);
     }
     Graph12(const Graph12&) = delete;
@@ -365,12 +371,12 @@ class Graph12 {
             data.w = float(x);
             data.h = float(y);
             const auto passCursor = swparam::pass_cursor(cursor, w, h, x, y);
-            GraphLayout::write(mapped, slot, p.id, 0, &data, sizeof(data));
-            GraphLayout::write(mapped, slot, p.id, 1, date, sizeof(date));
-            GraphLayout::write(mapped, slot, p.id, 2, &channels, sizeof(channels));
-            GraphLayout::write(mapped, slot, p.id, 3, values.data(), values.size() * sizeof(swparam::Slot));
-            GraphLayout::write(mapped, slot, p.id, 4, &passCursor, sizeof(passCursor));
-            GraphLayout::write(mapped, slot, p.id, 5, &display, sizeof(display));
+            constantUploads.write(mapped, slot, p.id, 0, &data, sizeof(data));
+            constantUploads.write(mapped, slot, p.id, 1, date, sizeof(date));
+            constantUploads.write(mapped, slot, p.id, 2, &channels, sizeof(channels));
+            constantUploads.write(mapped, slot, p.id, 3, values.data(), values.size() * sizeof(swparam::Slot));
+            constantUploads.write(mapped, slot, p.id, 4, &passCursor, sizeof(passCursor));
+            constantUploads.write(mapped, slot, p.id, 5, &display, sizeof(display));
             if (dest) graph_transition(list, dest->texture.Get(), 0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
             ID3D12DescriptorHeap* heaps[]{descriptors.heap.Get(), samplers.heap.Get()};
             list->SetDescriptorHeaps(2, heaps);

@@ -6,6 +6,7 @@
 #include "d3d12_timing.h"
 #include "shader_container.h"
 #include "d3d12_native_layout.h"
+#include "d3d12_dirty_upload_win.h"
 #include "d3d12_frame_leases.h"
 #include "d3d12_lut.h"
 #include "d3d12_graph.h"
@@ -215,6 +216,8 @@ struct SingleRenderer {
     unsigned lutBakes = 0;
     ComPtr<ID3D12Resource> upload;
     unsigned char* mapped = nullptr;
+    NativeUploads constantUploads{upload_option(L"SHADERWALL_D3D12_DIRTY_UPLOADS"),
+        upload_option(L"SHADERWALL_D3D12_UPLOAD_STATS")};
     const std::string& vertex;
     std::string pixel;
     swparam::Schema schema;
@@ -258,6 +261,7 @@ struct SingleRenderer {
         require(upload->Map(0, &noRead, &ptr), "D3D12 native constants map");
         mapped = static_cast<unsigned char*>(ptr);
         std::memset(mapped, 0, NativeLayout::bytes);
+        constantUploads.bind(mapped);
         std::wcout << L"D3D12 experimental adapter: " << desc.Description << L'\n';
     }
     ~SingleRenderer() {
@@ -270,6 +274,7 @@ struct SingleRenderer {
         if (replayEnabled && (replayRecords || replayHits || replayFallbacks))
             std::cout << "D3D12 replay: recorded=" << replayRecords << " reused=" << replayHits
                       << " fallback=" << replayFallbacks << '\n';
+        report_uploads("native", constantUploads.traffic, constantUploads.dirty_enabled());
         if (mapped) upload->Unmap(0, nullptr);
         composition.reset();
     }
@@ -646,7 +651,7 @@ struct SingleRenderer {
             date[2] = float(t.wDay);
             date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
         }
-        NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
+        constantUploads.write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
     }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
         // The comparison tool expects the whole bytecode identity set in every non-idle phase, not

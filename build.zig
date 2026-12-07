@@ -154,9 +154,20 @@ pub fn build(b: *std.Build) void {
             .extra_libs = &.{"d3d12"},
         });
         testProgram(b, target, optimize, .{
+            .name = "d3d12_dirty_upload_test",
+            .out_name = "d3d12_dirty_upload_test.exe",
+            .sources = &.{"tests/d3d12_dirty_upload_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
             .name = "d3d12_native_layout_test",
             .out_name = "d3d12_native_layout_test.exe",
             .sources = &.{"tests/d3d12_native_layout_test.cpp"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_dirty_native_test",
+            .out_name = "d3d12_dirty_native_test.exe",
+            .sources = &.{"tests/d3d12_dirty_native_test.cpp"},
+            .extra_libs = &.{"d3d12"},
         });
         testProgram(b, target, optimize, .{
             .name = "d3d12_frame_leases_test",
@@ -213,6 +224,13 @@ pub fn build(b: *std.Build) void {
             .name = "d3d12_replay_dxc_test",
             .out_name = "d3d12_replay_dxc_test.exe",
             .sources = &.{"tests/d3d12_replay_test.cpp"},
+            .flags = &.{"-DSW_DXC_EXPERIMENT"},
+            .extra_libs = &.{"d3d12"},
+        });
+        testProgram(b, target, optimize, .{
+            .name = "d3d12_dirty_dxc_test",
+            .out_name = "d3d12_dirty_dxc_test.exe",
+            .sources = &.{"tests/d3d12_dirty_native_test.cpp"},
             .flags = &.{"-DSW_DXC_EXPERIMENT"},
             .extra_libs = &.{"d3d12"},
         });

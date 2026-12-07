@@ -343,12 +343,18 @@ struct SingleRenderer {
         auto next = swcolor::shader_info(d);
         next.padding[1] = displayInfo.padding[1];
         next.encoding = swcolor::surface_encoding(surface);
-        if (swcolor::same_info(next, displayInfo)) return;
+        if (swcolor::same_info(next, displayInfo) && surfaceLogged) return;
         auto nextLut = acquire_lut(next, bindings);
         displayInfo = next;
         lut = std::move(nextLut);
         cadence.presented = false;
+        // Print once per transport change. This is the only place the requested versus effective
+        // surface, retained format, configured colour space and luminance level are all known.
+        surfaceLogged = true;
+        std::cout << "D3D12 surface: " << chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits) << '\n';
     }
+    std::string surface_diagnostics() const { return chain->diagnostics(displayInfo.whiteNits, displayInfo.peakNits); }
+    bool surfaceLogged = false;
     bool presentation_changed(const swcolor::Presentation& target) const noexcept { return target.format() != requestedSurface; }
     // Stage shader state without creating a second composition target. Surface
     // replacement remains a controlled drain; ordinary shader loads never wait.

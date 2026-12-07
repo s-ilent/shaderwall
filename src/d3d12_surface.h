@@ -3,14 +3,38 @@
 #include <d2d1.h>
 #include <dcomp.h>
 #include <array>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 
 namespace sw12 {
+inline const char* surface_name(swcolor::SurfaceFormat f) {
+    switch (f) {
+    case swcolor::SurfaceFormat::SDR8: return "SDR8";
+    case swcolor::SurfaceFormat::SDR10: return "SDR10";
+    case swcolor::SurfaceFormat::LinearSDR16: return "LinearSDR16";
+    case swcolor::SurfaceFormat::ScRGB16: return "ScRGB16";
+    case swcolor::SurfaceFormat::PQ10: return "PQ10";
+    }
+    return "unknown";
+}
+inline const char* space_name(DXGI_COLOR_SPACE_TYPE s) {
+    switch (s) {
+    case DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709: return "RGB_FULL_G22_NONE_P709";
+    case DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709: return "RGB_FULL_G10_NONE_P709";
+    case DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020: return "RGB_FULL_G2084_NONE_P2020";
+    default: return "other";
+    }
+}
 // Each output owns its own swapchain, RTVs and latency reservation. The Device must outlive the
 // Surface: the destructor drains GPU work recorded through retire(), so it needs the fence.
 struct Surface {
     using Format = swcolor::SurfaceFormat;
     static constexpr UINT count = 2;
+    // DXGI has no getter for the configured colour space, so it is recorded where it is set.
+    // Without this the only evidence of the HDR transport would be the swapchain format.
+    DXGI_COLOR_SPACE_TYPE colourSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    bool pqRefused = false;
     // Requested and actual are separate so a refused PQ request stays visible: presentation_changed
     // style comparisons need the request, and surface_attempt needs to know what was obtained.
     Device* owner;
@@ -45,12 +69,17 @@ struct Surface {
             if (actual == Format::PQ10) {
                 if (FAILED(hr) && !swhdr::unsupported_pq(hr)) require(hr, "D3D12 PQ composition");
                 if (FAILED(hr) || !swhdr::configure_pq(candidate.Get())) {
+                    pqRefused = true;
                     actual = Format::ScRGB16;
                     continue;
                 }
+                colourSpace = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
             } else {
                 require(hr, "D3D12 composition swapchain");
-                if (swcolor::fp16_surface(actual)) swhdr::configure(candidate.Get());
+                if (swcolor::fp16_surface(actual)) {
+                    swhdr::configure(candidate.Get());
+                    colourSpace = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+                }
             }
             require(candidate.As(&swap), "D3D12 swapchain3");
             // A silent format substitution would invalidate the encoding the shader writes.
@@ -92,6 +121,22 @@ struct Surface {
             }
         }
         if (ready) CloseHandle(ready);
+    }
+    // One line of transport evidence: what was requested, what the compositor actually gave back,
+    // the retained DXGI format, the configured colour space, and why a request changed. DXGI has no
+    // getter for the colour space, so it is recorded where it is set.
+    std::string diagnostics(float whiteNits = 0, float peakNits = 0) const {
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        UINT latency = 0;
+        const bool haveDesc = swap && SUCCEEDED(swap->GetDesc1(&desc));
+        if (swap) swap->GetMaximumFrameLatency(&latency);
+        std::ostringstream out;
+        out << "requested=" << surface_name(requested) << " effective=" << surface_name(actual) << " format=" << (haveDesc ? unsigned(desc.Format) : 0u)
+            << " alpha=" << (haveDesc ? unsigned(desc.AlphaMode) : 0u) << " buffers=" << (haveDesc ? desc.BufferCount : 0u) << " latency=" << latency
+            << " colourspace=" << space_name(colourSpace) << " whiteNits=" << whiteNits << " peakNits=" << peakNits
+            << " fallback=" << (pqRefused ? "packed-PQ-refused->ScRGB16" : requested != actual ? "request-changed"
+                                                                                               : "none");
+        return out.str();
     }
     // Record the fence value covering the last submission that wrote these buffers.
     void retire(uint64_t value) {

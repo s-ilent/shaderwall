@@ -547,6 +547,11 @@ int wmain(int argc, wchar_t** argv) {
             results.shaderPath = fs::absolute(path).u8string();
             results.foregroundPause = pause;
             results.surface = r->surface;
+#ifdef SW_D3D12_EXPERIMENT
+            // Record the transport in the benchmark identity so a measurement can be attributed to
+            // a concrete format and colour space rather than to a requested mode.
+            results.transport = r->surface_diagnostics();
+#endif
             const auto benchmarkRequest = r->requestedSurface;
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;

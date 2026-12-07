@@ -65,11 +65,19 @@ recursive with no depth limit. Measured with a crafted catalogue whose
 | 60 000 | process dies with `STACK_OVERFLOW` (0xC00000FD) |
 
 The crash is not catchable, and the runtime's error text also embeds the whole
-offending expression. ShaderWall therefore loads catalogues only from its own
-installed `locales` folder, which a release process populates from assets
-validated offline with `msgfmt`. No downloaded or user-supplied catalogue is
-loaded. This is a real restriction: if catalogue distribution ever becomes
-user-driven, this must be bounded upstream before that change ships.
+offending expression. The pinned source is **not** patched. The trade-off was
+reviewed and accepted, because ShaderWall is the authoritative distributor of its
+translations: contributions arrive by GitHub pull request, are reviewed and are
+compiled into the official distribution, so a catalogue is a trusted asset rather
+than untrusted input. The defence is the distribution process, not a local
+runtime change.
+
+That process is enforced rather than assumed. `validate_locale.cmd` loads every
+catalogue in `locales` through this same runtime and fails the gate on any parse
+or plural formula error, and it refuses a `.mo` with no `.po` source beside it so
+a reviewer can reproduce and diff it. Packaging runs through the release gate, so
+an unvalidated catalogue cannot ship. If a catalogue could ever arrive from
+outside that process, the upstream fix must be adopted before the change ships.
 
 ## Build and packaging
 
@@ -193,6 +201,14 @@ Not covered by automation: rendered text in any language other than English,
 glyph coverage and CJK fallback faces, RTL shaping, and clipping of longer
 translations. The page export comparison runs in English only and is a regression
 check, not a translation review.
+
+## Upstream
+
+The recursion defect is filed as a standalone report at
+`third_party/dp_intl/UPSTREAM-REPORT.md`, beside the vendored source rather
+than in the shipped documentation, with the reproducer, the measured
+thresholds and a suggested bound. It belongs to
+upstream, so no patched runtime is maintained here and the pin stays exact.
 
 ## Next steps
 

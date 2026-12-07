@@ -18,6 +18,14 @@ build\validation\locale_test.exe "%SCRATCH%" || exit /b 1
 rem Preference persistence, manifest discovery and resolution rules. No window,
 rem no desktop interaction and no global locale change.
 build\validation\language_model_test.exe "%SCRATCH%\work" tests\locale || exit /b 1
+rem Every catalogue must load through the runtime that will read it, and must
+rem keep its .po source so a reviewer can reproduce and diff it. The fixtures
+rem always run; locales\ is checked only once product translations exist, so
+rem packaging cannot ship a catalogue nobody validated.
+build\validation\locale_catalog_check.exe tests\locale || exit /b 1
+if exist locales (
+  build\validation\locale_catalog_check.exe locales || exit /b 1
+)
 rem A committed fixture that no longer matches its .po source is drift.
 "%SHADERWALL_PYTHON%" tools\locale_fixtures.py check || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_locale_fixtures.py || exit /b 1

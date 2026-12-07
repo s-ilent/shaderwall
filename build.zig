@@ -281,6 +281,14 @@ pub fn build(b: *std.Build) void {
         .sources = &.{"tests/language_model_test.cpp"},
         .intl = true,
     });
+    // Catalogue preflight: every shipped catalogue must load through the parser
+    // that reads it, which needs no authoring tool on the build machine.
+    testProgram(b, target, optimize, .{
+        .name = "locale_catalog_check",
+        .out_name = "locale_catalog_check.exe",
+        .sources = &.{"tests/locale_catalog_check.cpp"},
+        .intl = true,
+    });
     testProgram(b, target, optimize, .{
         .name = "saver-integration",
         .out_name = "saver-test.scr",

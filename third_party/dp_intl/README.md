@@ -37,13 +37,21 @@ update the pin above, and run `verify --full`. Catalogue handling is
 security-sensitive: re-run the hostile-input checks in
 `docs/LOCALISATION-FOUNDATION.md` before accepting a new pin.
 
-## Known limitation
+## Known limitation, and why the source stays unmodified
 
 dp_intl compiles the `Plural-Forms` expression recursively and imposes no
-expression depth limit, so a hostile catalogue with a deeply nested plural
-expression overflows the stack (measured: fails above roughly 50 000 nested
-parentheses while compiling the header). The crash is not catchable. ShaderWall
-therefore only loads catalogues from its own installed `locales` directory,
-which is populated by a release process that validates them with `msgfmt`
-offline. Once upstream bounds the depth this adapter's contract can be
-relaxed. See `tools/locale_catalogs.py`.
+expression depth limit, so a catalogue with a deeply nested plural expression
+overflows the stack. Measured: 20 000 nested parentheses load, 60 000 terminate
+the process with `STACK_OVERFLOW`, and the crash is not catchable. Expression
+error messages also embed the whole offending text.
+
+This is an upstream defect, reported in
+[`UPSTREAM-REPORT.md`](UPSTREAM-REPORT.md).
+ShaderWall does not patch it. The mitigation is distribution rather than code:
+ShaderWall is the sole distributor of its translations, contributions arrive by
+pull request, and `validate_locale.cmd` loads every catalogue through this
+runtime before packaging. A catalogue that cannot be loaded fails the gate rather
+than shipping.
+
+If catalogue distribution ever becomes user-driven, adopt the upstream fix rather
+than carrying a patch here.

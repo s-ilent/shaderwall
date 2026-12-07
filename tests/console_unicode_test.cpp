@@ -38,12 +38,18 @@ int main() {
                                     "\xE4\xB8\xAD\xE6\x96\x87 "
                                     "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4";
     expect(swcon::narrow(L"\u65e5\u672c\u8a9e \u4e2d\u6587 \ud55c\uad6d\uc5b4") == cjkExpected);
-    // --- non-BMP, including emoji, with text after it ---
+    // --- supplementary plane, with text after it ---
+    // U+2B50 is BMP and only three UTF-8 bytes; U+1F30C is supplementary and is
+    // a surrogate pair in UTF-16. Testing the star alone once hid a defect.
+    expect(static_cast<unsigned long>(L'\u2B50') <= 0xFFFFul);  // U+2B50 is BMP
+    expect(sizeof(wchar_t) != 2 || L"\U0001F30C"[0] >= 0xD800); // U+1F30C is a surrogate pair
+    expect(sizeof(wchar_t) != 2 || L"\U0001F30C"[0] <= 0xDBFF); // high surrogate
+    expect(sizeof(wchar_t) != 2 || L"\U0001F30C"[1] >= 0xDC00); // low surrogate
     const std::wstring nonBmp = L"C:\\tmp\\\u2B50\\dir\\\U0001F30C.toml tail-after";
     const std::string nonBmpUtf8 = swcon::narrow(nonBmp);
-    expect(nonBmpUtf8.find("\xE2\xAD\x90") != std::string::npos);     // U+2B50
-    expect(nonBmpUtf8.find("\xF0\x9F\x8C\x8C") != std::string::npos); // U+1F30C
-    expect(nonBmpUtf8.find("tail-after") != std::string::npos);       // survives the non-BMP run
+    expect(nonBmpUtf8.find("\xE2\xAD\x90") != std::string::npos);     // U+2B50, 3 bytes
+    expect(nonBmpUtf8.find("\xF0\x9F\x8C\x8C") != std::string::npos); // U+1F30C, 4 bytes
+    expect(nonBmpUtf8.find("tail-after") != std::string::npos);       // survives the supplementary run
     expect(nonBmpUtf8.rfind("tail-after") == nonBmpUtf8.size() - 10);
     // --- empty input stays empty ---
     expect(swcon::narrow(L"").empty());

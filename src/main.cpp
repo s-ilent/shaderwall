@@ -230,17 +230,9 @@ static bool covered(const Monitor& monitor) {
 #include "renderer.h"
 #include "renderer_ops.h"
 #include "cursor_win.h"
-#ifdef SW_D3D12_EXPERIMENT
-#include "d3d12_single.h"
-#include "d3d12_backend_check.h"
-#endif
 #include "multi_controller.h"
 #include "version.h"
-#ifdef SW_D3D12_EXPERIMENT
-using SingleOutputRenderer = sw12::SingleRenderer;
-#else
-using SingleOutputRenderer = Renderer;
-#endif
+using swbackend::SingleOutputRenderer;
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc == 2 && std::wstring(argv[1]) == L"--version") {
@@ -291,10 +283,8 @@ int wmain(int argc, wchar_t** argv) {
         bool recoveryOverride = false;
         int seconds = 0;
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
-#ifdef SW_D3D12_EXPERIMENT
         bool d3d12Debug = false;
         double removeAfterSeconds = 0;
-#endif
         int repeats = 0, phaseSeconds = 60, warmup = 15;
         fs::path prefix;
         for (int i = 1; i < argc; ++i) {
@@ -327,12 +317,10 @@ int wmain(int argc, wchar_t** argv) {
                 settings.pauseGpu = a == L"--pause-gpu";
             else if (a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen")
                 settings.pauseFullscreen = a == L"--pause-fullscreen";
-#ifdef SW_D3D12_EXPERIMENT
             else if (a == L"--d3d12-debug")
                 d3d12Debug = true;
             else if (a == L"--d3d12-remove-device-after" && i + 1 < argc)
                 removeAfterSeconds = _wtof(argv[++i]);
-#endif
             else if (a == L"--stats")
                 stats = true;
             else if (a == L"--continuous")
@@ -925,9 +913,7 @@ int wmain(int argc, wchar_t** argv) {
 #endif
                     if (gamePause.reasons(now)) continue;
                     if (benchmark && now - phaseStart >= std::chrono::seconds(phaseSeconds)) continue;
-#ifdef SW_D3D12_EXPERIMENT
-                    if (!r->frame_ready()) continue;
-#endif
+                    if (!swops::frame_ready(*r)) continue;
                     reservedReady = false;
                     double dt = std::chrono::duration<double>(now - last).count();
                     if (frame == 0) dt = 0;
@@ -1003,9 +989,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             if (phase >= 0 && instrument) finish(Clock::now(), false);
             if (owned_window(hwnd)) ShowWindow(hwnd, SW_HIDE);
-#ifdef SW_D3D12_EXPERIMENT
-            if (r && !recoveryFailed && SUCCEEDED(swops::device_removed_reason(*r))) r->verify_debug();
-#endif
+            if (r && !recoveryFailed && SUCCEEDED(swops::device_removed_reason(*r))) swops::debug_verify(*r);
             r.reset();
             if (benchmark) {
                 results.save(nv->status, nv->pci, complete, warmup, phaseSeconds);

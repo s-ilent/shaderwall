@@ -163,4 +163,9 @@ inline void debug_verify(sw12::SingleRenderer& r) {
 }
 #endif
 
+// A frame slot is always available on Direct3D 11, which presents from the immediate context.
+inline bool frame_ready(Renderer&) { return true; }
+#ifdef SW_D3D12_EXPERIMENT
+inline bool frame_ready(sw12::SingleRenderer& r) { return r.frame_ready(); }
+#endif
 } // namespace swops

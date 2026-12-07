@@ -8,16 +8,19 @@
 #include <memory>
 #include <utility>
 #ifdef SW_D3D12_EXPERIMENT
+#include "d3d12_backend_check.h"
 #include "d3d12_batch_policy.h"
 #include "d3d12_single.h"
 #endif
 namespace swbackend {
 using GpuKey = std::pair<LONG, DWORD>;
 #ifdef SW_D3D12_EXPERIMENT
+using SingleOutputRenderer = sw12::SingleRenderer;
 using MultiRenderer = sw12::SingleRenderer;
 using MultiGpu = sw12::AdapterGpu;
 inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
 #else
+using SingleOutputRenderer = Renderer;
 using MultiRenderer = Renderer;
 using MultiGpu = SharedGpu;
 inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }

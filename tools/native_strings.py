@@ -25,13 +25,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROW = re.compile(r'X\(\s*(IDS_[A-Z0-9_]+)\s*,\s*([0-9]+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
-# A tag is compiled to a LANGUAGE pair. Windows derives the LANGID from the same
-# locale, so the runtime maps a BCP 47 tag back with LocaleNameToLCID.
+# A tag compiles to one STRINGTABLE per LANGUAGE pair. Windows derives the LANGID
+# from the same locale, so the runtime maps a BCP 47 tag back with
+# LocaleNameToLCID, and a tag with aliases must answer under each of them.
 LANGUAGES = {
-    'en': 0x0409, 'de': 0x0407, 'fr': 0x040C, 'es': 0x0C0A, 'it': 0x0410,
-    'ja': 0x0411, 'ko': 0x0412, 'ru': 0x0419, 'pl': 0x0415, 'nl': 0x0413,
-    'pt-BR': 0x0416, 'pt-PT': 0x0816, 'tr': 0x041F, 'uk': 0x0422,
-    'zh-Hans': 0x0804, 'zh-Hant': 0x0404,
+    'en': (0x0409,),
+    'de': (0x0407,),
+    'fr': (0x040C,),
+    'es': (0x0C0A,),
+    'it': (0x0410,),
+    'ja': (0x0411,),
+    'ko': (0x0412,),
+    'ru': (0x0419,),
+    'pl': (0x0415,),
+    'nl': (0x0413,),
+    'pt-BR': (0x0416,),
+    'pt-PT': (0x0816,),
+    'tr': (0x041F,),
+    'uk': (0x0422,),
+    # Windows maps the script-only tags differently from the regional ones:
+    # zh-Hant is 0x0C04 (Hong Kong) while zh-TW is 0x0404 and zh-MO is 0x1404, and
+    # zh-SG is 0x1004 for Simplified. A catalogue is reachable from every tag a
+    # user could store, so it is emitted under each of those LANGIDs.
+    'zh-Hans': (0x0804, 0x1004),
+    'zh-Hant': (0x0404, 0x0C04, 0x1404),
 }
 
 
@@ -80,6 +97,19 @@ def read_rows(header):
     return rows
 
 
+def check_language_table():
+    """Two tags sharing a LANGID would overwrite each other's block."""
+    seen = {}
+    for tag, lcids in LANGUAGES.items():
+        for lcid in lcids:
+            if lcid in seen and seen[lcid] != tag:
+                fail(f'{tag} and {seen[lcid]} both map to 0x{lcid:04X}; a language would silently replace another')
+            if lcid in seen:
+                fail(f'{tag} lists 0x{lcid:04X} twice')
+            seen[lcid] = tag
+    return seen
+
+
 def language_pair(lcid):
     return lcid & 0x3FF, (lcid >> 10) & 0x3F
 
@@ -93,7 +123,8 @@ def compile_catalogue(msgfmt, po, out):
 
 def build_blocks(rows, catalogues, msgfmt):
     """Return (blocks, report) with English first and one block per .po source."""
-    blocks = [('en', LANGUAGES['en'], [(number, english) for _, number, english in rows])]
+    check_language_table()
+    blocks = [('en', lcid, [(number, english) for _, number, english in rows]) for lcid in LANGUAGES['en']]
     report = []
     sources = sorted(catalogues.glob('*.po')) if catalogues and catalogues.is_dir() else []
     if not sources:
@@ -118,7 +149,8 @@ def build_blocks(rows, catalogues, msgfmt):
                     entries.append((number, english))
                 else:
                     entries.append((number, translated))
-            blocks.append((tag, LANGUAGES[tag], entries))
+            for lcid in LANGUAGES[tag]:
+                blocks.append((tag, lcid, entries))
             report.append((tag, missing))
     return blocks, report
 
@@ -164,7 +196,9 @@ def main():
     args = parser.parse_args()
     rows = read_rows(args.header)
     if args.mode == 'check':
-        print(f'native-strings: {len(rows)} ids, all unique, all with English text')
+        check_language_table()
+        print(f'native-strings: {len(rows)} ids, all unique, all with English text, '
+              f'{len(LANGUAGES)} language tags with distinct LANGIDs')
         return 0
     if args.out is None:
         fail('--out is required')

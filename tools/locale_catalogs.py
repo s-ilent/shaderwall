@@ -20,6 +20,30 @@ KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1'
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
 
 
+PLACEHOLDER = re.compile(r'\{[^{}]*\}')
+
+
+def check_formats(compiled):
+    """Every translated message must keep the source's std::format placeholders.
+
+    msgfmt validates printf contracts, which std::format does not use, so the brace
+    placeholders are compared here. The compiled catalogue is read through Python's
+    standard gettext module rather than by re-parsing PO text.
+    """
+    import gettext as gettext_module
+    with compiled.open('rb') as handle:
+        table = gettext_module.GNUTranslations(handle)
+    problems = []
+    for msgid, msgstr in table._catalog.items():
+        if not isinstance(msgid, str) or not isinstance(msgstr, str) or not msgstr:
+            continue
+        source, translated = set(PLACEHOLDER.findall(msgid)), set(PLACEHOLDER.findall(msgstr))
+        if source != translated:
+            problems.append(f"{compiled.stem}: {msgid!r} has {sorted(source)} but the translation has {sorted(translated)}")
+    if problems:
+        raise ValueError('; '.join(problems[:4]))
+
+
 def prime(args):
     """Run the native string generator inside this repository."""
     subprocess.run([sys.executable, str(ROOT / "tools" / "native_strings.py"), *args], cwd=ROOT, check=True)
@@ -70,7 +94,12 @@ def main():
         files = list(catalogues(folder))
         if not files: parser.error('No product translations found (test fixtures are separate)')
         for po in files:
-            run([args.msgfmt, '--check', '--check-format', '-o', out / (po.stem + '.mo'), po])
+            compiled = out / (po.stem + '.mo')
+            run([args.msgfmt, '--check', '--check-format', '-o', compiled, po])
+            try:
+                check_formats(compiled)
+            except ValueError as exc:
+                raise SystemExit(f'locale format check failed: {exc}')
 
 
 if __name__ == '__main__':

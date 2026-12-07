@@ -23,8 +23,16 @@ inline LANGID lang_id(std::string_view tag) {
     if (tag.empty() || tag == "system") return 0;
     // Tags are ASCII by construction. Widening here touches no locale.
     const std::wstring wide(tag.begin(), tag.end());
+    // LocaleNameToLCID does not fail on a name it cannot resolve: it answers with
+    // LOCALE_CUSTOM_DEFAULT (or the UI variant). Accepting that would silently adopt
+    // the user's language for a preference that asked for something else, so the
+    // pseudo locales are rejected here. IsValidLocaleName is no help, it only checks
+    // the shape of the name.
     const LCID lcid = LocaleNameToLCID(wide.c_str(), 0);
-    return lcid ? static_cast<LANGID>(lcid & 0xFFFF) : 0;
+    if (!lcid) return 0;
+    const auto langid = static_cast<LANGID>(lcid & 0xFFFF);
+    if (langid == 0x1000 || langid == 0x2000) return 0;
+    return langid;
 }
 
 // One RT_STRING block holds sixteen entries, each a length followed by its
@@ -56,26 +64,12 @@ inline std::wstring text(unsigned id, std::string_view tag) {
     return raw(id, englishLangId);
 }
 
-// The preference document, re-read when its modification time changes so a
-// language chosen in the settings editor reaches the tray without a restart.
-inline std::string preference_tag() {
-    static std::string tag;
-    static std::filesystem::file_time_type stamp{};
-    static bool haveStamp = false, loaded = false;
-    std::filesystem::path path;
-    try {
-        path = swsettings::default_path().parent_path() / L"language.toml";
-    } catch (const std::exception&) {
-        return "en";
-    }
+// The stored preference, resolved against the operating system when it says
+// system. Pure, so a caller can drive it from any path.
+inline std::string read_preference(const std::filesystem::path& path) {
+    std::string tag;
     std::error_code ec;
-    const auto modified = std::filesystem::last_write_time(path, ec);
-    if (loaded && ((ec && !haveStamp) || (!ec && haveStamp && modified == stamp))) return tag;
-    loaded = true;
-    haveStamp = !ec;
-    stamp = modified;
-    tag.clear();
-    if (!ec) {
+    if (std::filesystem::is_regular_file(path, ec) && !ec) {
         try {
             const auto table = swconfig::parse(swfile::read(path, 4096, "language file"), 4096);
             if (const auto* node = table.get("language")) tag = swconfig::exact<std::string>(*node, "language");
@@ -89,6 +83,40 @@ inline std::string preference_tag() {
         tag = preferred.empty() ? std::string{"en"} : preferred.front();
     }
     return tag;
+}
+
+// Caches on the file's modification time, so a language chosen in the settings
+// editor reaches the tray and the dialog without restarting anything. An instance
+// is owned by the caller, which is what lets the behaviour be tested directly.
+class PreferenceCache {
+    std::string tag;
+    std::filesystem::file_time_type stamp{};
+    bool haveStamp = false, loaded = false;
+
+  public:
+    const std::string& at(const std::filesystem::path& path) {
+        std::error_code ec;
+        const auto modified = std::filesystem::last_write_time(path, ec);
+        if (loaded && ((ec && !haveStamp) || (!ec && haveStamp && modified == stamp))) return tag;
+        loaded = true;
+        haveStamp = !ec;
+        stamp = modified;
+        tag = read_preference(path);
+        return tag;
+    }
+};
+
+inline std::filesystem::path preference_path() {
+    try {
+        return swsettings::default_path().parent_path() / L"language.toml";
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+inline std::string preference_tag() {
+    static PreferenceCache cache;
+    return cache.at(preference_path());
 }
 
 inline std::wstring text(unsigned id) { return text(id, preference_tag()); }

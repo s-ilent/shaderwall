@@ -650,14 +650,8 @@ struct Editor {
         }
     }
     fs::path library_root() const { return swsettings::default_path().parent_path() / L"library"; }
-    // Bundled wallpapers are offered once each. A title or id recorded in
-    // seeded.txt, or already present in the library, is skipped, so deleting one
-    // stays deleted while a new catalogue entry still arrives with an upgrade.
-    // Entries are linked, not copied: the folder records the catalogue id and the
-    // payload is read from the install directory, so a bundled update reaches the
-    // user's library without rewriting anything.
+    // Keep existing copies intact: saved profiles may name their payload paths.
     void seed_library(const std::vector<swlibrary::Entry>& existing) {
-        const auto& seeds = shaderCatalog.entries;
         const fs::path root = library_root();
         const fs::path marker = root / L"seeded.txt";
         std::vector<std::string> offered;
@@ -666,79 +660,36 @@ struct Editor {
             std::string line;
             while (std::getline(in, line)) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (line.empty()) continue;
-                // Older installs recorded bare titles; newer ones record bundled:<id>.
-                const auto id = swsettings::is_bundled(line) ? std::string(swsettings::bundled_id(line)) : std::string{};
-                offered.push_back(id.empty() ? swlibrary::display_title(line, "wallpaper.hlsl") : id);
+                if (!line.empty()) offered.push_back(line);
             }
         }
-        auto contains = [](const std::vector<std::string>& v, const std::string& s) {
-            for (const auto& item : v)
-                if (item == s) return true;
-            return false;
-        };
-        // Only a linked entry already carries this catalogue id. A same-titled
-        // legacy import still needs converting or leaving, so a title alone must
-        // not short-circuit the loop.
-        auto present = [&](const std::string& key) {
-            for (const auto& e : existing)
-                if (!e.bundledId.empty() && e.bundledId == key) return true;
-            return false;
-        };
-        int added = 0, failed = 0, migrated = 0;
+        int added = 0, failed = 0;
         std::string firstError;
-        for (const auto& s : seeds) {
-            const auto& record = s.id;
-            if (present(record) || contains(offered, record)) continue;
+        for (const auto& s : shaderCatalog.entries) {
+            const std::string record = std::string(swsettings::bundled_prefix) + s.id;
+            if (swlibrary::already_offered(s, existing, offered)) continue;
             const fs::path source = shaderCatalog.payload(s, app_dir());
             std::error_code ec;
             if (!fs::is_regular_file(source, ec)) continue;
             try {
                 const auto metadata = swcolor::authored_metadata(swlibrary::read(source, swlibrary::maxSource));
                 const bool hdr = metadata.description.color == swcolor::AuthoredColor::HDR_linear;
-                // Convert an identical pre-existing copy so the user keeps their
-                // title, mode and thumbnail while the payload becomes linked.
-                bool converted = false;
-                for (const auto& e : existing) {
-                    if (e.bundledId == s.id || swdefaults::trim_title(e.title) != s.title) continue;
-                    if (!swlibrary::same_bytes(e.payload, source)) continue;
-                    swlibrary::write(e.folder / "bundled.txt", s.id);
-                    std::filesystem::remove(e.payload, ec);
-                    converted = true;
-                    ++migrated;
-                    break;
-                }
-                if (!converted) {
-                    swlibrary::Stage stage(root, swlibrary::new_id());
-                    (void)stage.commit_linked(s.title, hdr, s.id, swlibrary::Entry{stage.final, source, s.title, hdr, s.id});
-                    ++added;
-                }
+                swlibrary::Stage stage(root, swlibrary::new_id());
+                (void)stage.commit_linked(s.title, hdr, s.id, swlibrary::Entry{stage.final, source, s.title, hdr, s.id});
+                ++added;
                 offered.push_back(record);
             } catch (const std::exception& e) {
                 ++failed;
                 if (firstError.empty()) firstError = s.title + ": " + e.what();
             }
         }
-        if (!offered.empty()) {
-            const fs::path temp = fs::path(marker.wstring() + L".tmp");
-            {
-                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-                for (const auto& key : offered) {
-                    // Keep the historical title form for the entries the old
-                    // marker already listed; ids are canonical for new ones.
-                    const auto* match = shaderCatalog.find(key);
-                    if (match)
-                        out << swsettings::bundled_prefix << match->id << '\n';
-                    else
-                        out << key << '\n';
-                }
-            }
-            std::error_code ec;
-            fs::rename(temp, marker, ec);
+        if (added) {
+            std::string markerText;
+            for (const auto& key : offered) markerText += key + '\n';
+            swsettings::atomic_save_bytes(marker, markerText);
         }
-        if (added || migrated || failed) {
+        if (added || failed) {
             status = "Added " + std::to_string(added) + " bundled wallpapers to the library.";
-            if (migrated) status += " Linked " + std::to_string(migrated) + " existing copies to the bundled set.";
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
@@ -763,7 +714,7 @@ struct Editor {
         const auto folder = thumbnailQueue.back();
         thumbnailQueue.pop_back();
         try {
-            const auto item = swlibrary::entry(folder);
+            const auto item = swlibrary::entry(folder, shaderCatalog, app_dir());
             auto loaded = shader_source::prepare(item.payload, stopEvent, true);
             swpreview::Preview shot(device, context, loaded);
             shot.tick(Clock::now());

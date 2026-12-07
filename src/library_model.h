@@ -66,14 +66,13 @@ struct Entry {
     // Non-empty for a linked entry: the catalogue id its payload resolves from.
     std::string bundledId;
 };
-// Byte comparison used by the seed migration; a linked entry never needs one.
-inline bool same_bytes(const fs::path& a, const fs::path& b) {
-    std::error_code ec;
-    const auto sa = fs::file_size(a, ec);
-    if (ec) return false;
-    const auto sb = fs::file_size(b, ec);
-    if (ec || sa != sb) return false;
-    return read(a, static_cast<size_t>(sa)) == read(b, static_cast<size_t>(sb));
+inline bool already_offered(const swdefaults::Entry& seed, const std::vector<Entry>& entries, const std::vector<std::string>& marker) {
+    const std::string reference = std::string(swsettings::bundled_prefix) + seed.id;
+    for (const auto& key : marker)
+        if (key == reference || (!swsettings::is_bundled(key) && display_title(key, "wallpaper.hlsl") == seed.title)) return true;
+    for (const auto& entry : entries)
+        if (entry.bundledId == seed.id || swdefaults::trim_title(entry.title) == seed.title) return true;
+    return false;
 }
 // Inspector-only, read on selection or explicit library refresh. A package
 // header describes counts and schema without loading compiled code or textures.

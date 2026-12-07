@@ -12,8 +12,7 @@ An entry is **linked**, not copied. The library folder holds the user's title, t
 |---|---|
 | No entry, no marker line | A linked folder is created and `bundled:<id>` is appended to `seeded.txt` |
 | Marker lists the id, or the title is present | Skipped, so a deliberate deletion stays deleted |
-| Pre-existing copy with identical bytes | Converted in place: `bundled.txt` is written and the duplicate payload is removed. Title, mode and thumbnail are kept |
-| Pre-existing copy with different bytes | Left untouched and recorded without linking, so no duplicate card appears and nothing retries forever. Delete the card and its marker line to adopt the linked version |
+| Pre-existing copy | Left untouched, even if its bytes match the bundled shader. Saved profiles may still refer to its local payload path. No second card is added |
 | Catalogue id removed, or its file missing | The folder is skipped as malformed; browsing continues |
 
 `seeded.txt` holds one line per offered entry. Older installs wrote bare titles and are still read correctly.

@@ -44,14 +44,23 @@ def main():
     # The source tree is rebuilt from the working tree on every run, so no stale
     # source, .exe, .obj, report or config artefact survives. Only the compiler
     # caches under the workspace persist, keyed on content; --cold drops them.
-    if build.exists():shutil.rmtree(build,ignore_errors=True)
+    # A previous run can leave the source tree behind with a file still open (for
+    # example a compiler job). rmtree with ignore_errors hides that, and the mkdir
+    # then fails with FileExistsError, so retry and report the real reason.
+    if build.exists():
+        for attempt in range(3):
+            shutil.rmtree(build,ignore_errors=True)
+            if not build.exists():break
+            time.sleep(0.5*2**attempt)
+        if build.exists():
+            raise OSError('Cannot clear the previous gate source tree: '+str(build)+' (a process still holds it open)')
     build.mkdir(parents=True)
     # Allowlisted source files; no old .exe/.obj/report/config artifacts are ever
     # copied. copy2 keeps mtimes so a content-keyed compiler cache still hits.
     for src in sorted(ROOT.rglob('*')):
         rel=src.relative_to(ROOT)
         if src.is_symlink() or not src.is_file() or any(s in ('__pycache__','.git','validation') for s in rel.parts):continue
-        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
+        if len(rel.parts)==1 and (src.suffix in ('.h','.cpp','.rc','.cmd','.md','.py','.txt','.zig') or rel.name=='LICENSE') or len(rel.parts)>1 and rel.parts[0] in ('tools','fixtures','shaders','compatibility','src','tests','docs') and src.suffix in ('.py','.json','.glsl','.hlsl','.swg','.png','.ico','.bin','.fixture','.h','.cpp','.rc','.md','.toml','.txt'):
             dest=build/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[rel.as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     for name in (*imgui.FILES,'manifest.json'):
         src=dependency/name;dest=build/'third_party'/'imgui'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest);manifest[dest.relative_to(build).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()

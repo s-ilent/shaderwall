@@ -36,7 +36,11 @@ def stage(variant, build, out):
         copy(rp.ROOT / doc, target / doc)
 
     shader_dir = rp.ROOT / 'shaders'
-    allowed = ('.hlsl', '.glsl', '.json') if variant == 'import' else ('.hlsl',)
+    # The runtime ships shader source, never compiled packages: a bundled graph is
+    # a .swg that the engine compiles locally on first use. The import variant also
+    # carries the GLSL/JSON importer inputs.
+    allowed = (('.hlsl', '.swg', '.glsl', '.json') if variant == 'import'
+               else ('.hlsl', '.swg'))
     for source in sorted(shader_dir.iterdir()):
         if source.is_file() and source.name not in rp.TEST_SHADERS and source.suffix.lower() in allowed:
             copy(source, target / 'shaders' / source.name)

@@ -173,6 +173,13 @@ pub fn build(b: *std.Build) void {
         .resources = &.{ resource(b, null, "src/version.rc"), nativeResource },
         .wide_entry = true,
     });
+    // The Direct3D 12 renderer loads the pinned DXC at run time, so the DLLs belong beside the
+    // production executable. Without them the backend reports itself unavailable and the fallback
+    // to Direct3D 11 takes over.
+    if (dxc_available) {
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxcompiler.dll"), .bin, "dxcompiler.dll").step);
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxil.dll"), .bin, "dxil.dll").step);
+    }
     product(b, target, optimize, .{
         .name = "ShaderWallCompile",
         .out_name = "ShaderWallCompile.exe",

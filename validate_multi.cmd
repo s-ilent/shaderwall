@@ -5,6 +5,12 @@ if /i not "%~1"=="--already-built" (
   call build.cmd --build-only || exit /b 1
 )
 build\validation\multi_test.exe || exit /b 1
+build\validation\playback_policy_test.exe || exit /b 1
+build\validation\wallpaper_selection_test.exe || exit /b 1
+build\validation\playlist_test.exe || exit /b 1
+build\validation\playlist_migration_test.exe || exit /b 1
+build\validation\playlist_resolution_test.exe || exit /b 1
+build\validation\playlist_toml_test.exe || exit /b 1
 build\validation\resolution_test.exe || exit /b 1
 build\validation\multi_win_test.exe || exit /b 1
 rem A fixture profile keeps this independent of the user's own settings. Reading

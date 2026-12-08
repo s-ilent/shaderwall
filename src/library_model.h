@@ -64,17 +64,7 @@ inline void write_atomic(const fs::path& p, const std::string& bytes) {
         throw std::runtime_error("Cannot publish library metadata");
     }
 }
-inline bool valid_id(const std::string& s) {
-    if (s.size() != 38 || s.front() != '{' || s.back() != '}') return false;
-    for (size_t i = 1; i < 37; ++i) {
-        char c = s[i];
-        if (i == 9 || i == 14 || i == 19 || i == 24) {
-            if (c != '-') return false;
-        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
-            return false;
-    }
-    return true;
-}
+inline bool valid_id(const std::string& s) { return swidentity::valid_guid(s); }
 inline void validate_title(const std::string& s) {
     if (s.empty() || s.size() > 1024 || !swsettings::utf8(s)) throw std::runtime_error("Invalid wallpaper title");
 }

@@ -23,6 +23,7 @@
 #include "parameter_toml.h"
 #include "wallpaper_exposure.h"
 #include "utf8_path.h"
+#include "wallpaper_identity.h"
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
@@ -42,52 +43,18 @@ struct Settings {
     swparam::Overrides parameters{};
     double exposureEV = 0;
 };
-inline bool utf8(const std::string& s) {
-    for (size_t i = 0; i < s.size();) {
-        unsigned a = static_cast<unsigned char>(s[i++]);
-        if (a < 0x80) {
-            if (a < 32 || a == 127) return false;
-            continue;
-        }
-        unsigned count = 0, cp = 0, min = 0;
-        if (a >= 0xc2 && a <= 0xdf) {
-            count = 1;
-            cp = a & 31;
-            min = 0x80;
-        } else if (a >= 0xe0 && a <= 0xef) {
-            count = 2;
-            cp = a & 15;
-            min = 0x800;
-        } else if (a >= 0xf0 && a <= 0xf4) {
-            count = 3;
-            cp = a & 7;
-            min = 0x10000;
-        } else
-            return false;
-        if (count > s.size() - i) return false;
-        while (count--) {
-            unsigned b = static_cast<unsigned char>(s[i++]);
-            if ((b & 0xc0) != 0x80) return false;
-            cp = (cp << 6) | (b & 63);
-        }
-        if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return false;
-    }
-    return true;
-}
+using swidentity::utf8;
 // Profile syntax: "bundled:<id>" names an entry in the shipped catalogue. The
 // id is resolved on every load, so a bundled shader update reaches existing
 // profiles without rewriting them.
-inline constexpr std::string_view bundled_prefix = "bundled:";
+using swidentity::bundled_prefix;
 inline bool is_bundled(std::string_view value) { return value.rfind(bundled_prefix, 0) == 0; }
 inline std::string_view bundled_id(std::string_view value) { return value.substr(bundled_prefix.size()); }
 // The single canonical id rule. The catalogue, library, profile and screensaver
 // schemas all call this, so an id cannot be legal in one file and rejected in
 // another.
-inline constexpr size_t maxBundledId = 32;
-inline bool bundled_id_valid(std::string_view id) {
-    if (id.empty() || id.size() > maxBundledId) return false;
-    return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
-}
+using swidentity::maxBundledId;
+using swidentity::bundled_id_valid;
 inline void validate(const Settings& s) {
     swparam::validate_overrides(s.parameters);
     if (!swexposure::valid(s.exposureEV)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");

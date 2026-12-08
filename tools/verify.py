@@ -30,6 +30,19 @@ IMGUI = ROOT / 'third_party' / 'imgui'
 # headers by path and its internals by bare name.
 INTL = ROOT / 'third_party' / 'dp_intl'
 EXCLUDE = ('third_party', 'validation', 'build', '.git')
+
+
+def gate_workspace():
+    """A release-gate workspace private to this working tree.
+
+    The gate owns a persistent build tree that it clears on each run. Every
+    checkout of this repository shares %TEMP%, so one fixed directory lets a run
+    in another worktree delete or hold open the source tree of a run here. Key
+    the directory by the tree's own path; SHADERWALL_GATE_WORKSPACE still
+    overrides for a caller that wants one specific workspace.
+    """
+    key = hashlib.sha256(str(ROOT).casefold().encode('utf-8')).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / ('shaderwall-gate-' + key)
 MSVC_STD = os.environ.get('SHADERWALL_MSVC_STD', '/std:c++23preview')
 if MSVC_STD not in ('/std:c++23preview', '/std:c++23'):
     raise ValueError('SHADERWALL_MSVC_STD must select C++23')
@@ -435,8 +448,12 @@ def build_and_tests():
     ok = False
     try:
         # --workspace precedes --out so the report directory stays the final argument.
+        # The gate workspace is keyed by working tree: every checkout of this
+        # repository shares %TEMP%, and a shared workspace lets one tree's run
+        # clear or hold open the source directory another is building in. An
+        # explicit SHADERWALL_GATE_WORKSPACE still wins.
         gate = run([sys.executable, str(ROOT / 'tools' / 'release_gate.py'),
-                    '--workspace', os.environ.get('SHADERWALL_GATE_WORKSPACE', str(Path(tempfile.gettempdir()) / 'shaderwall-gate-workspace')),
+                    '--workspace', os.environ.get('SHADERWALL_GATE_WORKSPACE', str(gate_workspace())),
                     '--out', str(out)], timeout=3600)
         ok = gate.returncode == 0
         detail = f'output {out}'

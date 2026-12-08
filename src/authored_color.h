@@ -4,6 +4,7 @@
 #include <sstream>
 #include <cctype>
 #include "shader_parameters.h"
+#include "animation_clock.h"
 namespace swcolor {
 enum class AuthoredColor { SDR_sRGB,
     SDR_linear,
@@ -18,6 +19,7 @@ struct AuthoredDescription {
 struct AuthoredMetadata {
     AuthoredDescription description;
     swparam::Schema schema;
+    swanim::OptIn animation;
 };
 inline AuthoredMetadata authored_metadata(const std::string& source) {
     swparam::Schema schema;
@@ -37,6 +39,7 @@ inline AuthoredMetadata authored_metadata(const std::string& source) {
     }
     bool code = false, lineContent = false, hdr = false, gamutSeen = false, linear = false;
     Gamut gamut = Gamut::Rec709;
+    swanim::OptIn animation{};
     for (size_t i = 0; i < s.size();) {
         if (s[i] == '\n') {
             lineContent = false;
@@ -80,6 +83,29 @@ inline AuthoredMetadata authored_metadata(const std::string& source) {
                         throw std::runtime_error("Unknown authored gamut");
                     if (words >> extra) throw std::runtime_error("Invalid gamut declaration");
                     gamutSeen = true;
+                } else if (name == "animate") {
+                    // Opt-in host timing. Each clause names one mechanism, so a
+                    // shader asks only for what it uses and the baseline
+                    // behaviour is what remains when it asks for nothing.
+                    std::string clause;
+                    bool any = false;
+                    while (words >> clause) {
+                        any = true;
+                        if (clause == "integrated-time")
+                            animation.integratedTime = true;
+                        else if (clause == "independent-time")
+                            animation.independentTime = true;
+                        else if (clause == "smoothed-cursor")
+                            animation.smoothedCursor = true;
+                        else if (clause == "reference-size")
+                            animation.referenceSize = true;
+                        else
+                            throw std::runtime_error("Unknown animation declaration");
+                    }
+                    if (!any) throw std::runtime_error("Empty animation declaration");
+                    // Both time uniforms are the same block, so a shader that
+                    // asks for either one receives the declaration once.
+                    if (animation.integratedTime && animation.independentTime) animation.independentTime = true;
                 } else
                     throw std::runtime_error("Invalid or duplicate Image declaration");
             }
@@ -90,7 +116,19 @@ inline AuthoredMetadata authored_metadata(const std::string& source) {
         ++i;
     }
     if (!hdr && gamut != Gamut::Rec709) throw std::runtime_error("Wide gamut currently requires HDR output");
-    return {{hdr ? AuthoredColor::HDR_linear : (linear ? AuthoredColor::SDR_linear : AuthoredColor::SDR_sRGB), gamut}, std::move(schema)};
+    // An opt-in needs the uniforms it reads to actually exist, so reject a
+    // declaration whose parameters are missing rather than binding a constant
+    // the shader never declared. `rateKey` names which parameter scales the
+    // integrated clock, so the declaration is only meaningful with one.
+    const auto declared = [&schema](const char* key) {
+        for (const auto& p : schema.parameters)
+            if (p.key == key) return true;
+        return false;
+    };
+    if (animation.integratedTime && !declared(swanim::rateKey)) throw std::runtime_error("Integrated time requires a drift rate parameter");
+    if (animation.referenceSize && !declared(swanim::referenceKey)) throw std::runtime_error("Reference size requires a reference size parameter");
+    if (animation.smoothedCursor && !schema.cursor) throw std::runtime_error("Smoothed cursor requires cursor input");
+    return {{hdr ? AuthoredColor::HDR_linear : (linear ? AuthoredColor::SDR_linear : AuthoredColor::SDR_sRGB), gamut}, std::move(schema), animation};
 }
 // The legacy production wrapper cannot bind these inputs yet. Reject rather than
 // compile a shader with silently ignored metadata or uninitialised constants.

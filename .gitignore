@@ -10,7 +10,10 @@ __pycache__/
 
 # Compiled shader and package artefacts
 *.dxbc
+*.dxil
 *.swp
+# Pinned DXC is explicitly provisioned, never committed.
+third_party/dxc/
 
 # Benchmark and validation output
 *-frames.csv
@@ -53,3 +56,4 @@ ShaderWall.zip
 zig-out/
 .zig-cache/
 
+build-default/

@@ -7,7 +7,7 @@
 #include "immutable_cache.h"
 #include "lut_cache_key.h"
 #include "display_color.h"
-#include "native_shader.h"
+#include "color_lut_source.h"
 namespace swcolor {
 // Device-local resources. The immediate context is used serially by the host.
 struct LutTexture {
@@ -25,17 +25,7 @@ class LutBaker {
   public:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     explicit LutBaker(ID3D11Device* dev) {
-        const std::string source = std::string(swnative::header) + swnative::colorLibrary + "\n#define SW_LUT_SIZE " + std::to_string(lutSize) + "\n" + pqLibrary + gt7Common + gt7Library + R"(
-RWTexture3D<float4> swLutOut : register(u0);
-[numthreads(4,4,4)]
-void main(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= SW_LUT_SIZE)) return;
-    float white=swLutWhite(), peak=swLutPeak();
-    float3 q=float3(id)/(SW_LUT_SIZE-1);
-    float3 c=float3(swLutUnshape(q.r,white),swLutUnshape(q.g,white),swLutUnshape(q.b,white));
-    swLutOut[id]=float4(swGT7PreMapDomain(c,white,peak,iDisplay._lutDomain != 0u)/peak,1.0);
-}
-)";
+        const auto source = lut_baker_source();
         Blob code, errors;
         HRESULT hr = swcompile::compile_raw(source.data(), source.size(), "cs_5_0", code, errors);
         if (FAILED(hr) && errors) throw std::runtime_error("Colour LUT baker: " + std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()));
@@ -116,13 +106,13 @@ class DisplayLut {
         bakes = 0;
     }
     static void unbind(ID3D11DeviceContext* ctx) {
-        ID3D11ShaderResourceView* v[2]{};
-        ID3D11SamplerState* s[2]{};
-        ctx->PSSetShaderResources(8, 2, v);
-        ctx->PSSetSamplers(8, 2, s);
+        ID3D11ShaderResourceView* v[4]{};
+        ID3D11SamplerState* s[4]{};
+        ctx->PSSetShaderResources(8, 4, v);
+        ctx->PSSetSamplers(8, 4, s);
     }
     void bind(ID3D11Device* dev, ID3D11DeviceContext* ctx, const DisplayInfo& display, unsigned slot = 8, SharedLuts* shared = nullptr) {
-        if (slot != 8 && slot != 9) throw std::runtime_error("Invalid colour LUT slot");
+        if (slot < 8 || slot > 11) throw std::runtime_error("Invalid colour LUT slot");
         if (shared != cache) {
             reset();
             cache = shared;

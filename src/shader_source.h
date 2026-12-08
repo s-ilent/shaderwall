@@ -21,6 +21,9 @@ enum class Kind { Hlsl,
     Glsl,
     Json,
     Dxbc,
+#ifdef SW_DXC_EXPERIMENT
+    Dxil,
+#endif
     Package,
     Graph };
 // Membership and the accepted extensions come from shader_formats.h; this maps a
@@ -47,6 +50,9 @@ inline const wchar_t* extension(Kind k) {
     case Kind::Glsl: return L".glsl";
     case Kind::Json: return L".json";
     case Kind::Dxbc: return L".dxbc";
+#ifdef SW_DXC_EXPERIMENT
+    case Kind::Dxil: return L".dxil";
+#endif
     case Kind::Package: return L".swp";
     case Kind::Graph: return L".swg";
     }
@@ -195,9 +201,13 @@ struct Loaded {
     // The renderer owns the device, so it asks for this rather than compiling.
     swp::Package graphPackage;
     bool hasGraph = false;
-    // A raw DXBC file is already the compiled bytecode. Keep only one copy,
-    // while retaining the original source for benchmark snapshots.
-    const std::string& compiled_bytes() const { return type == Kind::Dxbc ? source : bytecode; }
+    // Raw bytecode needs only one copy, retained for benchmark snapshots.
+    const std::string& compiled_bytes() const {
+#ifdef SW_DXC_EXPERIMENT
+        if (type == Kind::Dxil) return source;
+#endif
+        return type == Kind::Dxbc ? source : bytecode;
+    }
 };
 inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
     const auto k = kind(path);
@@ -225,6 +235,7 @@ struct Bindings {
     bool date = false, display = false, lut = false;
     unsigned lutSlot = 0;
     bool parameters = false, cursor = false, exposure = false;
+    bool frame = false; // Reflected b0, not a guess from source text.
 };
 // Metadata-dependent registers are accepted only for native source with its schema.
 inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHADER_BUFFER_DESC& buffer, unsigned slot, const swparam::Schema& schema) {
@@ -273,11 +284,11 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
         if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.BindCount != 1) throw std::runtime_error("Unsupported shader resource binding");
-        if ((bind.BindPoint == 8 || bind.BindPoint == 9) && bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
+        if ((bind.BindPoint >= 8 && bind.BindPoint <= 11) && bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
             lutTexture = bind.BindPoint;
             continue;
         }
-        if ((bind.BindPoint == 8 || bind.BindPoint == 9) && bind.Type == D3D_SIT_SAMPLER && !lutSampler) {
+        if ((bind.BindPoint >= 8 && bind.BindPoint <= 11) && bind.Type == D3D_SIT_SAMPLER && !lutSampler) {
             lutSampler = bind.BindPoint;
             continue;
         }
@@ -292,6 +303,7 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
             result.cursor |= bind.BindPoint == swparam::cursorSlot;
         } else {
             if ((bind.BindPoint > 1 && bind.BindPoint != 7) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
+            result.frame |= bind.BindPoint == 0;
             result.date |= bind.BindPoint == 1;
             result.display |= bind.BindPoint == 7;
             if (bind.BindPoint == 7) result.exposure = swexposure::reflected(cb, buffer);
@@ -308,6 +320,11 @@ inline bool exposure_supported(const Path& path) {
     // against the current wrapper, so they can carry the exposure binding.
     if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json || k == Kind::Graph) return true;
     if (k == Kind::Dxbc) return inspect_bindings(read(path)).exposure;
+#ifdef SW_DXC_EXPERIMENT
+    // The editor still uses DXBC. Actual DXIL exposure support is checked by
+    // the renderer's DXIL reflection when it loads the shader.
+    if (k == Kind::Dxil) return false;
+#endif
     const auto package = swp::parse(read(path));
     for (const auto& p : package.passes)
         if (p.id == 4) return swexposure::reflected_bytecode(p.code);

@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <filesystem>
 #include "console_output.h"
+#include "renderer_error.h"
 #include "utf8_path.h"
 #include <fstream>
 #include <iostream>
@@ -52,11 +53,6 @@ static UINT taskbarCreated = 0;
 static swtray::Tray* activeTray = nullptr;
 static bool displayOn = true, locked = false, changed = false, displayChanged = false;
 static const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
-struct HrError : std::runtime_error {
-    HRESULT code;
-    HrError(HRESULT hr, const char* what) : std::runtime_error(what), code(hr) {}
-};
-static bool device_lost(HRESULT hr) { return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_ACCESS_LOST; }
 static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) {
         char b[100];
@@ -232,15 +228,20 @@ static bool covered(const Monitor& monitor) {
 #include "performance_win.h"
 #include "defaults_config.h"
 #include "renderer.h"
+#include "renderer_ops.h"
+#include "renderer_session.h"
+#include "backend_probe.h"
 #include "cursor_win.h"
 #include "multi_controller.h"
 #include "version.h"
+using swbackend::SingleOutputRenderer;
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc == 2 && std::wstring(argv[1]) == L"--version") {
             std::cout << "ShaderWall " SW_VERSION_LABEL "\n";
             return 0;
         }
+        if (argc == 2 && std::wstring(argv[1]) == L"--backend-check") return swprobe::run();
         if (swmulti_win::requested(argc, argv)) return swmulti_win::entry(argc, argv);
         fs::path config;
         bool noConfig = false, customConfig = false, saveSettings = false, printSettings = false;
@@ -282,6 +283,8 @@ int wmain(int argc, wchar_t** argv) {
         bool recoveryOverride = false;
         int seconds = 0;
         bool stats = false, continuous = false, benchmark = false, sweep = false, telemetry = true, resident = false;
+        bool d3d12Debug = false;
+        double removeAfterSeconds = 0;
         int repeats = 0, phaseSeconds = 60, warmup = 15;
         fs::path prefix;
         for (int i = 1; i < argc; ++i) {
@@ -314,6 +317,10 @@ int wmain(int argc, wchar_t** argv) {
                 settings.pauseGpu = a == L"--pause-gpu";
             else if (a == L"--pause-fullscreen" || a == L"--no-pause-fullscreen")
                 settings.pauseFullscreen = a == L"--pause-fullscreen";
+            else if (a == L"--d3d12-debug")
+                d3d12Debug = true;
+            else if (a == L"--d3d12-remove-device-after" && i + 1 < argc)
+                removeAfterSeconds = _wtof(argv[++i]);
             else if (a == L"--stats")
                 stats = true;
             else if (a == L"--continuous")
@@ -485,7 +492,13 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-                auto result = std::make_unique<Renderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
+                const auto preferred = settings.backend == "d3d11" ? swbackend::Backend::D3D11 : swbackend::Backend::D3D12;
+                swbackend::FallbackNote note;
+                auto result = swbackend::make_session(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug, preferred, note);
+                if (note.occurred)
+                    std::print("Backend: {} ({}) after {} failed to initialise: {}\n", swbackend::backend_label(note.effective), swbackend::backend_compiler(note.effective), swbackend::backend_label(note.requested), note.reason);
+                else
+                    std::print("Backend: {} ({})\n", swbackend::backend_label(swbackend::backend_of(*result)), swbackend::backend_compiler(swbackend::backend_of(*result)));
                 result->set_display(target.display);
                 result->set_exposure(settings.exposureEV);
                 return result;
@@ -515,7 +528,7 @@ int wmain(int argc, wchar_t** argv) {
                 r->load_prepared(*lastGood, settings.parameters);
             } else
                 r->load(path, settings.parameters);
-            auto desc = r->desc;
+            auto desc = swops::adapter_desc(*r);
             std::unique_ptr<Nvml> nv;
             if (instrument) {
                 nv = std::make_unique<Nvml>(telemetry, desc);
@@ -526,11 +539,31 @@ int wmain(int argc, wchar_t** argv) {
             results.outputHeight = outH;
             results.shaderPath = swutf8::path(fs::absolute(path));
             results.foregroundPause = pause;
-            results.surface = r->surface;
-            const auto benchmarkRequest = r->requestedSurface;
+            results.surface = swops::surface(*r);
+            // Record the transport in the benchmark identity so a measurement can be attributed to
+            // a concrete format and colour space rather than to a requested mode.
+            results.transport = swops::surface_diagnostics(*r);
+            const auto benchmarkRequest = swops::requested_surface(*r);
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
             int phase = -1, generation = 0;
+            // Bytecode identity evidence is opt-in and scoped per phase, because a benchmark
+            // deliberately runs different shaders in different phases and one flat directory
+            // would then hold two different programs under the same artifact name.
+            std::unique_ptr<swbench::Scope> identity;
+            auto begin_identity = [&](int id) {
+                identity.reset();
+                if (!benchmark || id < 0) return;
+                wchar_t flag[2]{};
+                if (GetEnvironmentVariableW(L"SHADERWALL_BENCH_IDENTITY", flag, 2) != 1 || flag[0] != L'1') return;
+                auto dir = prefix;
+                dir += L"-identity-" + std::to_wstring(id);
+                identity = std::make_unique<swbench::Scope>(dir, true);
+                // Output context both backends agree on, so an A/B pair is comparable even though
+                // each renderer knows its own adapter and display state.
+                swbench::record("monitor.txt", std::string(monitor.name.begin(), monitor.name.end()));
+                swbench::record("extent.txt", std::to_string(outW) + "x" + std::to_string(outH));
+            };
             bool complete = false;
             auto start = Clock::now(), phaseStart = start, measureStart = start, sampleAt = start, reportAt = start, poll = start, due = start, last = start, previous = start, loopLast = start, hdrCheck = start + std::chrono::seconds(2), deviceCheck = start, hostCheck = start;
             auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
@@ -543,8 +576,8 @@ int wmain(int argc, wchar_t** argv) {
             std::error_code ec;
             auto stamp = fs::last_write_time(path, ec);
             auto changeRate = [&](uint64_t id, double ms) {if(budget.observe(id,ms)){period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/budget.rate));due=std::max(Clock::now(),last+period);std::cout<<"Adaptive FPS: "<<budget.rate<<" (GPU ms/frame estimate "<<budget.estimate<<")"<<(budget.floor_limited()?" [floor; budget exceeded]":"")<<'\n';} };
-            auto drain = [&]() {if(r&&r->timing)r->timing->poll(r->ctx.Get(),[&](int p,uint64_t id,double ms){if(adaptive)changeRate(id,ms);if(benchmark)results.gpu(p,id,ms);else if(stats&&p==generation)results.gpu(phase,id,ms);},[&](int p,uint64_t id,unsigned pass,double ms){if(benchmark)results.pass_gpu(p,id,pass,ms);else if(stats&&p==generation)results.pass_gpu(phase,id,pass,ms);}); };
-            auto finish = [&](Clock::time_point now, bool done) {if(phase<0)return;drain();auto& q=results.phases.at(phase);q.residentPrimed=q.spec.kind=="resident"&&frame>0;q.duration=measuring?std::max(0.,std::chrono::duration<double>(now-measureStart).count()):0.;q.complete=done;if(r&&r->timing){q.skipped=r->timing->skipped;q.rejected=r->timing->rejected;q.pending=r->timing->pending();}results.print(phase); };
+            auto drain = [&]() {if(r)swops::poll_timing(*r,[&](int p,uint64_t id,double ms){if(adaptive)changeRate(id,ms);if(benchmark)results.gpu(p,id,ms);else if(stats&&p==generation)results.gpu(phase,id,ms);},[&](int p,uint64_t id,unsigned pass,double ms){if(benchmark)results.pass_gpu(p,id,pass,ms);else if(stats&&p==generation)results.pass_gpu(phase,id,pass,ms);}); };
+            auto finish = [&](Clock::time_point now, bool done) {if(phase<0)return;drain();auto& q=results.phases.at(phase);q.residentPrimed=q.spec.kind=="resident"&&frame>0;q.duration=measuring?std::max(0.,std::chrono::duration<double>(now-measureStart).count()):0.;q.complete=done;if(r){const auto c=swops::timing_counters(*r);q.skipped=c.skipped;q.rejected=c.rejected;q.pending=c.pending;}results.print(phase); };
             swrecovery::Retry retry;
             auto attachedAt = Clock::now();
             auto recover = [&](const char* reason) -> bool {
@@ -593,15 +626,16 @@ int wmain(int argc, wchar_t** argv) {
                         outH = monitor.area.bottom - monitor.area.top;
                         hwnd = wallpaper_window(instance, host, monitor, false, outW, outH);
                         r = makeRenderer(scale);
-                        results.surface = r->surface;
+                        results.surface = swops::surface(*r);
                         r->load_prepared(*lastGood, settings.parameters);
-                        desc = r->desc;
+                        desc = swops::adapter_desc(*r);
                         if (stats) nv = std::make_unique<Nvml>(telemetry, desc);
                         pump_messages();
                         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0 || (seconds && Clock::now() - start >= std::chrono::seconds(seconds))) return false;
                         if (changed || !valid_host(host, hwnd) || !displayOn || locked) throw std::runtime_error("Desktop changed again during attachment");
                         show();
                         if (stats) phase = results.add({"live", fps, scale, 0, 0});
+                        begin_identity(phase);
                         attachedAt = Clock::now();
                         due = last = previous = loopLast = reportAt = measureStart = cpuAt = attachedAt;
                         sampleAt = attachedAt + std::chrono::seconds(1);
@@ -639,10 +673,11 @@ int wmain(int argc, wchar_t** argv) {
                 r.reset();
                 const auto& p = phases.at(phaseIndex);
                 phase = results.add(p);
+                begin_identity(phase);
                 if (p.kind != "idle") {
                     r = makeRenderer(p.scale);
-                    if (r->surface != results.surface || r->requestedSurface != benchmarkRequest) throw std::runtime_error("Display presentation changed during benchmark");
-                    if (std::memcmp(&r->desc.AdapterLuid, &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
+                    if (swops::surface(*r) != results.surface || swops::requested_surface(*r) != benchmarkRequest) throw std::runtime_error("Display presentation changed during benchmark");
+                    if (std::memcmp(&swops::adapter_luid(*r), &desc.AdapterLuid, sizeof(LUID)) != 0) throw std::runtime_error("Rendering adapter changed during benchmark");
                     if (p.kind == "solid")
                         r->load_text("void mainImage(out float4 c,float2 p){c=float4(.025,.045,.065,1);}");
                     else
@@ -673,7 +708,7 @@ int wmain(int argc, wchar_t** argv) {
             } else {
                 if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) return 0;
                 show();
-                std::cout << "Internal resolution: " << r->w << 'x' << r->h << " at <= " << fps << " FPS. Ctrl+C to exit.\n";
+                std::cout << "Internal resolution: " << swops::width(*r) << 'x' << swops::height(*r) << " at <= " << fps << " FPS. Ctrl+C to exit.\n";
                 if (stats) {
                     phase = results.add({"live", fps, scale, 0, 0});
                     measuring = true;
@@ -728,7 +763,7 @@ int wmain(int argc, wchar_t** argv) {
                                 budget.reset(fps, adaptive ? settings.gpuBudget : 0, frame);
                                 period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / fps));
                                 due = last = now;
-                                results.surface = r->surface;
+                                results.surface = swops::surface(*r);
                             }
                         }
                     } catch (const std::exception& e) {
@@ -739,14 +774,14 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 if (r && now >= deviceCheck) {
                     deviceCheck = now + std::chrono::milliseconds(250);
-                    auto removed = r->dev->GetDeviceRemovedReason();
+                    auto removed = swops::device_removed_reason(*r);
                     if (FAILED(removed)) {
                         if (!device_lost(removed)) {
                             std::cerr << "Non-recoverable device failure; refusing GPU restart (HRESULT " << std::hex << static_cast<unsigned long>(removed) << std::dec << ")\n";
                             recoveryFailed = true;
                             break;
                         }
-                        if (recover("D3D11 device removed")) continue;
+                        if (recover("Graphics device removed")) continue;
                         break;
                     }
                 }
@@ -844,18 +879,16 @@ int wmain(int argc, wchar_t** argv) {
                         auto spec = results.phases[0].spec;
                         results.phases.clear();
                         phase = results.add(spec);
+                        begin_identity(phase);
                         ++generation;
                         measureStart = now;
                         havePrevious = false;
-                        if (r->timing) {
-                            r->timing->skipped = 0;
-                            r->timing->rejected = 0;
-                        }
+                        swops::reset_timing_counters(*r);
                     }
                 }
                 if (!paused && !staticIdle && now >= due) {
                     if (!reservedReady) {
-                        HANDLE handles[]{stopEvent, r->ready};
+                        HANDLE handles[]{stopEvent, swops::ready(*r)};
                         DWORD wait = MsgWaitForMultipleObjectsEx(2, handles, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                         if (wait == WAIT_OBJECT_0) break;
                         if (wait == WAIT_FAILED) throw std::runtime_error("Frame wait failed");
@@ -863,14 +896,27 @@ int wmain(int argc, wchar_t** argv) {
                         reservedReady = true;
                     }
                     now = Clock::now();
+                    // Validation-only fault injection. ID3D12Device5::RemoveDevice needs the debug
+                    // layer, fires once, and removes only this process's device, never a GPU reset.
+                    // The Direct3D 11 build has no device5, so this reports it as unavailable.
+                    static const auto injectionStart = Clock::now();
+                    static bool injected = false;
+                    if (d3d12Debug && removeAfterSeconds > 0 && !injected && std::chrono::duration<double>(now - injectionStart).count() >= removeAfterSeconds) {
+                        injected = true;
+                        if (r && swops::inject_removal(*r))
+                            std::cout << "Fault injection: removing the D3D12 device once\n";
+                        else
+                            std::cout << "Fault injection skipped: ID3D12Device5 unavailable\n";
+                    }
                     if (gamePause.reasons(now)) continue;
                     if (benchmark && now - phaseStart >= std::chrono::seconds(phaseSeconds)) continue;
+                    if (!swops::frame_ready(*r)) continue;
                     reservedReady = false;
                     double dt = std::chrono::duration<double>(now - last).count();
                     if (frame == 0) dt = 0;
                     activeTime += dt;
                     last = now;
-                    Constants data{float(r->w), float(r->h), 1, float(activeTime), float(dt), frame, {0, 0}};
+                    Constants data{float(swops::width(*r)), float(swops::height(*r)), 1, float(activeTime), float(dt), frame, {0, 0}};
                     double submit = na(), present = na();
                     bool record = instrument && measuring;
                     try {
@@ -879,21 +925,23 @@ int wmain(int argc, wchar_t** argv) {
                             // Benchmarks remain deterministic and never poll input.
                             if (!benchmark && displayOn && !locked) {
                                 if (preview)
-                                    cursor = swparam::window_cursor(hwnd, r->w, r->h);
+                                    cursor = swparam::window_cursor(hwnd, swops::width(*r), swops::height(*r));
                                 else if (settings.cursorInput)
-                                    cursor = swparam::desktop_cursor(swparam::read_pointer(), monitor.area, r->w, r->h);
+                                    cursor = swparam::desktop_cursor(swparam::read_pointer(), monitor.area, swops::width(*r), swops::height(*r));
                             }
                             r->set_cursor(cursor);
                         }
-                        r->draw(data, (record || (adaptive && (!r->cadence.renderOnce || continuous))) ? (benchmark ? phase : generation) : -1, record ? &submit : nullptr, record ? &present : nullptr);
-                    } catch (const HrError& e) {
-                        auto removed = r->dev->GetDeviceRemovedReason();
+                        r->draw(data, (record || (adaptive && (!swops::cadence(*r).renderOnce || continuous))) ? (benchmark ? phase : generation) : -1, record ? &submit : nullptr, record ? &present : nullptr);
+                    } catch (const std::exception& e) {
+                        auto removed = swops::device_removed_reason(*r);
+                        const auto* hr = dynamic_cast<const HrError*>(&e);
+                        const bool removal = (hr && device_lost(hr->code)) || device_lost(removed);
                         if (FAILED(removed) && !device_lost(removed)) {
                             std::cerr << "Non-recoverable device failure; refusing GPU restart\n";
                             recoveryFailed = true;
                             break;
                         }
-                        if (device_lost(e.code) || device_lost(removed)) {
+                        if (removal) {
                             if (recover(e.what())) continue;
                             break;
                         }
@@ -932,6 +980,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             if (phase >= 0 && instrument) finish(Clock::now(), false);
             if (owned_window(hwnd)) ShowWindow(hwnd, SW_HIDE);
+            if (r && !recoveryFailed && SUCCEEDED(swops::device_removed_reason(*r))) swops::debug_verify(*r);
             r.reset();
             if (benchmark) {
                 results.save(nv->status, nv->pci, complete, warmup, phaseSeconds);

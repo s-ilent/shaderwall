@@ -26,7 +26,9 @@
 namespace swsettings {
 inline constexpr size_t max_bytes = 64 * 1024;
 struct Settings {
-    std::string shader, monitor = "primary"; // monitor is primary or an OS monitor interface path.
+    std::string shader, monitor = "primary";
+    // auto prefers Direct3D 12 and falls back to Direct3D 11; the others pin a backend.
+    std::string backend = "auto"; // monitor is primary or an OS monitor interface path.
     double fps = 20, scale = .5;
     bool hdr = true, pause = true, recovery = true; // Allow HDR when the OS enables it.
     bool highPrecisionSDR = false, packedHDR = true;
@@ -183,7 +185,7 @@ inline toml::table write_fields(const Settings& s) {
 // Semantic equality, not serialization or validation. Invalid edits must still
 // be considered dirty; validation remains at the save/commit boundary.
 inline bool same(const Settings& a, const Settings& b) {
-    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.fps, s.scale, s.exposureEV, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseGpuThreshold, s.pauseApps, s.gpuBudget, s.cursorInput); };
+    auto fields = [](const Settings& s) { return std::tie(s.shader, s.monitor, s.backend, s.fps, s.scale, s.exposureEV, s.hdr, s.highPrecisionSDR, s.packedHDR, s.pause, s.recovery, s.adaptiveResolution, s.pauseFullscreen, s.pauseGpu, s.pauseGpuThreshold, s.pauseApps, s.gpuBudget, s.cursorInput); };
     return fields(a) == fields(b) && swparam::same_overrides(a.parameters, b.parameters);
 }
 inline Settings parse(std::string text) {
@@ -194,6 +196,8 @@ inline Settings parse(std::string text) {
         if (key.str() == "version") continue;
         if (key.str() == "monitor")
             s.monitor = swconfig::exact<std::string>(n, key.str());
+        else if (key.str() == "backend")
+            s.backend = swconfig::exact<std::string>(n, key.str());
         else
             set_field(s, key.str(), n);
     }
@@ -205,6 +209,7 @@ inline std::string serialize(const Settings& s) {
     auto t = write_fields(s);
     t.insert("version", 1);
     t.insert("monitor", s.monitor);
+    t.insert("backend", s.backend);
     return swconfig::serialize(t, max_bytes);
 }
 inline Settings load(const std::filesystem::path& path) { return parse(swfile::read(path, max_bytes, "settings file")); }

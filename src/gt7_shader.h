@@ -71,6 +71,32 @@ float swLutUnshape(float x, float white) {
     float v=x<=q ? w*x/q : w+(hi-w)*(x-q)/(1.0-q);
     return (exp2(v)-1.0)*knee;
 }
+// Quartic lattice (GT7-inspired), with reference white on an interior sample.
+// Keep the logarithmic functions above for existing t8/t9 shader bytecode.
+float swLutQuarticWhite(float white) {
+    return sqrt(sqrt(clamp(white/10000.0,0.0,1.0)));
+}
+float swLutQuarticIndex(float p) {
+    float steps=float(SW_LUT_SIZE-1);
+    return clamp(floor(p*steps+0.5),1.0,steps-1.0)/steps;
+}
+float swLutShapeQuartic(float x, float white) {
+    float v=sqrt(sqrt(clamp(x*(white/10000.0),0.0,1.0)));
+    float p=swLutQuarticWhite(white);
+    if (p>=1.0) return v;
+    float q=swLutQuarticIndex(p);
+    return clamp(v<=p ? v*q/p : q+(v-p)*(1.0-q)/(1.0-p),0.0,1.0);
+}
+float swLutUnshapeQuartic(float x, float white) {
+    float p=swLutQuarticWhite(white);
+    float v=x;
+    if (p<1.0) {
+        float q=swLutQuarticIndex(p);
+        v=x<=q ? x*p/q : p+(x-q)*(1.0-p)/(1.0-q);
+    }
+    float v2=v*v;
+    return (v2*v2)*(10000.0/white);
+}
 // Keep gamut compression analytic: interpolating a gamut boundary causes
 // conspicuous errors in saturated highlights even with a large LUT.
 float3 swGT7Finish(float3 c, float white, float peak) {

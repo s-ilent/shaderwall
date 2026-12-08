@@ -2,6 +2,7 @@
 #include "shader_compiler.h"
 #include "console_output.h"
 #include "utf8_path.h"
+#include "benchmark_identity.h"
 #include <print>
 #include "static_reflection.h"
 #include "native_inputs.h"
@@ -55,6 +56,9 @@ struct Renderer {
     HANDLE ready = nullptr;
     UINT w, h;
     DXGI_ADAPTER_DESC desc{};
+    std::string vertexBytes, pixelBytes, wrappedPixel;
+    // Per-phase identity scopes can outlive a renderer, so track which scope was written.
+    const std::filesystem::path* identityScope = nullptr;
     ComPtr<IDXGIAdapter3> memoryAdapter;
     std::unique_ptr<GpuTiming> timing;
     std::unique_ptr<swgraph::Graph> graph;
@@ -205,6 +209,10 @@ struct Renderer {
         if (swap) next.encoding = swcolor::surface_encoding(surface);
         if (swcolor::same_info(displayInfo, next)) return;
         displayInfo = next;
+        if (swbench::active) {
+            record_identity();
+            swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
+        }
         if (displayBuffer) ctx->UpdateSubresource(displayBuffer.Get(), 0, nullptr, &displayInfo, 0, 0);
         cadence.presented = false;
     }
@@ -291,6 +299,9 @@ struct Renderer {
             vs = shared->vs;
         else {
             auto code = compile(swnative::vertexSource, "vs_5_0");
+            swbench::vertex(code->GetBufferPointer(), code->GetBufferSize());
+            vertexBytes.assign(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+            if (swbench::active) swbench::record("wrapped-vs.hlsl", swnative::vertexSource);
             check(dev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs), "vertex shader");
         }
         D3D11_BUFFER_DESC bd{};
@@ -387,15 +398,20 @@ struct Renderer {
         auto packed = swparam::pack_overrides(metadata.schema, values);
         ComPtr<ID3DBlob> code;
         if (prepared.empty()) {
-            code = compile(swnative::wrap(source, metadata), "ps_5_0");
+            const auto wrapped = swnative::wrap(source, metadata);
+            wrappedPixel = wrapped;
+            swbench::record("wrapped-4.hlsl", wrapped);
+            code = compile(wrapped, "ps_5_0");
             prepared = std::string_view(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
         }
+        pixelBytes.assign(prepared.data(), prepared.size());
         auto bindings = shader_source::inspect_bindings(std::string(prepared), &metadata.schema);
         swparam::NativeInputs nextInputs(dev.Get(), std::move(metadata.schema), bindings.parameters, bindings.cursor);
         nextInputs.apply_packed(ctx.Get(), std::move(packed));
         ComPtr<ID3D11PixelShader> candidate;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
+            swbench::pixel(prepared);
             lease = shared->immutable.pixel(dev.Get(), prepared.data(), prepared.size());
             candidate = *lease;
         } else
@@ -425,6 +441,14 @@ struct Renderer {
             // A native graph source arrives already compiled into the same
             // package shape, so both kinds share one executor path.
             const swp::Package parsed = shader.type == shader_source::Kind::Package ? swp::parse(shader.source) : shader.graphPackage;
+            swbench::graph(parsed);
+            pixelBytes.clear();
+            if (shader.type == shader_source::Kind::Graph) {
+                try {
+                    swbench::graph_source(swg::parse_source(shader.source));
+                } catch (const std::exception&) {
+                }
+            }
             auto packed = swparam::pack_overrides(parsed.schema, values);
             auto candidate = std::make_unique<swgraph::Graph>(dev.Get(), ctx.Get(), w, h, parsed, shared ? &shared->immutable : nullptr);
             swparam::NativeInputs nextInputs(dev.Get(), parsed.schema, candidate->usesParameters, candidate->usesCursor);
@@ -458,6 +482,7 @@ struct Renderer {
         ComPtr<ID3D11Buffer> extra;
         std::shared_ptr<ComPtr<ID3D11PixelShader>> lease;
         if (shared) {
+            swbench::pixel(bytecode);
             lease = shared->immutable.pixel(dev.Get(), bytecode.data(), bytecode.size());
             candidate = *lease;
         } else
@@ -520,12 +545,27 @@ struct Renderer {
             ctx->PSSetShader(ps.Get(), nullptr, 0);
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;
             ctx->Draw(3, 0);
+            if (slot) timing->end(ctx.Get(), slot);
             inputs.unbind(ctx.Get());
             if (lutBound) swcolor::DisplayLut::unbind(ctx.Get());
-            if (slot) timing->end(ctx.Get(), slot);
         }
     }
+    // A resident phase never draws, so the identity set is written whenever the phase scope
+    // changes rather than only on the first draw.
+    void record_identity() {
+        if (!swbench::active) return;
+        // Rewriting identical bytes is accepted, so calling this before and after a load is safe
+        // and avoids recording an empty shader for the phase.
+        identityScope = swbench::active;
+        char adapter[256]{};
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof(adapter) - 1, nullptr, nullptr);
+        swbench::record("adapter.txt", adapter);
+        swbench::record("display.bin", std::string_view(reinterpret_cast<const char*>(&displayInfo), sizeof(displayInfo)));
+        swbench::record("vertex.bin", vertexBytes);
+        if (!pixelBytes.empty()) swbench::record("pass-4.bin", pixelBytes);
+    }
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {
+        record_identity();
         auto start = submit ? Clock::now() : Clock::time_point{};
         render(data, phase);
         auto before = (submit || present) ? Clock::now() : Clock::time_point{};

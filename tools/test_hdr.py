@@ -32,8 +32,11 @@ class HDRTests(unittest.TestCase):
             wrapped = c.wrap(source, 'glsl')
             self.assertIn('uint preview; uint _encoding; uint _lutDomain; uint _wallpaperExposureBits;', wrapped)
             self.assertIn('iDisplay._encoding', wrapped)
-        self.assertIn('iDisplay._lutDomain', (ROOT/'src/color_lut_win.h').read_text())
-        self.assertNotIn('iDisplay._encoding', (ROOT/'src/color_lut_win.h').read_text())
+        # The baker shader source lives beside the win32 baker rather than inside it since the
+        # LUT source was extracted for the D3D12 path, so the intent is checked across both.
+        baker = (ROOT/'src/color_lut_win.h').read_text() + (ROOT/'src/color_lut_source.h').read_text()
+        self.assertIn('iDisplay._lutDomain', baker)
+        self.assertNotIn('iDisplay._encoding', baker)
 
     def test_pq_presentation(self):
         for source in (SDR, '// @shaderwall encoding linear\n' + SDR, SOURCE):
@@ -63,12 +66,12 @@ class HDRTests(unittest.TestCase):
         for gamut in ('rec709', 'rec2020', 'display-p3'):
             source = '// @shaderwall gamut '+gamut+'\n'+SOURCE
             self.assertEqual(c.image_description(source), (True, gamut, 'linear'))
-            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', c.wrap(source, 'glsl'))
+            self.assertIn('binding='+('10' if gamut == 'rec709' else '11')+') uniform sampler3D', c.wrap(source, 'glsl'))
             self.assertIn('swP3LutInput(c,10000.0/w)' if gamut == 'display-p3' else '#define SW_LUT_INPUT(c,w) c', c.wrap(source, 'glsl'))
             obj=json.loads((ROOT/'fixtures/hdr-graph.json').read_text())
             obj['Shader']['renderpass'][-1]['code']=source
             _, passes=p.parse(obj, {}, ROOT, {})
-            self.assertIn('binding='+('8' if gamut == 'rec709' else '9')+') uniform sampler3D', passes[-1][3])
+            self.assertIn('binding='+('10' if gamut == 'rec709' else '11')+') uniform sampler3D', passes[-1][3])
             self.assertNotIn('swColorLut', passes[0][3])
         for source in ('// @shaderwall gamut rec2020\n'+SDR, '// @shaderwall encoding srgb\n'+SOURCE,
                        '// @shaderwall gamut xyz\n'+SOURCE, '// @shaderwall gamut rec709 extra\n'+SOURCE,

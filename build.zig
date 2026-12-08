@@ -12,7 +12,7 @@ const cxx_flags: []const []const u8 = &.{
 const test_flags: []const []const u8 = &.{"-UNDEBUG"};
 
 const windows_libs: []const []const u8 = &.{
-    "d3d11", "dxgi", "dcomp", "d3dcompiler_47", "dxguid", "dwmapi",
+    "d3d12", "d3d11", "dxgi", "dcomp", "d3dcompiler_47", "dxguid", "dwmapi",
     "user32", "wtsapi32", "psapi", "windowscodecs", "ole32", "shell32",
     "uuid", "advapi32", "pdh", "gdi32", "comdlg32", "imm32",
 };
@@ -158,10 +158,18 @@ pub fn build(b: *std.Build) void {
     // One generated resource serves every native surface: the tray menu in the
     // engine and the screensaver dialog read the same ids from the same table.
     const nativeResource = resourceFrom(b, null, nativeStrings(b));
+    // The production executable carries both backends. Direct3D 12 needs the pinned DXC; without it
+    // the product still builds on Direct3D 11 alone, so a plain build has no DXC dependency.
+    const dxc_available = b.option(bool, "dxc-experiment", "Compile Direct3D 12 with the pinned DXC") orelse false;
+    const production_flags: []const []const u8 = if (dxc_available)
+        &.{ "-DSW_D3D12_EXPERIMENT", "-DSW_DXC_EXPERIMENT" }
+    else
+        &.{};
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",
         .sources = &.{"src/main.cpp"},
+        .flags = production_flags,
         .resources = &.{ resource(b, null, "src/version.rc"), nativeResource },
         .wide_entry = true,
     });

@@ -1,6 +1,9 @@
 #pragma once
 #include "cli.h"
 #include "console_output.h"
+#include "backend_pool.h"
+#include "batch_session.h"
+#include "renderer_error.h"
 #include "utf8_path.h"
 #include <print>
 #include "win_handle.h"
@@ -43,10 +46,14 @@ inline void startup(bool enable) {
 }
 inline bool same(const Monitor& a, const Monitor& b) { return a.name == b.name && a.id == b.id && a.primary == b.primary && EqualRect(&a.area, &b.area) && EqualRect(&a.work, &b.work); }
 inline std::wstring widen(const std::string& s) { return swutf8::widen(s).wstring(); }
-using GpuKey = std::pair<LONG, DWORD>;
+using swbackend::gpu_healthy;
+using swbackend::multiDebug;
+using swbackend::MultiGpu;
+using swbackend::MultiRenderer;
+using GpuKey = swbackend::GpuKey;
 struct GpuPool {
-    std::map<GpuKey, std::weak_ptr<SharedGpu>> devices;
-    std::shared_ptr<SharedGpu> get(const Monitor& m) {
+    swbackend::Pool devices;
+    std::shared_ptr<MultiGpu> get(const Monitor& m) {
         ComPtr<IDXGIFactory1> f;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&f)), "adapter enumeration factory");
         for (UINT a = 0;; ++a) {
@@ -65,12 +72,7 @@ struct GpuPool {
                     DXGI_ADAPTER_DESC1 info{};
                     check(adapter->GetDesc1(&info), "adapter description");
                     GpuKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart};
-                    auto old = devices[key].lock();
-                    if (old && SUCCEEDED(old->dev->GetDeviceRemovedReason())) return old;
-                    auto gpu = std::make_shared<SharedGpu>(adapter.Get());
-                    devices[key] = gpu;
-                    std::print("Shared adapter device: {}\n", swcon::narrow(info.Description));
-                    return gpu;
+                    return devices.acquire(key, adapter.Get(), info);
                 }
             }
         }
@@ -111,11 +113,11 @@ struct Output {
             diagAttempted = false;
         }
         if (!renderer) return;
-        if (!enabled && !renderer->adaptive && !renderer->instrumented) renderer->timing.reset();
-        if (enabled && !diagAttempted && !renderer->timing) {
+        if (!enabled && !renderer->adaptive && !renderer->instrumented) swops::timing_reset(*renderer);
+        if (enabled && !diagAttempted && !swops::has_timing(*renderer)) {
             diagAttempted = true;
             try {
-                renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                swops::enable_timing(*renderer);
             } catch (const std::exception&) { /* Optional diagnostics must not interrupt rendering. */
             }
         }
@@ -126,27 +128,27 @@ struct Output {
         if (!renderer || renderer->adaptive == budget.enabled()) return;
         renderer->adaptive = budget.enabled();
         if (renderer->adaptive) {
-            if (!renderer->timing || !renderer->timing->valid) {
+            if (!swops::has_timing(*renderer) || !swops::timing_valid(*renderer)) {
                 try {
-                    renderer->timing = std::make_unique<GpuTiming>(renderer->dev.Get());
+                    swops::enable_timing(*renderer);
                 } catch (const std::exception& e) {
-                    renderer->timing.reset();
+                    swops::timing_reset(*renderer);
                     std::cerr << "GPU budget timing allocation failed: " << e.what() << '\n';
                 }
             }
-            if (!renderer->timing || !renderer->timing->valid)
+            if (!swops::has_timing(*renderer) || !swops::timing_valid(*renderer))
                 std::print(stderr, "{}: GPU budget enabled but timestamps unavailable\n", swcon::narrow(label));
             else
                 std::print("{}: GPU budget timing enabled\n", swcon::narrow(label));
         } else {
-            if (!diagActive && !renderer->instrumented) renderer->timing.reset();
+            if (!diagActive && !renderer->instrumented) swops::timing_reset(*renderer);
             std::print("{}: GPU budget timing disabled\n", swcon::narrow(label));
         }
     }
     Monitor monitor{};
     Host host{};
     HWND hwnd = nullptr;
-    std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<MultiRenderer> renderer;
     std::unique_ptr<shader_source::Loaded> lastGood;
     std::unique_ptr<swhdr::MonitorProbe> hdr;
     double adapterBudget = 0;
@@ -189,7 +191,7 @@ struct Output {
         resolution.expensive = resolution.cheap = 0;
         reset_diagnostic();
         if (renderer && !renderer->adaptive) {
-            renderer->timing.reset();
+            swops::timing_reset(*renderer);
             diagAttempted = false;
         }
         budget.reset(effective_fps(), budget.limit > 0 ? budget.limit : initial_budget(), frame);
@@ -226,13 +228,13 @@ struct Output {
                                                                                   : settings.parameters;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
-        const bool resized = renderer->swap && (width_at(mode.scale) != renderer->w || height_at(mode.scale) != renderer->h);
-        const bool surfaceChanged = renderer->swap && (resized || renderer->presentation_changed(target));
+        const bool resized = swops::has_surface(*renderer) && (width_at(mode.scale) != swops::width(*renderer) || height_at(mode.scale) != swops::height(*renderer));
+        const bool surfaceChanged = swops::has_surface(*renderer) && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
-        const bool resetShader = bool(candidate) || (resized && bool(renderer->graph));
+        const bool resetShader = bool(candidate) || (resized && swops::has_graph(*renderer));
         if (surfaceChanged) {
-            renderer->reconfigure(width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values);
+            swops::reconfigure(*renderer, width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
         } else if (candidate)
             renderer->load_prepared(*candidate, values);
         else
@@ -251,20 +253,21 @@ struct Output {
         if (resetShader) {
             frame = 0;
             animation = 0;
+            swops::shader_reset_hooks(*renderer);
         }
-        if (!renderer->adaptive) renderer->timing.reset();
+        if (!renderer->adaptive) swops::timing_reset(*renderer);
         resolution.reset(settings.scale, Clock::now());
         reset_timing_after_surface(surfaceChanged);
         switchStatus = resetShader && surfaceChanged ? "Applied (shader state reset)" : "Applied";
     }
     void adaptive_resize(double scale) {
-        if (!renderer || renderer->graph || !renderer->swap) return;
+        if (!renderer || swops::has_graph(*renderer) || !swops::has_surface(*renderer)) return;
         auto w = width_at(scale), h = height_at(scale);
-        if (w == renderer->w && h == renderer->h) {
+        if (w == swops::width(*renderer) && h == swops::height(*renderer)) {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->requestedSurface, nullptr);
+        swops::reconfigure(*renderer, w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), swops::requested_surface(*renderer), nullptr, nullptr, nullptr);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();
@@ -279,7 +282,7 @@ struct Output {
         int w = monitor.area.right - monitor.area.left, h = monitor.area.bottom - monitor.area.top;
         if (w <= 0 || h <= 0) throw std::runtime_error("Invalid monitor dimensions");
         hwnd = wallpaper_window(instance, host, monitor, false, w, h);
-        renderer = std::make_unique<Renderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
+        renderer = std::make_unique<MultiRenderer>(hwnd, UINT(std::max(1., std::round(w * settings.scale))), UINT(std::max(1., std::round(h * settings.scale))), w, h, false, target.format(), pool.get(monitor), initial_budget() > 0);
         renderer->set_display(target.display);
         renderer->set_exposure(settings.exposureEV);
         if (!lastGood)
@@ -309,7 +312,7 @@ struct Output {
         resolution.reset(settings.scale, attached);
         paused = true;
         reserved = false;
-        std::print("Attached {} ({}, {})\n", swcon::narrow(label), swcon::narrow(monitor.name), swcolor::hdr_surface(renderer->surface) ? "HDR" : "SDR");
+        std::print("Attached {} ({}, {})\n", swcon::narrow(label), swcon::narrow(monitor.name), swcolor::hdr_surface(swops::surface(*renderer)) ? "HDR" : "SDR");
     }
     // A queued SDR request must also be actionable after the old HDR surface was
     // detached by an OS display change. No old visible frame exists in this case.
@@ -500,6 +503,16 @@ inline int run(swmulti::Config config, const Options& opts) {
     std::vector<Output*> owners;
     handles.reserve(swmulti::maxOutputs + 2);
     owners.reserve(swmulti::maxOutputs);
+    // Counters exist for both backends so the report below needs no backend branch. Only the
+    // Direct3D 12 build can form a batch, so the switch and the pending storage stay guarded.
+    const bool batchEnabled = swbatch::enabled();
+    swbatch::Counters batch;
+    struct PendingBatch {
+        Output* output = nullptr;
+        swbatch::Item item;
+        Clock::time_point at{};
+    };
+    std::array<PendingBatch, swmulti::maxOutputs> pendingBatch{};
     auto add = [&](const std::wstring& key, const std::wstring& label, swsettings::Settings settings, bool automatic) {
         auto p = std::make_unique<Output>();
         p->key = key;
@@ -774,8 +787,8 @@ inline int run(swmulti::Config config, const Options& opts) {
             for (auto& p : outputs)
                 if (p->available && p->renderer && !p->manualPause) {
                     p->coveredNow = p->settings.pause && swocclusion::covered(p->hwnd, p->monitor.work);
-                    if (!p->coveredNow && (!p->renderer->cadence.renderOnce || opts.continuous)) {
-                        const auto& id = p->renderer->desc.AdapterLuid;
+                    if (!p->coveredNow && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) {
+                        const auto& id = swops::adapter_luid(*p->renderer);
                         groups[{id.HighPart, id.LowPart}].push_back(p.get());
                     }
                 }
@@ -803,6 +816,37 @@ inline int run(swmulti::Config config, const Options& opts) {
         auto nextFrame = Clock::time_point::max();
         auto frame_wake = [&](Clock::time_point due) {nextFrame=std::min(nextFrame,due);wake=std::min(wake,due); };
         swparam::PointerCycle pointerCycle;
+        auto finish_draw = [&](Output& p, Clock::time_point at) {
+            if (collect) {
+                if (p.diagLast != Clock::time_point{}) p.diagInterval.add(std::chrono::duration<double, std::milli>(at - p.diagLast).count());
+                p.diagLast = at;
+            }
+            ++p.frame;
+            ++p.intervalPresents;
+            ++p.diagnosticPresents;
+            ++totalPresents;
+            p.due = next_frame(p.due, Clock::now(), p.period);
+            if (p.renderer->needs_frame(opts.continuous)) frame_wake(p.due);
+        };
+        std::size_t pendingCount = 0;
+        auto batch_failed = [&](Output& p, const std::exception& e) {
+            const auto reason = swops::device_removed_reason(*p.renderer);
+            const auto* hr = dynamic_cast<const HrError*>(&e);
+            bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p.renderer, reason);
+            if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+            std::cerr << e.what() << '\n';
+            p.defer(Clock::now());
+            if (swops::terminal_on_failure(*p.renderer, p.settings.recovery, recoverable)) p.terminal = true;
+        };
+        auto submit_single = [&](const PendingBatch& job) {
+            auto& p = *job.output;
+            try {
+                p.renderer->draw(job.item.data, job.item.phase);
+                finish_draw(p, job.at);
+            } catch (const std::exception& e) {
+                batch_failed(p, e);
+            }
+        };
         for (auto& p : outputs) {
             if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
             now = Clock::now();
@@ -812,7 +856,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->retry.healthy(now - p->attached);
                 // Once attached, a screen is no longer in a failing streak.
                 p->terminal = false;
-                HRESULT removed = p->renderer->dev->GetDeviceRemovedReason();
+                HRESULT removed = swops::removal_reason(*p->renderer);
                 bool invalid = !valid_host(p->host, p->hwnd) || !safe_order(p->host, p->hwnd);
                 if (FAILED(removed) || invalid) {
                     p->defer(now);
@@ -825,7 +869,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                     const auto target = p->hdr->read_presentation(p->settings.hdr, p->settings.highPrecisionSDR, false, p->settings.packedHDR);
                     if (p->renderer->apply_presentation(target, static_cast<UINT>(p->monitor.area.right - p->monitor.area.left), static_cast<UINT>(p->monitor.area.bottom - p->monitor.area.top))) {
                         p->reset_timing_after_surface();
-                        std::print("{}: presentation changed to {}\n", swcon::narrow(p->label), swcolor::hdr_surface(p->renderer->surface) ? "HDR" : "SDR");
+                        std::print("{}: presentation changed to {}\n", swcon::narrow(p->label), swcolor::hdr_surface(swops::surface(*p->renderer)) ? "HDR" : "SDR");
                     }
                 } catch (const std::exception& e) {
                     std::cerr << e.what() << '\n';
@@ -860,7 +904,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 try {
                     p->switch_shader();
                     std::print("Switched wallpaper {}\n", swcon::narrow(p->label));
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -886,6 +930,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
                 wake = std::min(wake, p->poll);
             }
+            swops::collect_completed(*p->renderer);
             p->sync_budget_timing();
             now = Clock::now();
             bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
@@ -895,21 +940,22 @@ inline int run(swmulti::Config config, const Options& opts) {
             }
             // A widget with no frame yet draws one even while paused, so a workload,
             // occlusion or lock pause never leaves the desktop showing nothing.
-            const bool firstFrame = !p->renderer->cadence.presented;
+            const bool firstFrame = !swops::presented(*p->renderer);
             if ((pause && !firstFrame) || !p->renderer->needs_frame(opts.continuous)) {
                 p->diagLast = {};
                 continue;
             }
-            if (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) p->diagnostic_lease(true);
+            if (collect && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) p->diagnostic_lease(true);
             std::optional<double> resize;
-            if ((p->budget.enabled() || collect) && p->renderer->timing) {
-                p->renderer->timing->poll(p->renderer->ctx.Get(), [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!p->renderer->graph&&!p->renderer->cadence.renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::print("{}: adaptive FPS {}{}\n", swcon::narrow(p->label), p->budget.rate, p->budget.floor_limited() ? " [floor; budget exceeded]" : "");} });
+            if ((p->budget.enabled() || collect) && swops::has_timing(*p->renderer)) {
+                swops::poll_timing(*p->renderer,
+                    [&](int, uint64_t id, double ms) {if(collect&&id>=p->diagFrom)p->diagGpu.add(ms);if(!resize&&p->settings.adaptiveResolution&&!swops::has_graph(*p->renderer)&&!swops::cadence(*p->renderer).renderOnce&&id>=p->budget.minimumFrame)resize=p->resolution.observe(id,ms,p->budget.limit,p->effective_fps(),now);if(p->budget.observe(id,ms)){p->period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1/p->budget.rate));p->due=std::max(now,p->last+p->period);std::print("{}: adaptive FPS {}{}\n", swcon::narrow(p->label), p->budget.rate, p->budget.floor_limited() ? " [floor; budget exceeded]" : "");} });
             }
             if (resize) {
                 try {
                     p->adaptive_resize(*resize);
                     std::print("{}: adaptive scale {}\n", swcon::narrow(p->label), *resize);
-                } catch (const Renderer::CompositionLost& e) {
+                } catch (const MultiRenderer::CompositionLost& e) {
                     p->switchStatus = e.what();
                     p->defer(Clock::now());
                     continue;
@@ -942,38 +988,56 @@ inline int run(swmulti::Config config, const Options& opts) {
                 p->reserved = true;
                 continue;
             }
+            // Already reserved DXGI: wait only for the GPU slot, never block another output.
+            try {
+                if (!swops::slot_ready(*p->renderer)) {
+                    handles.push_back(swops::slot_wait_handle(*p->renderer));
+                    owners.push_back(p.get());
+                    continue;
+                }
+            } catch (const std::exception& e) {
+                std::cerr << e.what() << '\n';
+                p->defer(Clock::now());
+                if (!p->settings.recovery) p->terminal = true;
+                continue;
+            }
             p->reserved = false;
             double dt = p->frame ? std::chrono::duration<double>(now - p->last).count() : 0;
             p->animation += dt;
             p->last = now;
-            Constants data{float(p->renderer->w), float(p->renderer->h), 1, float(p->animation), float(dt), p->frame, {0, 0}};
+            Constants data{float(swops::width(*p->renderer)), float(swops::height(*p->renderer)), 1, float(p->animation), float(dt), p->frame, {0, 0}};
             try {
                 if (p->renderer->uses_cursor()) {
                     const auto sample = pointerCycle.get(p->settings.cursorInput && displayOn && !locked, swparam::read_pointer);
-                    p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, p->renderer->w, p->renderer->h));
+                    p->renderer->set_cursor(swparam::desktop_cursor(sample, p->monitor.area, swops::width(*p->renderer), swops::height(*p->renderer)));
                 }
-                p->renderer->draw(data, (p->budget.enabled() && (!p->renderer->cadence.renderOnce || opts.continuous)) || (collect && (!p->renderer->cadence.renderOnce || opts.continuous)) ? 0 : -1);
-                if (collect) {
-                    if (p->diagLast != Clock::time_point{}) p->diagInterval.add(std::chrono::duration<double, std::milli>(now - p->diagLast).count());
-                    p->diagLast = now;
+                const int phase = (p->budget.enabled() && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) || (collect && (!swops::cadence(*p->renderer).renderOnce || opts.continuous)) ? 0 : -1;
+                // Only already-due, DXGI-reserved and fence-ready native replay hits enter the
+                // batch. Never wait or shift a deadline to join. The Direct3D 11 build never
+                // admits an output, so this is a runtime test there.
+                if (batchEnabled && pendingCount < pendingBatch.size() && swbatch::candidate(*p->renderer, phase)) {
+                    pendingBatch[pendingCount++] = {p.get(), swbatch::item(*p->renderer, data, phase), now};
+                    continue;
                 }
-                ++p->frame;
-                ++p->intervalPresents;
-                ++p->diagnosticPresents;
-                ++totalPresents;
-                p->due = next_frame(p->due, Clock::now(), p->period);
-                if (p->renderer->needs_frame(opts.continuous)) frame_wake(p->due);
-            } catch (const HrError& e) {
-                auto reason = p->renderer->dev->GetDeviceRemovedReason();
-                bool recoverable = device_lost(e.code) || device_lost(reason);
+                p->renderer->draw(data, phase);
+                finish_draw(*p, now);
+            } catch (const std::exception& e) {
+                auto reason = swops::device_removed_reason(*p->renderer);
+                const auto* hr = dynamic_cast<const HrError*>(&e);
+                bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p->renderer, reason);
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
                 // A lost device or a transient present failure is retried; only an
                 // unrecoverable error with recovery switched off stops the output.
-                if (!p->settings.recovery) p->terminal = true;
+                if (swops::terminal_on_failure(*p->renderer, p->settings.recovery, recoverable)) p->terminal = true;
             }
         }
+        // Dispatch in this scheduler sweep, before sleeping or pumping messages. Later output
+        // maintenance can cost time; no artificial coalescing window.
+        if (pendingCount && WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0)
+            swbatch::dispatch<swmulti::maxOutputs>(pendingBatch.data(), pendingCount, batch, submit_single, [&](Output& p, Clock::time_point at) { finish_draw(p, at); }, batch_failed);
+        pendingCount = 0;
         now = Clock::now();
         if (now - report >= std::chrono::seconds(5)) {
             double elapsed = std::chrono::duration<double>(now - report).count();
@@ -1033,13 +1097,13 @@ inline int run(swmulti::Config config, const Options& opts) {
                      << "Active shader: " << swutf8::path(p->path) << "\n";
                 text << "Presents/s: " << double(p->diagnosticPresents) / elapsed << " | Target FPS: " << (p->budget.enabled() ? p->budget.rate : p->effective_fps()) << " | Configured FPS: " << p->settings.fps << "\n";
                 p->diagnosticPresents = 0;
-                if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (p->renderer->graph ? "ineligible (multipass)" : p->renderer->cadence.renderOnce ? "ineligible (static)"
-                                                                                                                                                              : !p->budget.enabled()                                                   ? "inactive (no GPU budget)"
-                                                                                                                                                              : p->resolution.blocked                                                  ? "disabled after failure"
-                                                                                                                                                                                                                                       : "enabled")
+                if (p->renderer) text << "Configured scale: " << p->settings.scale << " | Adaptive resolution: " << (p->settings.adaptiveResolution ? (swops::has_graph(*p->renderer) ? "ineligible (multipass)" : swops::cadence(*p->renderer).renderOnce ? "ineligible (static)"
+                                                                                                                                                              : !p->budget.enabled()                                                                       ? "inactive (no GPU budget)"
+                                                                                                                                                              : p->resolution.blocked                                                                      ? "disabled after failure"
+                                                                                                                                                                                                                                                           : "enabled")
                                                                                                                                                     : "off")
                                       << "\n"
-                                      << p->renderer->w << " x " << p->renderer->h << (swcolor::hdr_surface(p->renderer->surface) ? " HDR" : " SDR") << " | " << (p->renderer->cadence.renderOnce && !opts.continuous ? "static" : "animated") << "\n";
+                                      << swops::width(*p->renderer) << " x " << swops::height(*p->renderer) << (swcolor::hdr_surface(swops::surface(*p->renderer)) ? " HDR" : " SDR") << " | " << (swops::cadence(*p->renderer).renderOnce && !opts.continuous ? "static" : "animated") << "\n";
                 text << "State: " << (!p->available ? "disconnected" : !p->renderer       ? "recovering/unavailable"
                                              : global                                     ? "global pause"
                                              : locked                                     ? "session locked"
@@ -1051,9 +1115,10 @@ inline int run(swmulti::Config config, const Options& opts) {
                      << "\n";
                 if (p->renderer && p->settings.adaptiveResolution) {
                     text << "Resolution policy: effective scale " << p->resolution.current << " | expensive samples " << p->resolution.expensive << " | cheap samples " << p->resolution.cheap << " | budget " << p->budget.limit << " ms/s | target " << p->effective_fps() << " FPS\n";
-                    if (p->renderer->timing)
-                        text << "Timing ring: " << (p->renderer->timing->valid ? "valid" : "invalid") << " | pending " << p->renderer->timing->pending() << " | skipped " << p->renderer->timing->skipped << " | rejected " << p->renderer->timing->rejected << "\n";
-                    else
+                    if (swops::has_timing(*p->renderer)) {
+                        const auto counters = swops::timing_counters(*p->renderer);
+                        text << "Timing ring: " << (swops::timing_valid(*p->renderer) ? "valid" : "invalid") << " | pending " << counters.pending << " | skipped " << counters.skipped << " | rejected " << counters.rejected << "\n";
+                    } else
                         text << "Timing ring: absent\n";
                     if (p->budget.sampled)
                         text << "Estimated full-rate demand: " << p->budget.estimate * p->effective_fps() << " ms/s\n";
@@ -1075,6 +1140,14 @@ inline int run(swmulti::Config config, const Options& opts) {
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
         rt.wait(handles, wake, owners, wake == nextFrame);
     }
+    if (batchEnabled) {
+        const double calls = batch.calls ? double(batch.calls) : 1.;
+        std::cout << "D3D12 batch: calls=" << batch.calls << " frames=" << batch.frames
+                  << " singleton=" << batch.singletons << " max=" << batch.maxWidth
+                  << " execute_us/call=" << batch.executeUs / calls << " signal_us/call=" << batch.signalUs / calls << '\n';
+    }
+    for (auto& p : outputs)
+        if (p->renderer) swops::debug_verify(*p->renderer);
     outputs.clear();
     return 0;
 }
@@ -1113,6 +1186,8 @@ inline int entry(int argc, wchar_t** argv) {
             o.tray = false;
         else if (a == L"--quiet")
             o.quiet = true;
+        else if (a == L"--d3d12-debug")
+            multiDebug = true;
         else if (a == L"--continuous")
             o.continuous = true;
         else if (a == L"--config") {

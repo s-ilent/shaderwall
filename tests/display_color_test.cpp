@@ -144,6 +144,13 @@ int main() {
     assert(lut_cache_key(key) != lut_cache_key(lut_bake_target(other, 8)));
     assert(lut_cache_key(lut_bake_target(wide, 8)) == lut_cache_key(lut_bake_target(i, 8)));
     assert(!same_lut_bake_target(key, lut_bake_target(hdrKey, 9)));
+    // All four LUT encodings have independent immutable cache entries.
+    for (unsigned a = 8; a <= 11; ++a)
+        for (unsigned b = 8; b <= 11; ++b) {
+            const auto ka = lut_bake_target(hdrKey, a), kb = lut_bake_target(hdrKey, b);
+            assert(same_lut_bake_target(ka, kb) == (a == b));
+            assert((lut_cache_key(ka) == lut_cache_key(kb)) == (a == b));
+        }
     swimmutable::Cache<int> cache;
     unsigned loads = 0;
     auto load = [&] { return int(++loads); };

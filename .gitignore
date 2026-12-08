@@ -56,3 +56,4 @@ ShaderWall.zip
 zig-out/
 .zig-cache/
 
+build-default/

@@ -4,6 +4,7 @@
 // The two renderers keep their own graphics models and resource types. This header only names the
 // narrow surface the host actually needs, so call sites stop reaching into backend-specific
 // members. Selection is still compile time; nothing here chooses a backend.
+#include "backend_pool.h"
 #include "renderer.h"
 #include "renderer_error.h"
 
@@ -190,4 +191,32 @@ inline void presented_ok(Renderer& r) { r.cadence.presented_ok(); }
 #ifdef SW_D3D12_EXPERIMENT
 inline void presented_ok(sw12::SingleRenderer& r) { r.cadence.presented_ok(); }
 #endif
+
+// Compile-time contract for the normalized surface. Taking the address of each operation with the
+// compiled backend's renderer type fails the build if an overload for that backend goes missing,
+// which is the failure mode a future edit is most likely to introduce.
+inline void contract_check() {
+    using R = swbackend::SingleOutputRenderer;
+    (void)static_cast<HRESULT (*)(const R&)>(&device_removed_reason);
+    (void)static_cast<const swstatic::Latch& (*)(const R&)>(&cadence);
+    (void)static_cast<UINT (*)(const R&)>(&width);
+    (void)static_cast<UINT (*)(const R&)>(&height);
+    (void)static_cast<swcolor::SurfaceFormat (*)(const R&)>(&surface);
+    (void)static_cast<swcolor::SurfaceFormat (*)(const R&)>(&requested_surface);
+    (void)static_cast<const LUID& (*)(const R&)>(&adapter_luid);
+    (void)static_cast<bool (*)(const R&)>(&has_surface);
+    (void)static_cast<bool (*)(const R&)>(&has_graph);
+    (void)static_cast<bool (*)(const R&)>(&has_timing);
+    (void)static_cast<TimingCounters (*)(const R&)>(&timing_counters);
+    (void)static_cast<void (*)(R&)>(&timing_reset);
+    (void)static_cast<void (*)(R&)>(&enable_timing);
+    (void)static_cast<void (*)(R&)>(&reset_timing_counters);
+    (void)static_cast<void (*)(R&)>(&shader_reset_hooks);
+    (void)static_cast<void (*)(R&)>(&collect_completed);
+    (void)static_cast<bool (*)(R&)>(&frame_ready);
+    (void)static_cast<bool (*)(R&)>(&slot_ready);
+    (void)static_cast<void (*)(R&)>(&debug_verify);
+    (void)static_cast<void (*)(R&)>(&presented_ok);
+}
+inline const bool contractChecked = (contract_check(), true);
 } // namespace swops

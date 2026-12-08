@@ -3,7 +3,9 @@
 namespace swselection {
 // A preset reference selects values, not another wallpaper or an application mode.
 inline constexpr std::string_view defaultWallpaper = "default";
-enum class PresetKind { Default, Authored, User };
+enum class PresetKind { Default,
+    Authored,
+    User };
 struct PresetRef {
     PresetKind kind = PresetKind::Default;
     std::string key; // exact authored label or stable user GUID

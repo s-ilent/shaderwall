@@ -53,8 +53,8 @@ inline std::string_view bundled_id(std::string_view value) { return value.substr
 // The single canonical id rule. The catalogue, library, profile and screensaver
 // schemas all call this, so an id cannot be legal in one file and rejected in
 // another.
-using swidentity::maxBundledId;
 using swidentity::bundled_id_valid;
+using swidentity::maxBundledId;
 inline void validate(const Settings& s) {
     swparam::validate_overrides(s.parameters);
     if (!swexposure::valid(s.exposureEV)) throw std::runtime_error("Wallpaper exposure must be -4..2 EV");

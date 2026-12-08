@@ -13,7 +13,11 @@ void test(bool ok, const char* what) {
 template <class F>
 void rejects(F f, const char* what) {
     bool failed = false;
-    try { f(); } catch (const std::runtime_error&) { failed = true; }
+    try {
+        f();
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
     test(failed, what);
 }
 const std::string id = "{abcd0000-0000-0000-0000-000000000001}", copyId = "{abcd0000-0000-0000-0000-000000000002}";

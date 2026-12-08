@@ -47,10 +47,13 @@ inline swparam::Overrides resolved(const swparam::Schema& schema, const Paramete
     // Local edits are merged with the same rule but carry no preset label, and
     // an empty label is not a valid preset declaration. Apply them directly.
     for (const auto& entry : selection.local) {
-        const auto& parameter = swparam::require_parameter(schema, entry.first);        auto normalized = swparam::preset_value(parameter, entry.second);
+        const auto& parameter = swparam::require_parameter(schema, entry.first);
+        auto normalized = swparam::preset_value(parameter, entry.second);
         auto it = std::find_if(values.begin(), values.end(), [&](const auto& v) { return v.first == entry.first; });
-        if (it == values.end()) values.emplace_back(entry.first, std::move(normalized));
-        else it->second = std::move(normalized);
+        if (it == values.end())
+            values.emplace_back(entry.first, std::move(normalized));
+        else
+            it->second = std::move(normalized);
     }
     swparam::validate_overrides(values);
     return values;

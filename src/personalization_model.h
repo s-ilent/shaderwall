@@ -6,11 +6,11 @@
 namespace swpersonal {
 inline constexpr size_t maxRecords = 2048, maxBytes = 4u * 1024u * 1024u;
 // Compatibility names; the identity implementation belongs to the shared layer.
-using swidentity::libraryPrefix;
-using swidentity::filePrefix;
 using swidentity::absolute_file;
-using swidentity::valid_wallpaper;
+using swidentity::filePrefix;
 using swidentity::guid_key;
+using swidentity::libraryPrefix;
+using swidentity::valid_wallpaper;
 using swidentity::wallpaper_key;
 struct UserPreset {
     std::string id, wallpaper;

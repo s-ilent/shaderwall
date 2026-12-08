@@ -5,7 +5,14 @@
 using namespace std::chrono_literals;
 using namespace swplayback;
 static int checks = 0;
-#define CHECK(x) do { ++checks; if (!(x)) { std::cerr << "Failure at line " << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while (false)
+#define CHECK(x)                                                               \
+    do {                                                                       \
+        ++checks;                                                              \
+        if (!(x)) {                                                            \
+            std::cerr << "Failure at line " << __LINE__ << ": " << #x << '\n'; \
+            std::exit(1);                                                      \
+        }                                                                      \
+    } while (false)
 int main() {
     const auto t = Clock::time_point{};
     Policy p({10s, 20s, 30s}, Order::Sequential, 42, 0);
@@ -93,10 +100,18 @@ int main() {
     CHECK(late.deadline() == t + 1h + 3s);
     CHECK(independent.poll(t + 7s, true) == 1);
     bool rejected = false;
-    try { Policy bad({0s}, Order::Sequential, 0); } catch (const std::invalid_argument&) { rejected = true; }
+    try {
+        Policy bad({0s}, Order::Sequential, 0);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
     CHECK(rejected);
     rejected = false;
-    try { initial.complete(1, true, t); } catch (const std::logic_error&) { rejected = true; }
+    try {
+        initial.complete(1, true, t);
+    } catch (const std::logic_error&) {
+        rejected = true;
+    }
     CHECK(rejected);
     {
         // A manual Next survives a rejected candidate while cycling is paused. The
@@ -133,5 +148,6 @@ int main() {
         CHECK(next && *next == 1);
         automatic.complete(*next, false, t + 10s);
         CHECK(automatic.poll(t + 10s, true) == std::nullopt);
-    }    std::cout << "Playback policy: " << checks << " assertions passed\n";
+    }
+    std::cout << "Playback policy: " << checks << " assertions passed\n";
 }

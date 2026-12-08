@@ -61,32 +61,44 @@ inline Playlist read_playlist(const toml::node& node) {
     for (const auto& [key, n] : *t) {
         if (key.str() == "order") {
             auto order = swconfig::exact<std::string>(n, "order");
-            if (order == "sequential") p.order = Order::Sequential;
-            else if (order == "shuffle") p.order = Order::Shuffle;
-            else throw std::runtime_error("Unknown playlist order");
-        } else if (key.str() == "duration_seconds") p.duration = read_duration(n);
-        else if (key.str() != "items") swconfig::unknown(key.str());
+            if (order == "sequential")
+                p.order = Order::Sequential;
+            else if (order == "shuffle")
+                p.order = Order::Shuffle;
+            else
+                throw std::runtime_error("Unknown playlist order");
+        } else if (key.str() == "duration_seconds")
+            p.duration = read_duration(n);
+        else if (key.str() != "items")
+            swconfig::unknown(key.str());
     }
-    const auto* items = swconfig::required(*t,"items").as_array();
+    const auto* items = swconfig::required(*t, "items").as_array();
     if (!items || items->empty() || items->size() > maxItems) throw std::runtime_error("Playlist items must be a nonempty array of tables");
     for (const auto& n : *items) {
         const auto* t = n.as_table();
         if (!t) throw std::runtime_error("Playlist item must be a table");
         Entry item;
-        item.id = swconfig::exact<std::string>(swconfig::required(*t,"id"),"id");
-        item.selection.wallpaper = swconfig::exact<std::string>(swconfig::required(*t,"wallpaper"),"wallpaper");
+        item.id = swconfig::exact<std::string>(swconfig::required(*t, "id"), "id");
+        item.selection.wallpaper = swconfig::exact<std::string>(swconfig::required(*t, "wallpaper"), "wallpaper");
         std::optional<unsigned> from, until;
         for (const auto& [key, value] : *t) {
-            if (key.str() == "preset") item.selection.preset = read_preset(value);
-            else if (key.str() == "duration_seconds") item.duration = read_duration(value);
-            else if (key.str() == "from") from = read_minute(value,false);
-            else if (key.str() == "until") until = read_minute(value,true);
-            else if (key.str() == "days") item.conditions.days = read_days(value);
-            else if (key.str() == "parameters") item.parameters = swparam::read_overrides(value);
-            else if (key.str() != "id" && key.str() != "wallpaper") swconfig::unknown(key.str());
+            if (key.str() == "preset")
+                item.selection.preset = read_preset(value);
+            else if (key.str() == "duration_seconds")
+                item.duration = read_duration(value);
+            else if (key.str() == "from")
+                from = read_minute(value, false);
+            else if (key.str() == "until")
+                until = read_minute(value, true);
+            else if (key.str() == "days")
+                item.conditions.days = read_days(value);
+            else if (key.str() == "parameters")
+                item.parameters = swparam::read_overrides(value);
+            else if (key.str() != "id" && key.str() != "wallpaper")
+                swconfig::unknown(key.str());
         }
         if (bool(from) != bool(until)) throw std::runtime_error("Playlist time condition requires both from and until");
-        if (from) item.conditions.time = TimeRange{*from,*until};
+        if (from) item.conditions.time = TimeRange{*from, *until};
         p.items.push_back(std::move(item));
     }
     validate(p);
@@ -102,21 +114,22 @@ inline toml::table write_playlist(const Playlist& p) {
         toml::table entry;
         entry.insert("id", item.id);
         entry.insert("wallpaper", item.selection.wallpaper);
-        if (item.selection.preset.kind != swselection::PresetKind::Default) entry.insert("preset",write_preset(item.selection.preset));
-        if (item.duration) entry.insert("duration_seconds",std::chrono::duration_cast<std::chrono::seconds>(*item.duration).count());
+        if (item.selection.preset.kind != swselection::PresetKind::Default) entry.insert("preset", write_preset(item.selection.preset));
+        if (item.duration) entry.insert("duration_seconds", std::chrono::duration_cast<std::chrono::seconds>(*item.duration).count());
         if (item.conditions.time) {
-            entry.insert("from",write_minute(item.conditions.time->from));
-            entry.insert("until",write_minute(item.conditions.time->until));
+            entry.insert("from", write_minute(item.conditions.time->from));
+            entry.insert("until", write_minute(item.conditions.time->until));
         }
         if (item.conditions.days != 127) {
             toml::array days;
-            for (unsigned i = 0; i < 7; ++i) if (item.conditions.days & (1u << i)) days.push_back(std::string(dayNames[i]));
-            entry.insert("days",std::move(days));
+            for (unsigned i = 0; i < 7; ++i)
+                if (item.conditions.days & (1u << i)) days.push_back(std::string(dayNames[i]));
+            entry.insert("days", std::move(days));
         }
-        if (!item.parameters.empty()) entry.insert("parameters",swparam::write_overrides(item.parameters));
+        if (!item.parameters.empty()) entry.insert("parameters", swparam::write_overrides(item.parameters));
         items.push_back(std::move(entry));
     }
-    t.insert("items",std::move(items));
+    t.insert("items", std::move(items));
     return t;
 }
 }

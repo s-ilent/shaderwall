@@ -7,7 +7,11 @@ namespace swplaylist {
 // Asset lookup is shared with the fixed assignment/Library resolver. This
 // function receives the concrete identity and the schema it resolved; it
 // never scans the Library, reads files or consults the preceding wallpaper.
-enum class ResolutionProblem { SchemaUnavailable, PresetStoreUnavailable, MissingPreset, WrongWallpaper, IncompatiblePreset };
+enum class ResolutionProblem { SchemaUnavailable,
+    PresetStoreUnavailable,
+    MissingPreset,
+    WrongWallpaper,
+    IncompatiblePreset };
 struct ResolutionError : std::runtime_error {
     ResolutionProblem problem;
     ResolutionError(ResolutionProblem reason, const char* message) : std::runtime_error(message), problem(reason) {}
@@ -32,7 +36,11 @@ inline ResolvedValues resolve_parameters(const Entry& entry, std::string_view co
     switch (ref.kind) {
     case swselection::PresetKind::Default: break;
     case swselection::PresetKind::Authored:
-        for (const auto& p : schema->presets) if (p.label == ref.key) { preset = &p; break; }
+        for (const auto& p : schema->presets)
+            if (p.label == ref.key) {
+                preset = &p;
+                break;
+            }
         if (!preset) throw ResolutionError(ResolutionProblem::MissingPreset, "Authored preset not found");
         break;
     case swselection::PresetKind::User: {

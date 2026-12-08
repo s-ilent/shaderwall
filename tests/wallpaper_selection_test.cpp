@@ -3,7 +3,14 @@
 #include <iostream>
 using namespace swselection;
 static unsigned checks = 0;
-#define CHECK(x) do { ++checks; if (!(x)) { std::cerr << "Failure at " << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while (false)
+#define CHECK(x)                                                          \
+    do {                                                                  \
+        ++checks;                                                         \
+        if (!(x)) {                                                       \
+            std::cerr << "Failure at " << __LINE__ << ": " << #x << '\n'; \
+            std::exit(1);                                                 \
+        }                                                                 \
+    } while (false)
 int main() {
     const std::string upper = "{ABCD0000-0000-0000-0000-000000000001}";
     const std::string lower = "{abcd0000-0000-0000-0000-000000000001}";
@@ -18,18 +25,36 @@ int main() {
     CHECK(good({"default", {}}));
     CHECK(!good({"default", {PresetKind::Authored, "Night"}}));
     CHECK(!swidentity::valid_wallpaper("default"));
-    CHECK(good(plain)); CHECK(good(authored)); CHECK(good(user));
-    CHECK(!same(plain, authored)); CHECK(!same(authored, user));
-    auto changed = user; changed.preset.key = lower; CHECK(same(user, changed));
-    changed.preset.key = other; CHECK(!same(user, changed));
-    changed = authored; changed.preset.key = "night"; CHECK(!same(authored, changed));
-    changed = user; changed.wallpaper = "bundled:horizon"; CHECK(!same(user, changed));
+    CHECK(good(plain));
+    CHECK(good(authored));
+    CHECK(good(user));
+    CHECK(!same(plain, authored));
+    CHECK(!same(authored, user));
+    auto changed = user;
+    changed.preset.key = lower;
+    CHECK(same(user, changed));
+    changed.preset.key = other;
+    CHECK(!same(user, changed));
+    changed = authored;
+    changed.preset.key = "night";
+    CHECK(!same(authored, changed));
+    changed = user;
+    changed.wallpaper = "bundled:horizon";
+    CHECK(!same(user, changed));
     Selection imported{"library:" + upper, {}};
-    CHECK(good(imported)); changed = imported; changed.wallpaper = "library:" + lower; CHECK(same(imported, changed));
-    changed.wallpaper = "library:" + other; CHECK(!same(imported, changed));
-    CHECK(good({"file:C:/shaders/a.hlsl", {}})); CHECK(good({"file:/tmp/a.hlsl", {}}));
-    CHECK(!good({"file:relative.hlsl", {}})); CHECK(!good({"instance:night", {}})); CHECK(!good({"", {}}));
-    CHECK(!good({"bundled:Aurora", {}})); CHECK(!good({"library:invalid", {}}));
+    CHECK(good(imported));
+    changed = imported;
+    changed.wallpaper = "library:" + lower;
+    CHECK(same(imported, changed));
+    changed.wallpaper = "library:" + other;
+    CHECK(!same(imported, changed));
+    CHECK(good({"file:C:/shaders/a.hlsl", {}}));
+    CHECK(good({"file:/tmp/a.hlsl", {}}));
+    CHECK(!good({"file:relative.hlsl", {}}));
+    CHECK(!good({"instance:night", {}}));
+    CHECK(!good({"", {}}));
+    CHECK(!good({"bundled:Aurora", {}}));
+    CHECK(!good({"library:invalid", {}}));
     CHECK(!good({plain.wallpaper, {PresetKind::Default, "unexpected"}}));
     CHECK(!good({plain.wallpaper, {PresetKind::Authored, ""}}));
     CHECK(!good({plain.wallpaper, {PresetKind::Authored, "bad\nlabel"}}));

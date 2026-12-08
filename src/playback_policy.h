@@ -13,7 +13,8 @@
 namespace swplayback {
 using Clock = std::chrono::steady_clock;
 using Duration = std::chrono::milliseconds;
-enum class Order { Sequential, Shuffle };
+enum class Order { Sequential,
+    Shuffle };
 class Policy {
     std::vector<Duration> durations;
     std::vector<bool> visited, failed, allowed;
@@ -30,7 +31,8 @@ class Policy {
     bool valid(size_t index) const { return index < durations.size(); }
     bool candidate(size_t i) const { return i != current && allowed[i] && !failed[i]; }
     bool has_candidate() const {
-        for (size_t i = 0; i < durations.size(); ++i) if (candidate(i)) return true;
+        for (size_t i = 0; i < durations.size(); ++i)
+            if (candidate(i)) return true;
         return false;
     }
     bool active_allowed() const { return current && allowed[*current]; }
@@ -65,7 +67,7 @@ class Policy {
         return candidates[std::uniform_int_distribution<size_t>(0, candidates.size() - 1)(random)];
     }
 
-public:
+  public:
     // One policy per output; the caller replaces it when the list changes and
     // may supply the index of the already presented item in the new list.
     Policy(std::vector<Duration> items, Order mode, unsigned seed, std::optional<size_t> active = {})
@@ -142,7 +144,10 @@ public:
     // Includes explicit retry after all candidates failed. No automatic retry
     // loop: the controller may call this on a relevant source/profile change.
     void retry() { std::fill(failed.begin(), failed.end(), false); }
-    void retry(size_t index) { if (!valid(index)) throw std::out_of_range("Invalid playback index"); failed[index] = false; }
+    void retry(size_t index) {
+        if (!valid(index)) throw std::out_of_range("Invalid playback index");
+        failed[index] = false;
+    }
     // A republished appearance that could not be shown quarantines the occurrence,
     // exactly as a rejected switch would. The host keeps the last good output.
     void fail_active(Clock::time_point now) {
@@ -170,7 +175,8 @@ public:
     }
     bool can_next() const {
         if (pending) return false;
-        for (size_t i = 0; i < durations.size(); ++i) if (i != current && allowed[i]) return true;
+        for (size_t i = 0; i < durations.size(); ++i)
+            if (i != current && allowed[i]) return true;
         return false;
     }
     bool can_previous() const {
@@ -179,13 +185,17 @@ public:
     void next() {
         if (!pending) {
             if (!has_candidate())
-                for (size_t i = 0; i < durations.size(); ++i) if (allowed[i]) failed[i] = false;
+                for (size_t i = 0; i < durations.size(); ++i)
+                    if (allowed[i]) failed[i] = false;
             manual = true;
             backwards = false;
         }
     }
     void previous() {
-        if (!pending) { manual = true; backwards = true; }
+        if (!pending) {
+            manual = true;
+            backwards = true;
+        }
     }
     void observe(Clock::time_point now, bool eligible) { account(now, eligible); }
     std::optional<size_t> poll(Clock::time_point now, bool eligible, bool manualOnly = false) {
@@ -219,7 +229,8 @@ public:
         pending.reset();
         last = now;
         if (success) {
-            if (previousPosition) history.resize(*previousPosition);
+            if (previousPosition)
+                history.resize(*previousPosition);
             else if (current && *current != index) {
                 if (history.size() == 128) history.erase(history.begin());
                 history.push_back(*current);

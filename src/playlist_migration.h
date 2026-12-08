@@ -11,8 +11,10 @@ template <class KnownAsset>
 inline Playlist migrate_legacy(const std::string& shader, const swparam::Overrides& parameters,
     const std::filesystem::path& profile, KnownAsset known_asset) {
     std::string wallpaper;
-    if (shader.empty()) wallpaper = swselection::defaultWallpaper;
-    else if (shader.rfind(swidentity::bundled_prefix, 0) == 0) wallpaper = shader;
+    if (shader.empty())
+        wallpaper = swselection::defaultWallpaper;
+    else if (shader.rfind(swidentity::bundled_prefix, 0) == 0)
+        wallpaper = shader;
     else {
         auto path = swutf8::widen(shader);
         if (!path.is_absolute()) path = std::filesystem::absolute(profile.parent_path() / path);

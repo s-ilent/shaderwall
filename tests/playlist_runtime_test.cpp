@@ -7,7 +7,14 @@
 using namespace swplayruntime;
 
 static unsigned checks = 0;
-#define CHECK(x) do { ++checks; if (!(x)) { std::cerr << "Failure at line " << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while (false)
+#define CHECK(x)                                                               \
+    do {                                                                       \
+        ++checks;                                                              \
+        if (!(x)) {                                                            \
+            std::cerr << "Failure at line " << __LINE__ << ": " << #x << '\n'; \
+            std::exit(1);                                                      \
+        }                                                                      \
+    } while (false)
 
 int main() {
     swparam::Schema schema;
@@ -46,7 +53,8 @@ int main() {
     // A different preset does not inherit the previous one's values.
     {
         swplaylist::Entry e{"bright", {asset, {swselection::PresetKind::Authored, "Bright"}}, {}, {}, {}};
-        auto out = resolve_entry(e); auto* a = std::get_if<Appearance>(&out);
+        auto out = resolve_entry(e);
+        auto* a = std::get_if<Appearance>(&out);
         CHECK(a != nullptr && a->parameters.size() == 2);
         CHECK(std::get<float>(a->parameters[0].second) == 1.5f);
     }
@@ -54,7 +62,8 @@ int main() {
     // default: that is the assignment-local intent the controls record.
     {
         swplaylist::Entry e{"local", {asset, {swselection::PresetKind::Authored, "Bright"}}, {}, {}, {{"gain", .5f}}};
-        auto out = resolve_entry(e); auto* a = std::get_if<Appearance>(&out);
+        auto out = resolve_entry(e);
+        auto* a = std::get_if<Appearance>(&out);
         CHECK(a != nullptr);
         for (const auto& [key, value] : a->parameters)
             if (key == "gain") CHECK(std::get<float>(value) == .5f);
@@ -71,7 +80,8 @@ int main() {
         const std::string id = "{abcd0000-0000-0000-0000-000000000001}";
         store.presets.push_back({id, asset, {"Mine", {{"gain", 1.25f}}}});
         swplaylist::Entry e{"user", {asset, {swselection::PresetKind::User, id}}, {}, {}, {}};
-        auto out = resolve_entry(e, &store); auto* a = std::get_if<Appearance>(&out);
+        auto out = resolve_entry(e, &store);
+        auto* a = std::get_if<Appearance>(&out);
         CHECK(a != nullptr && a->parameters.size() == 1);
         // Without a store the reference reports the store, not a different preset.
         auto missing = resolve_entry(e, nullptr);

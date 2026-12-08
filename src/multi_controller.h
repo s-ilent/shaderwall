@@ -226,7 +226,8 @@ struct Output {
         last = due = Clock::now();
     }
     void switch_shader() {
-        if (!pendingPath || !renderer) return;        auto candidatePath = *pendingPath;
+        if (!pendingPath || !renderer) return;
+        auto candidatePath = *pendingPath;
         pendingPath.reset();
         auto requestedValues = std::move(pendingParameters);
         pendingParameters.reset();
@@ -731,7 +732,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             }
             rt.tray->items.push_back({std::move(label), p->manualPause});
         }
-rt.tray->allPaused = allPaused;
+        rt.tray->allPaused = allPaused;
         // Rotation controls appear only where rotation is possible: a display with
         // two or more entries, ignoring a disconnected one whose renderer is gone.
         rt.tray->canCycle = std::any_of(outputs.begin(), outputs.end(), [](const auto& p) {
@@ -772,8 +773,10 @@ rt.tray->allPaused = allPaused;
                 // is published while rendering is held.
                 for (auto& p : outputs) {
                     if (!p->playback) continue;
-                    if (action == swtray::next) p->playback->next();
-                    else p->playback->previous();
+                    if (action == swtray::next)
+                        p->playback->next();
+                    else
+                        p->playback->previous();
                 }
             } else if (action == swtray::reload) {
                 for (auto& p : outputs) p->forceReload = true;

@@ -30,7 +30,10 @@ void rejects(F f, const char* what) {
 }
 struct Cleanup {
     std::filesystem::path path;
-    ~Cleanup() { std::error_code ec; std::filesystem::remove(path, ec); }
+    ~Cleanup() {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
 };
 }
 

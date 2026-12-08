@@ -11,10 +11,14 @@ using swplayback::Duration;
 using swplayback::Order;
 inline constexpr unsigned minutesPerDay = 1440, minutesPerWeek = 7 * minutesPerDay;
 inline constexpr size_t maxItems = 128;
-struct CivilMinute { unsigned day, minute; }; // Monday = 0
+struct CivilMinute {
+    unsigned day, minute;
+}; // Monday = 0
 inline bool valid(CivilMinute t) { return t.day < 7 && t.minute < minutesPerDay; }
 inline bool same(CivilMinute a, CivilMinute b) { return a.day == b.day && a.minute == b.minute; }
-struct TimeRange { unsigned from, until; }; // half-open; 24:00 allowed only as end
+struct TimeRange {
+    unsigned from, until;
+}; // half-open; 24:00 allowed only as end
 struct Conditions {
     unsigned days = 127; // selected start days; all days by default
     std::optional<TimeRange> time;
@@ -108,7 +112,8 @@ inline bool same(const Playlist& a, const Playlist& b) {
     return a.order == b.order && a.duration == b.duration && a.items.size() == b.items.size() && std::equal(a.items.begin(), a.items.end(), b.items.begin(), [](const auto& x, const auto& y) { return same(x, y); });
 }
 inline std::optional<size_t> find(const Playlist& p, std::string_view id) {
-    for (size_t i = 0; i < p.items.size(); ++i) if (p.items[i].id == id) return i;
+    for (size_t i = 0; i < p.items.size(); ++i)
+        if (p.items[i].id == id) return i;
     return {};
 }
 inline std::vector<Duration> durations(const Playlist& p) {
@@ -125,7 +130,10 @@ inline std::optional<unsigned> next_boundary(const Playlist& p, CivilMinute now)
     }
     return best;
 }
-struct Request { uint64_t token; Entry entry; };
+struct Request {
+    uint64_t token;
+    Entry entry;
+};
 // A playlist has no independent global identity and belongs to its display.
 // The same Session handles one entry, multiple entries and timed conditions.
 class Session {
@@ -141,7 +149,10 @@ class Session {
     // path charges elapsed time only when it was, so a suspended output does not
     // accrue interval while it is not rendering.
     bool playbackEligible = false;
-    static Playlist checked(Playlist p) { validate(p); return p; }
+    static Playlist checked(Playlist p) {
+        validate(p);
+        return p;
+    }
     void update_mask(CivilMinute civil, Clock::time_point now) {
         if (observed && same(*observed, civil)) return;
         mask.clear();
@@ -149,7 +160,8 @@ class Session {
         policy.set_allowed(mask, now);
         observed = civil;
     }
-public:
+
+  public:
     explicit Session(Playlist p, unsigned seed) : playlist(checked(std::move(p))), policy(durations(playlist), playlist.order, seed) {}
     // Occurrence identity is the entry ID. Appearance is not: editing the active
     // occurrence's wallpaper, preset or local parameters must keep it active and
@@ -185,7 +197,8 @@ public:
             auto index = *policy.active();
             policy.retry(index);
             policy.restart(index, now);
-        }    }
+        }
+    }
     const Entry* active() const { return policy.active() ? &playlist.items[*policy.active()] : nullptr; }
     size_t item_count() const { return playlist.items.size(); }
     size_t eligible_count() const { return static_cast<size_t>(std::count(mask.begin(), mask.end(), true)); }
@@ -193,10 +206,19 @@ public:
     bool cycling_paused() const { return cyclingPaused; }
     bool can_next() const { return observed && policy.can_next(); }
     bool can_previous() const { return observed && policy.can_previous(); }
-    void next() { if (observed) policy.next(); }
-    void previous() { if (observed) policy.previous(); }
-    void retry(std::string_view id) { if (auto index = find(playlist, id)) policy.retry(*index); }
-    void suspend(Clock::time_point now) { policy.observe(now, false); lastEligible = false; }
+    void next() {
+        if (observed) policy.next();
+    }
+    void previous() {
+        if (observed) policy.previous();
+    }
+    void retry(std::string_view id) {
+        if (auto index = find(playlist, id)) policy.retry(*index);
+    }
+    void suspend(Clock::time_point now) {
+        policy.observe(now, false);
+        lastEligible = false;
+    }
     void set_paused(bool pause, Clock::time_point now) {
         if (pause != cyclingPaused) {
             if (pause && lastEligible) policy.observe(now, true);
@@ -224,7 +246,10 @@ public:
         }
         auto index = policy.poll(now, outputEligible && !editing, cyclingPaused);
         if (!index) return {};
-        if (sequence == std::numeric_limits<uint64_t>::max()) { policy.cancel(now); throw std::overflow_error("Playback request ID exhausted"); }
+        if (sequence == std::numeric_limits<uint64_t>::max()) {
+            policy.cancel(now);
+            throw std::overflow_error("Playback request ID exhausted");
+        }
         inFlight = ++sequence;
         return Request{*inFlight, playlist.items[*index]};
     }
@@ -233,9 +258,12 @@ public:
         // A republish of a restarted occurrence has no pending chooser request: the
         // occurrence was already active, and this publication only repeats it with
         // the new appearance. A failure still quarantines it.
-        if (auto requested = policy.requested()) policy.complete(*requested, published, now);
-        else if (published) policy.republished(now);
-        else policy.fail_active(now);
+        if (auto requested = policy.requested())
+            policy.complete(*requested, published, now);
+        else if (published)
+            policy.republished(now);
+        else
+            policy.fail_active(now);
         inFlight.reset();
         return true;
     }

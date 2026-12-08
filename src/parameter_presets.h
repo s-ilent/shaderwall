@@ -55,8 +55,10 @@ inline Overrides apply_preset(const Schema& schema, const Overrides& current, co
         const auto& key = entry.first;
         auto normalized = preset_value(require_parameter(schema, key), entry.second);
         auto it = std::find_if(result.begin(), result.end(), [&](const auto& item) { return item.first == key; });
-        if (it == result.end()) result.emplace_back(key, std::move(normalized));
-        else it->second = std::move(normalized);
+        if (it == result.end())
+            result.emplace_back(key, std::move(normalized));
+        else
+            it->second = std::move(normalized);
     }
     validate_overrides(result);
     for (const auto& [key, value] : result) (void)preset_value(require_parameter(schema, key), value);

@@ -65,6 +65,9 @@ fn resource(b: *std.Build, define: ?[]const u8, script: []const u8) std.Build.La
     run.addArg("/fo");
     const out = run.addOutputFileArg("resource.res");
     run.addFileArg(b.path(script));
+    // version.rc includes version.h, so the header is an input of the resource step. Without this
+    // declaration the cached .res survives a version bump and the binary metadata goes stale.
+    run.addFileInput(b.path("src/version.h"));
     return out;
 }
 

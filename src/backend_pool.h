@@ -27,6 +27,18 @@ inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDevi
 #endif
 // The debug device flag selects a creation mode, not a renderer type.
 inline bool multiDebug = false;
+// The single-output renderer takes a different constructor per backend: Direct3D 12 takes the
+// monitor path, the adaptive flag and the debug flag, Direct3D 11 takes the shared GPU handle.
+inline std::unique_ptr<SingleOutputRenderer> make_single_output(HWND hwnd, UINT width, UINT height, UINT outputW,
+    UINT outputH, bool instrument, swcolor::SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug) {
+#ifdef SW_D3D12_EXPERIMENT
+    return std::make_unique<SingleOutputRenderer>(hwnd, width, height, outputW, outputH, instrument, format, monitor, adaptive, debug);
+#else
+    (void)monitor;
+    (void)debug;
+    return std::make_unique<SingleOutputRenderer>(hwnd, width, height, outputW, outputH, instrument, format, std::shared_ptr<SharedGpu>{}, adaptive);
+#endif
+}
 // One device per adapter, shared by every output on it. A backend decides what "still healthy"
 // and "create" mean, so the pool body lives here rather than in the controller.
 struct Pool {

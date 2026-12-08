@@ -6,6 +6,8 @@
 // members. Selection is still compile time; nothing here chooses a backend.
 #include "renderer.h"
 #include "renderer_error.h"
+
+struct ID3D12Device5;
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -151,6 +153,16 @@ inline bool terminal_on_failure(const sw12::SingleRenderer&, bool recovery, bool
 #endif
 
 
+// Validation-only fault injection. Only the Direct3D 12 renderer has a device interface to remove.
+inline bool inject_removal(Renderer&) { return false; }
+#ifdef SW_D3D12_EXPERIMENT
+inline bool inject_removal(sw12::SingleRenderer& r) {
+    ComPtr<ID3D12Device5> device;
+    if (!r.dev || FAILED(r.dev.As(&device))) return false;
+    device->RemoveDevice();
+    return true;
+}
+#endif
 // --- Debug-layer flush ---
 // Only the Direct3D 12 renderer owns a debug device with a message queue to drain, and only while
 // its shared adapter device is still healthy.
@@ -167,5 +179,10 @@ inline void debug_verify(sw12::SingleRenderer& r) {
 inline bool frame_ready(Renderer&) { return true; }
 #ifdef SW_D3D12_EXPERIMENT
 inline bool frame_ready(sw12::SingleRenderer& r) { return r.frame_ready(); }
+#endif
+// Exercise-format diagnostics are only meaningful where transport selection exists.
+inline std::string surface_diagnostics(Renderer&) { return {}; }
+#ifdef SW_D3D12_EXPERIMENT
+inline std::string surface_diagnostics(sw12::SingleRenderer& r) { return r.surface_diagnostics(); }
 #endif
 } // namespace swops

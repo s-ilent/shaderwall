@@ -492,11 +492,7 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-#ifdef SW_D3D12_EXPERIMENT
-                auto result = std::make_unique<SingleOutputRenderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug);
-#else
-                auto result = std::make_unique<SingleOutputRenderer>(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), std::shared_ptr<SharedGpu>{}, adaptive);
-#endif
+                auto result = swbackend::make_single_output(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug);
                 result->set_display(target.display);
                 result->set_exposure(settings.exposureEV);
                 return result;
@@ -538,11 +534,9 @@ int wmain(int argc, wchar_t** argv) {
             results.shaderPath = swutf8::path(fs::absolute(path));
             results.foregroundPause = pause;
             results.surface = swops::surface(*r);
-#ifdef SW_D3D12_EXPERIMENT
             // Record the transport in the benchmark identity so a measurement can be attributed to
             // a concrete format and colour space rather than to a requested mode.
-            results.transport = r->surface_diagnostics();
-#endif
+            results.transport = swops::surface_diagnostics(*r);
             const auto benchmarkRequest = swops::requested_surface(*r);
             auto phases = benchmark ? plan(fps, scale, sweep, repeats, resident) : std::vector<PhaseSpec>{};
             size_t phaseIndex = 0;
@@ -896,21 +890,18 @@ int wmain(int argc, wchar_t** argv) {
                         reservedReady = true;
                     }
                     now = Clock::now();
-#ifdef SW_D3D12_EXPERIMENT
                     // Validation-only fault injection. ID3D12Device5::RemoveDevice needs the debug
                     // layer, fires once, and removes only this process's device, never a GPU reset.
+                    // The Direct3D 11 build has no device5, so this reports it as unavailable.
                     static const auto injectionStart = Clock::now();
                     static bool injected = false;
                     if (d3d12Debug && removeAfterSeconds > 0 && !injected && std::chrono::duration<double>(now - injectionStart).count() >= removeAfterSeconds) {
                         injected = true;
-                        if (auto* device5 = r ? swops::device5(*r) : nullptr) {
+                        if (r && swops::inject_removal(*r))
                             std::cout << "Fault injection: removing the D3D12 device once\n";
-                            device5->RemoveDevice();
-                        } else {
+                        else
                             std::cout << "Fault injection skipped: ID3D12Device5 unavailable\n";
-                        }
                     }
-#endif
                     if (gamePause.reasons(now)) continue;
                     if (benchmark && now - phaseStart >= std::chrono::seconds(phaseSeconds)) continue;
                     if (!swops::frame_ready(*r)) continue;
@@ -935,16 +926,10 @@ int wmain(int argc, wchar_t** argv) {
                             r->set_cursor(cursor);
                         }
                         r->draw(data, (record || (adaptive && (!swops::cadence(*r).renderOnce || continuous))) ? (benchmark ? phase : generation) : -1, record ? &submit : nullptr, record ? &present : nullptr);
-#ifdef SW_D3D12_EXPERIMENT
                     } catch (const std::exception& e) {
                         auto removed = swops::device_removed_reason(*r);
                         const auto* hr = dynamic_cast<const HrError*>(&e);
                         const bool removal = (hr && device_lost(hr->code)) || device_lost(removed);
-#else
-                    } catch (const HrError& e) {
-                        auto removed = swops::device_removed_reason(*r);
-                        const bool removal = device_lost(e.code) || device_lost(removed);
-#endif
                         if (FAILED(removed) && !device_lost(removed)) {
                             std::cerr << "Non-recoverable device failure; refusing GPU restart\n";
                             recoveryFailed = true;

@@ -1,10 +1,23 @@
 #pragma once
 #include "settings.h"
+#include "playlist.h"
 #include <map>
 #include <vector>
 #include <algorithm>
 namespace swmulti {
 inline constexpr size_t maxOutputs = 16;
+// The desktop profile is not the single-settings file and cannot share its 64 KiB
+// bound. A supported profile is 16 displays of up to 128 playlist entries, and an
+// entry may carry a full set of assignment-local parameter values: the measured
+// worst case is about 3.1 MB. A 64 KiB limit rejected configurations the schema
+// itself declares legal, before any user input was involved. The bound is derived
+// from that capacity with headroom, and it is still a hard limit: oversized data
+// is refused rather than truncated.
+inline constexpr size_t max_items_per_playlist = swplaylist::maxItems;
+inline constexpr size_t maxParametersPerEntry = swparam::maxParams;
+inline constexpr size_t maxDesktopProfileBytes = 8u * 1024u * 1024u;
+static_assert(maxDesktopProfileBytes >= 16 * max_items_per_playlist * maxParametersPerEntry * 120,
+    "desktop profile bound must admit the capacity the playlist schema declares");
 struct Profile {
     std::string name;
     swsettings::Settings settings;
@@ -42,7 +55,7 @@ inline Config migrate(const swsettings::Settings& s) {
     return c;
 }
 inline Config parse(std::string text) {
-    const auto t = swconfig::parse(text, swsettings::max_bytes);
+    const auto t = swconfig::parse(text, maxDesktopProfileBytes);
     const auto v = swconfig::exact<int64_t>(swconfig::required(t, "version"), "version");
     if (v == 1) return migrate(swsettings::parse(text));
     swconfig::version(t, 2);
@@ -81,7 +94,7 @@ inline Config parse(std::string text) {
     validate(c);
     return c;
 }
-inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, swsettings::max_bytes, "profile")); }
+inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, maxDesktopProfileBytes, "profile")); }
 inline std::string serialize(const Config& c) {
     validate(c);
     toml::table t;
@@ -99,7 +112,7 @@ inline std::string serialize(const Config& c) {
         }
         t.insert("monitors", std::move(monitors));
     }
-    return swconfig::serialize(t, swsettings::max_bytes);
+    return swconfig::serialize(t, maxDesktopProfileBytes);
 }
 inline bool same(const Config& a, const Config& b) {
     if (a.all != b.all || a.adapterBudget != b.adapterBudget || !swsettings::same(a.defaults, b.defaults) || a.outputs.size() != b.outputs.size()) return false;

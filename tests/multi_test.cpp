@@ -1,4 +1,5 @@
 #include "multi_settings.h"
+#include "playlist_toml.h"
 #include "utf8_path.h"
 #include <cassert>
 #include <iostream>
@@ -47,6 +48,38 @@ int main() {
     test(reject("version=3\nmode='all'\n"));
     test(reject(std::string(65537, 'x')));
     test(same(c, parse(serialize(c))));
+    {
+        // The profile bound must admit the capacity the playlist schema declares.
+        // Sixteen displays of 128 entries with a full local parameter set each is
+        // legal configuration; it used to exceed the single-settings 64 KiB bound
+        // and fail to save at all.
+        Config wide;
+        wide.all = false;
+        for (size_t i = 0; i < maxOutputs; ++i) {
+            Profile out;
+            out.name = "display-" + std::to_string(i);
+            out.settings.monitor = "\\\\?\\DISPLAY" + std::to_string(i);
+            wide.outputs.push_back(std::move(out));
+        }
+        validate(wide);
+        swplaylist::Playlist heavy;
+        for (size_t i = 0; i < swplaylist::maxItems; ++i) {
+            swplaylist::Entry entry;
+            entry.id = "occurrence-" + std::to_string(i);
+            entry.selection.wallpaper = "library:{abcd0000-0000-0000-0000-000000000001}";
+            for (size_t k = 0; k < swparam::maxParams; ++k)
+                entry.parameters.emplace_back("key" + std::to_string(k), swparam::Color{.123456f, .654321f, .987654f});
+            heavy.items.push_back(std::move(entry));
+        }
+        swplaylist::validate(heavy);
+        const auto size = swconfig::serialize(swplaylist::write_playlist(heavy), 32u * 1024u * 1024u).size();
+        // A maximal profile is far beyond the single-settings bound and inside the
+        // desktop bound, which is the reconciliation item 5 asked for.
+        test(size * maxOutputs > swsettings::max_bytes);
+        test(size * maxOutputs < maxDesktopProfileBytes);
+        // The bound is still a hard limit rather than a truncation point.
+        test(reject(std::string(maxDesktopProfileBytes + 1, 'x')));
+    }
     auto changed = c;
     changed.defaults.gpuBudget = 12;
     test(!same(c, changed));

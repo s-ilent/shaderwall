@@ -11,7 +11,8 @@ namespace swtray {
 inline constexpr UINT callback = WM_APP + 17;
 // Cycling controls are deliberately separate ids from the rendering pause, because
 // pausing rotation and pausing a display's output are different intents.
-inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, previous = 7, next = 8, pause_cycling = 9, first_monitor = 100;
+inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, previous = 7, next = 8, pause_cycling = 9, first_monitor = 100, first_playlist = 200, playlist_stride = 3;
+static_assert(first_monitor + 16 <= first_playlist);
 enum class Interaction { Ignore,
     Activate,
     Context };
@@ -25,6 +26,7 @@ inline std::wstring registered_command();
 struct Item {
     std::wstring name;
     bool paused = false;
+    bool hasPlaylist = false, canNext = false, canPrevious = false, cyclingPaused = false;
 };
 class Tray {
     NOTIFYICONDATAW icon{};
@@ -89,6 +91,26 @@ class Tray {
         AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED), previous, swnative::text(swnative::IDS_TRAY_PREVIOUS).c_str());
         AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED), next, swnative::text(swnative::IDS_TRAY_NEXT).c_str());
         AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED) | (cyclingPaused ? MF_CHECKED : 0), pause_cycling, swnative::text(swnative::IDS_TRAY_PAUSE_CYCLING).c_str());
+        if (items.size() > 1) {
+            HMENU displayMenu = CreatePopupMenu();
+            if (displayMenu) {
+                for (size_t i = 0; i < items.size(); ++i) {
+                    const auto& item = items[i];
+                    if (!item.hasPlaylist) continue;
+                    auto commands = CreatePopupMenu();
+                    if (!commands) continue;
+                    const UINT base = first_playlist + playlist_stride * static_cast<UINT>(i);
+                    AppendMenuW(commands, MF_STRING | (item.canPrevious ? 0 : MF_GRAYED), base, swnative::text(swnative::IDS_TRAY_PREVIOUS).c_str());
+                    AppendMenuW(commands, MF_STRING | (item.canNext ? 0 : MF_GRAYED), base + 1, swnative::text(swnative::IDS_TRAY_NEXT).c_str());
+                    AppendMenuW(commands, MF_STRING | (item.cyclingPaused ? MF_CHECKED : 0), base + 2, swnative::text(swnative::IDS_TRAY_PAUSE_CYCLING).c_str());
+                    auto label = item.name;
+                    size_t pos = 0;
+                    while ((pos = label.find(L'&', pos)) != std::wstring::npos) { label.insert(pos, L"&"); pos += 2; }
+                    if (!AppendMenuW(displayMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(commands), label.c_str())) DestroyMenu(commands);
+                }
+                if (!GetMenuItemCount(displayMenu) || !AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(displayMenu), swnative::text(swnative::IDS_TRAY_PLAYBACK_DISPLAY).c_str())) DestroyMenu(displayMenu);
+            }
+        }
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (canStartup ? 0 : MF_GRAYED) | (startupEnabled ? MF_CHECKED : 0), startup, swnative::text(swnative::IDS_TRAY_STARTUP).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);

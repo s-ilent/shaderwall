@@ -270,6 +270,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "playback_policy_test", .wide = false },
         .{ .name = "wallpaper_selection_test", .wide = false },
         .{ .name = "playlist_test", .wide = false },
+        .{ .name = "playlist_integration_policy_test", .wide = false },
         .{ .name = "playlist_migration_test", .wide = false },
         .{ .name = "playlist_resolution_test", .wide = false },
         .{ .name = "playlist_runtime_test", .wide = false },

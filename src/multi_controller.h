@@ -9,6 +9,7 @@
 #include "win_handle.h"
 #include "defaults_config.h"
 #include "playlist_runtime.h"
+#include "playlist_asset.h"
 #include "personalization_win.h"
 #include "display_name_win.h"
 #include "resolution_policy.h"
@@ -105,8 +106,9 @@ struct Output {
     // Resolved payload of the occurrence currently on screen. Kept so a rejected
     // candidate can fall back without re-resolving last good content.
     std::string activeWallpaper;
-    Clock::time_point nextBoundary{};
-    bool boundaryKnown = false;
+    std::string activeOccurrence;
+    std::optional<swplaylist::CivilMinute> boundaryMinute;
+    std::optional<unsigned> boundaryDistance;
     // User presets are shared by every output, so the runtime owns one store and
     // hands each output the same pointer. Null means the store could not be read;
     // authored presets still work and user references report themselves.
@@ -183,6 +185,16 @@ struct Output {
     fs::file_time_type stamp{};
     ~Output() { detach(); }
     void detach() {
+        if (playback) {
+            if (playbackRequest) {
+                playback->cancel(*playbackRequest, Clock::now());
+                playbackRequest.reset();
+                pendingPath.reset();
+                pendingMode.reset();
+                pendingParameters.reset();
+            }
+            playback->suspend(Clock::now());
+        }
         reset_diagnostic();
         diagAttempted = false;
         if (owned_window(hwnd)) ShowWindow(hwnd, SW_HIDE);
@@ -284,22 +296,13 @@ struct Output {
     // method stays free of catalogue and Library policy.
     template <class Lookup, class SchemaOf>
     bool queue_occurrence(const swplaylist::Entry& entry, Lookup lookup, SchemaOf schema_of) {
-        if (!renderer) return false;
         requestedOccurrence = entry.id;
-        // A "default" assignment follows the shipped catalogue for this display,
-        // exactly as an empty legacy shader did. Resolve it before choosing a
-        // preset, because a preset belongs to a concrete wallpaper.
-        const std::string concrete = entry.selection.wallpaper == swselection::defaultWallpaper ? settings.shader : entry.selection.wallpaper;
-        auto payload = lookup(concrete);
-        if (!payload) {
-            // An explicit file reference is its own locator; anything else that
-            // will not resolve is a missing asset rather than a bad reference.
-            if (entry.selection.wallpaper.rfind(swidentity::filePrefix, 0) != 0) {
-                playbackStatus = std::string("Cannot activate ") + entry.id + ": " + swplayruntime::describe(swplayruntime::Problem::AssetMissing);
-                return false;
-            }
+        auto asset = lookup(entry.selection.wallpaper, settings.hdr);
+        if (!asset) {
+            playbackStatus = std::string("Cannot activate ") + entry.id + ": " + swplayruntime::describe(swplayruntime::Problem::AssetMissing);
+            return false;
         }
-        const auto target = payload ? *payload : fs::path(swutf8::widen(entry.selection.wallpaper.substr(swidentity::filePrefix.size())));
+        const auto& target = asset->payload;
         swplayruntime::ResolveInput in{entry, {}, nullptr};
         try {
             in.schema = schema_of(target);
@@ -310,8 +313,13 @@ struct Output {
         // User presets are shared across outputs and refreshed by the editor; the
         // caller owns the store, so a null store simply means no user presets.
         in.store = presetStore;
-        const std::string concreteIdentity = (settings.shader.empty() && entry.selection.wallpaper == swselection::defaultWallpaper) ? std::string(swselection::defaultWallpaper) : concrete;
-        auto resolved = swplayruntime::resolve(in, concreteIdentity, target);
+        auto same_asset = [&](std::string_view a, std::string_view b) {
+            if (swselection::same_wallpaper(a, b)) return true;
+            auto left = lookup(a, settings.hdr);
+            auto right = lookup(b, settings.hdr);
+            return left && right && swselection::same_wallpaper(left->identity, right->identity);
+        };
+        auto resolved = swplayruntime::resolve(in, asset->identity, target, same_asset);
         if (const auto* problem = std::get_if<swplayruntime::Problem>(&resolved)) {
             playbackStatus = std::string("Cannot activate ") + entry.id + ": " + swplayruntime::describe(*problem);
             return false;
@@ -322,7 +330,7 @@ struct Output {
         // A playlist switch never changes the surface mode; that stays a display
         // setting, so the transaction keeps the current scale and presentation.
         pendingMode.reset();
-        requestedShader = (entry.selection.wallpaper == swselection::defaultWallpaper) ? settings.shader : entry.selection.wallpaper;
+        requestedShader = entry.selection.wallpaper;
         return true;
     }
     // Publish the next playlist request, if the output may switch right now. The
@@ -331,9 +339,13 @@ struct Output {
     template <class Lookup, class SchemaOf>
     void poll_playlist(Clock::time_point now, bool outputEligible, bool editing, Lookup lookup, SchemaOf schema_of) {
         if (!playback) return;
-        if (playbackRequest) return; // a switch is already in flight
+        if (!outputEligible || editing) playback->suspend(now);
+        if (playbackRequest || pendingPath) return; // drain an existing transaction first
         auto request = playback->poll(now, swplayruntime::civil_now(), outputEligible, editing);
-        if (!request) return;
+        if (!request) {
+            if (outputEligible && !playback->eligible_count()) playbackStatus = "No eligible playlist entries; retaining current wallpaper";
+            return;
+        }
         if (!queue_occurrence(request->entry, lookup, schema_of)) {
             // A rejected candidate is quarantined by reporting the failure; the
             // session then offers the next eligible entry instead of repeating it.
@@ -349,7 +361,11 @@ struct Output {
         if (!playback || !playbackRequest) return;
         playback->complete(*playbackRequest, published, now);
         playbackRequest.reset();
-        if (published) activeWallpaper = requestedShader;
+        if (published) {
+            activeWallpaper = settings.shader;
+            activeOccurrence = requestedOccurrence;
+            playbackStatus = "Active playlist entry: " + activeOccurrence;
+        }
     }
     void adaptive_resize(double scale) {
         if (!renderer || swops::has_graph(*renderer) || !swops::has_surface(*renderer)) return;
@@ -583,10 +599,11 @@ inline int run(swmulti::Config config, const Options& opts) {
     // default for the whole session instead of failing every output.
     const auto shaderCatalog = swdefaults::load_optional(exeDir / L"defaults.toml");
     if (!shaderCatalog.warning.empty()) std::cerr << shaderCatalog.warning << '\n';
-    auto resolve_assignment = [&](const swsettings::Settings& settings) {
-        return fs::absolute(swsettings::resolve_shader(settings, opts.config, exeDir, swdefaults::default_payload(shaderCatalog.config, exeDir, settings.hdr),
-                                swsettings::is_bundled(settings.shader) ? swdefaults::find(shaderCatalog.config, swsettings::bundled_id(settings.shader), exeDir) : fs::path{}))
-            .lexically_normal();
+    const auto libraryRoot = swsettings::default_path().parent_path() / L"library";
+    const auto presetPath = swpersonal::profile_store(opts.config, opts.custom);
+    auto fallback_path = [&](bool hdr) {
+        auto asset = swselection::resolve_asset(swselection::defaultWallpaper, libraryRoot, shaderCatalog.config, exeDir, hdr);
+        return asset ? asset->payload : exeDir / L"shaders" / L"aurora.hlsl";
     };
     // One user preset store for the whole runtime. A rejected file degrades to
     // authored presets only, exactly as a rejected catalogue degrades to the
@@ -594,33 +611,36 @@ inline int run(swmulti::Config config, const Options& opts) {
     swpersonal::Store presetStorage;
     std::optional<std::string> presetSnapshot;
     bool presetsLoaded = false;
+    std::set<std::string> changedPresets;
     auto load_presets = [&] {
-        if (presetsLoaded) return;
-        presetsLoaded = true;
+        changedPresets.clear();
         try {
-            presetSnapshot = swpersonal::snapshot(swpersonal::default_path());
-            presetStorage = swpersonal::load(presetSnapshot);
+            auto bytes = opts.noConfig ? std::optional<std::string>{} : swpersonal::snapshot(presetPath);
+            if (presetsLoaded && bytes == presetSnapshot) return false;
+            auto next = swpersonal::load(bytes);
+            auto note = [&](const swpersonal::UserPreset& record, const swpersonal::Store& other) {
+                const auto* old = swpersonal::find(other.presets, record.id);
+                if (!old || !swselection::same_wallpaper(old->wallpaper, record.wallpaper) || !swparam::same_overrides(old->preset.values, record.preset.values))
+                    changedPresets.insert(swidentity::guid_key(record.id));
+            };
+            for (const auto& record : next.presets) note(record, presetStorage);
+            for (const auto& record : presetStorage.presets) note(record, next);
+            presetStorage = std::move(next);
+            presetSnapshot = std::move(bytes);
+            presetsLoaded = true;
+            return true;
         } catch (const std::exception& e) {
-            // Keep the empty store: a broken preset file must not take the desktop
-            // down, and deleting or rewriting it here would lose the user's data.
+            // Keep the last accepted snapshot, but report the rejected source.
             std::cerr << "User presets unavailable: " << e.what() << '\n';
-            presetStorage = {};
+            return false;
         }
     };
+    (void)load_presets();
     // The wallpaper reference to payload path mapping. Adopted Library entries and
     // bundled ids resolve through the same catalogue the profile already uses, so
     // there is one asset resolution path rather than a second one for playlists.
-    auto lookup_wallpaper = [&](const std::string& reference) -> std::optional<fs::path> {
-        if (reference.empty() || reference == swselection::defaultWallpaper) return std::nullopt;
-        if (swsettings::is_bundled(reference)) {
-            const auto payload = swdefaults::find(shaderCatalog.config, swsettings::bundled_id(reference), exeDir);
-            if (!payload.empty()) return fs::absolute(payload).lexically_normal();
-            return std::nullopt;
-        }
-        // A Library reference is resolved by the editor into an absolute payload
-        // path when it is adopted; an unadopted reference stays unresolved rather
-        // than being guessed from a filename.
-        return std::nullopt;
+    auto lookup_wallpaper = [&](std::string_view reference, bool hdr) {
+        return swselection::resolve_asset(reference, libraryRoot, shaderCatalog.config, exeDir, hdr);
     };
     auto schema_of = [&](const fs::path& payload) {
         return swparam::file_schema(payload);
@@ -646,16 +666,18 @@ inline int run(swmulti::Config config, const Options& opts) {
         p->key = key;
         p->label = label;
         p->adapterBudget = config.adapterBudget;
-        p->path = resolve_assignment(settings);
+        p->path = fallback_path(settings.hdr);
+        settings.shader.clear();
+        settings.parameters.clear();
         p->settings = std::move(settings);
         p->automatic = automatic;
         p->attempt = Clock::now();
-        p->presetStore = &presetStorage;
+        p->presetStore = presetsLoaded ? &presetStorage : nullptr;
         // A seed per output keeps shuffle order independent across displays while
         // remaining reproducible for a given display in a given run.
         const auto seed = static_cast<unsigned>(outputs.size() + 1) * 2654435761u;
         p->playback = std::make_unique<swplaylist::Session>(playlist, seed);
-        p->activeWallpaper = p->settings.shader;
+        p->playbackStatus = "Waiting for playlist selection";
         outputs.push_back(std::move(p));
     };
     for (auto& p : config.outputs) add(widen(p.settings.monitor), widen(p.name), p.settings, false, p.playlist);
@@ -730,7 +752,9 @@ inline int run(swmulti::Config config, const Options& opts) {
                 label += L" (unavailable)";
                 rt.tray->canRetry = true;
             }
-            rt.tray->items.push_back({std::move(label), p->manualPause});
+            const bool canCycle = p->playback && p->playback->item_count() > 1;
+            rt.tray->items.push_back({std::move(label), p->manualPause, canCycle,
+                canCycle && p->playback->can_next(), canCycle && p->playback->can_previous(), p->cyclingPaused});
         }
         rt.tray->allPaused = allPaused;
         // Rotation controls appear only where rotation is possible: a display with
@@ -749,10 +773,15 @@ inline int run(swmulti::Config config, const Options& opts) {
             rt.tray->canStartup = false;
         }
     };
+    auto observedPowerEpoch = playbackPowerEpoch;
     while (WaitForSingleObject(stopEvent, 0) != WAIT_OBJECT_0) {
         pump_messages();
         if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) break;
         auto now = Clock::now();
+        if (observedPowerEpoch != playbackPowerEpoch) {
+            observedPowerEpoch = playbackPowerEpoch;
+            for (auto& p : outputs) if (p->playback) p->playback->suspend(now);
+        }
         if (opts.seconds && now - started >= std::chrono::seconds(opts.seconds)) break;
         if (rt.tray && rt.tray->action) {
             auto action = std::exchange(rt.tray->action, 0u);
@@ -779,7 +808,12 @@ inline int run(swmulti::Config config, const Options& opts) {
                         p->playback->previous();
                 }
             } else if (action == swtray::reload) {
-                for (auto& p : outputs) p->forceReload = true;
+                (void)load_presets();
+                for (auto& p : outputs) {
+                    p->forceReload = true;
+                    p->presetStore = presetsLoaded ? &presetStorage : nullptr;
+                    if (p->playback) p->playback->refresh_assets(now, true);
+                }
             } else if (action == swtray::retry) {
                 for (auto& p : outputs)
                     if (!p->renderer) {
@@ -787,6 +821,19 @@ inline int run(swmulti::Config config, const Options& opts) {
                         p->terminal = false;
                         p->attempt = now;
                     }
+            } else if (action >= swtray::first_playlist && (action - swtray::first_playlist) / swtray::playlist_stride < outputs.size()) {
+                const auto command = action - swtray::first_playlist;
+                auto& p = outputs[command / swtray::playlist_stride];
+                if (p->playback) {
+                    switch (command % swtray::playlist_stride) {
+                    case 0: p->playback->previous(); break;
+                    case 1: p->playback->next(); break;
+                    case 2:
+                        p->cyclingPaused = !p->cyclingPaused;
+                        p->playback->set_paused(p->cyclingPaused, now);
+                        break;
+                    }
+                }
             } else if (action >= swtray::first_monitor && action - swtray::first_monitor < outputs.size()) {
                 auto& p = outputs[action - swtray::first_monitor];
                 p->manualPause = !p->manualPause;
@@ -811,11 +858,20 @@ inline int run(swmulti::Config config, const Options& opts) {
         }
         if (profileChanged.h && WaitForSingleObject(profileChanged.h, 0) == WAIT_OBJECT_0) {
             try {
+                const bool storeChanged = load_presets();
+                for (auto& p : outputs) {
+                    p->presetStore = presetsLoaded ? &presetStorage : nullptr;
+                    if (storeChanged && p->playback) p->playback->refresh_presets(changedPresets, now);
+                }
                 auto next = swmulti::load(opts.config);
                 normal_recovery(next);
                 if (!sweditor::live_compatible(config, next)) {
                     std::cout << "Profile saved; restart required for structural settings changes\n";
                     for (auto& p : outputs) {
+                        if (p->playbackRequest) {
+                            p->playback->cancel(*p->playbackRequest, now);
+                            p->playbackRequest.reset();
+                        }
                         p->pendingPath.reset();
                         p->pendingMode.reset();
                         p->pendingParameters.reset();
@@ -823,64 +879,58 @@ inline int run(swmulti::Config config, const Options& opts) {
                     }
                 } else {
                     std::vector<const swsettings::Settings*> targets;
+                    std::vector<const swplaylist::Playlist*> playlists;
                     targets.reserve(outputs.size());
+                    playlists.reserve(outputs.size());
                     for (auto& p : outputs) {
                         const auto* target = &next.defaults;
+                        const auto* playlist = &next.defaultPlaylist;
                         if (!p->automatic) {
                             auto index = sweditor::find(next, swutf8::path(fs::path(p->key)));
                             if (index < 0) throw std::runtime_error("Live profile identity mismatch");
-                            target = &next.outputs[static_cast<size_t>(index)].settings;
+                            const auto& profile = next.outputs[static_cast<size_t>(index)];
+                            target = &profile.settings;
+                            playlist = &profile.playlist;
                         }
                         targets.push_back(target);
+                        playlists.push_back(playlist);
                     }
-                    std::vector<fs::path> paths;
-                    paths.reserve(targets.size());
-                    for (auto* target : targets) paths.push_back(resolve_assignment(*target));
+
                     for (size_t i = 0; i < outputs.size(); ++i) {
                         auto& p = outputs[i];
                         auto* target = targets[i];
+                        if (p->playbackRequest) {
+                            p->playback->cancel(*p->playbackRequest, now);
+                            p->playbackRequest.reset();
+                        }
+                        p->pendingPath.reset();
+                        p->pendingMode.reset();
+                        p->pendingParameters.reset();
+                        p->playback->configure(*playlists[i], now);
+                        p->boundaryMinute.reset();
+                        if (p->settings.hdr != target->hdr) p->playback->refresh_default(now);
                         const bool modeChanged = p->settings.scale != target->scale || p->settings.hdr != target->hdr || p->settings.highPrecisionSDR != target->highPrecisionSDR || p->settings.packedHDR != target->packedHDR;
                         const bool restoreScale = (!target->adaptiveResolution || (target->gpuBudget <= 0 && next.adapterBudget <= 0)) && p->renderer && p->resolution.current != target->scale;
-                        const bool parametersChanged = !swparam::same_overrides(p->settings.parameters, target->parameters);
-                        const bool surfaceRequest = paths[i] != p->path || modeChanged || restoreScale;
-                        if (surfaceRequest || parametersChanged) {
+                        if (modeChanged || restoreScale) {
                             if (!p->renderer && !p->lastGood) {
-                                p->path = paths[i];
-                                p->settings.shader = target->shader;
-                                p->settings.parameters = target->parameters;
                                 p->settings.scale = target->scale;
                                 p->settings.hdr = target->hdr;
                                 p->settings.highPrecisionSDR = target->highPrecisionSDR;
                                 p->settings.packedHDR = target->packedHDR;
-                                p->pendingPath.reset();
-                                p->pendingMode.reset();
-                                p->pendingParameters.reset();
-                                p->retry = {};
-                                p->terminal = false;
-                                p->attempt = now;
-                                p->switchStatus = "Waiting for attachment";
+                                p->path = fallback_path(target->hdr);
                             } else {
-                                p->pendingPath = paths[i];
-                                if (surfaceRequest)
-                                    p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR, target->packedHDR};
-                                else
-                                    p->pendingMode.reset();
-                                p->pendingParameters = target->parameters;
-                                p->requestedShader = target->shader;
-                                p->switchStatus = "Waiting to apply output settings";
-                                if (!p->renderer) {
-                                    p->terminal = false;
-                                    p->retry = {};
-                                    p->attempt = now;
-                                }
+                                p->pendingPath = p->path;
+                                p->pendingMode = Output::SurfaceMode{target->scale, target->hdr, target->highPrecisionSDR, target->packedHDR};
+                                p->pendingParameters = p->settings.parameters;
+                                p->requestedShader = p->settings.shader;
                             }
-                        } else {
-                            p->pendingPath.reset();
-                            p->pendingMode.reset();
-                            p->pendingParameters.reset();
-                            p->switchStatus = "Profile current";
-                            p->settings.shader = target->shader;
                         }
+                        if (!p->renderer) {
+                            p->terminal = false;
+                            p->retry = {};
+                            p->attempt = now;
+                        }
+                        p->switchStatus = "Profile settings accepted";
                         if (p->settings.adaptiveResolution != target->adaptiveResolution) {
                             p->resolution.blocked = false;
                             p->resolution.expensive = p->resolution.cheap = 0;
@@ -934,7 +984,7 @@ inline int run(swmulti::Config config, const Options& opts) {
             update_tray();
         }
         unsigned globalReasons = gamePause.reasons(now);
-        bool global = globalReasons != 0;
+        bool global = globalReasons != 0 || systemSuspended;
         if (diagnosticLease && now >= diagnosticLeasePoll) {
             collect = diagnosticLease->active();
             diagnosticLeasePoll = now + std::chrono::milliseconds(250);
@@ -1040,6 +1090,7 @@ inline int run(swmulti::Config config, const Options& opts) {
                 }
             }
             if (!p->renderer) {
+                if (p->playback) p->playback->suspend(now);
                 // The first attach happens even during a global pause: a widget with no
                 // frame must exist so it can draw the one frame it is owed.
                 if (!p->terminal && displayOn && !locked &&
@@ -1047,7 +1098,17 @@ inline int run(swmulti::Config config, const Options& opts) {
                     if (now >= p->attempt) {
                         p->retry.attempted();
                         try {
-                            p->attach_requested(rt.instance, pool);
+                            if (!p->lastGood && !global && !allPaused && !p->manualPause)
+                                p->poll_playlist(now, true, false, lookup_wallpaper, schema_of);
+                            try {
+                                p->attach_requested(rt.instance, pool);
+                            } catch (const std::exception& e) {
+                                if (!p->playbackRequest || p->renderer || dynamic_cast<const HrError*>(&e)) throw;
+                                p->playbackStatus = std::string("Playlist activation failed: ") + e.what();
+                                p->settle_playlist(Clock::now(), false);
+                                p->attach_requested(rt.instance, pool);
+                            }
+                            if (p->playbackRequest) p->settle_playlist(Clock::now(), true);
                             p->everAttached = true;
                             p->retry.recovered();
                             p->terminal = false;
@@ -1066,8 +1127,10 @@ inline int run(swmulti::Config config, const Options& opts) {
             // suspended or occluded output keeps its last good frame and does not
             // advance the playlist, and an edit lease holds selection changes for
             // this output only.
-            p->poll_playlist(Clock::now(), !global && !locked && displayOn && !allPaused && !p->manualPause, false, lookup_wallpaper, schema_of);
-            if (p->pendingPath && !global && !locked && displayOn && !allPaused && !p->manualPause) {
+            const bool covered = p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work));
+            const bool eligible = !global && !locked && displayOn && !allPaused && !p->manualPause && !covered;
+            p->poll_playlist(Clock::now(), eligible, false, lookup_wallpaper, schema_of);
+            if (p->pendingPath && eligible) {
                 const bool playlistSwitch = p->playbackRequest.has_value();
                 try {
                     p->switch_shader();
@@ -1090,7 +1153,16 @@ inline int run(swmulti::Config config, const Options& opts) {
                 } catch (const std::exception& e) {
                     p->switchStatus = std::string("Switch failed; previous shader retained: ") + e.what() + " | Requested shader setting: " + p->requestedShader;
                     std::cerr << p->switchStatus << '\n';
-                    if (playlistSwitch) p->settle_playlist(Clock::now(), false);
+                    const auto* hr = dynamic_cast<const HrError*>(&e);
+                    const auto reason = swops::device_removed_reason(*p->renderer);
+                    if ((hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p->renderer, reason)) {
+                        p->defer(Clock::now());
+                        continue;
+                    }
+                    if (playlistSwitch) {
+                        p->playbackStatus = p->switchStatus;
+                        p->settle_playlist(Clock::now(), false);
+                    }
                     p->last = p->due = Clock::now();
                 }
             }
@@ -1113,7 +1185,21 @@ inline int run(swmulti::Config config, const Options& opts) {
             swops::collect_completed(*p->renderer);
             p->sync_budget_timing();
             now = Clock::now();
-            bool pause = global || allPaused || p->manualPause || locked || !displayOn || (p->settings.pause && (config.adapterBudget > 0 ? p->coveredNow : swocclusion::covered(p->hwnd, p->monitor.work)));
+            if (p->playback && eligible) {
+                if (auto deadline = p->playback->deadline()) wake = std::min(wake, *deadline);
+                SYSTEMTIME local{};
+                GetLocalTime(&local);
+                const auto civil = swplayruntime::civil_now(local);
+                if (!p->boundaryMinute || !swplaylist::same(*p->boundaryMinute, civil)) {
+                    p->boundaryMinute = civil;
+                    p->boundaryDistance = p->playback->boundary(civil);
+                }
+                if (p->boundaryDistance) {
+                    const auto delta = std::chrono::minutes(*p->boundaryDistance) - std::chrono::seconds(local.wSecond) - std::chrono::milliseconds(local.wMilliseconds);
+                    wake = std::min(wake, now + std::chrono::duration_cast<Clock::duration>(delta));
+                }
+            }
+            bool pause = !eligible;
             if (pause != p->paused) {
                 p->paused = pause;
                 p->last = p->due = now;
@@ -1313,6 +1399,8 @@ inline int run(swmulti::Config config, const Options& opts) {
                 else
                     text << "GPU timing: unavailable (no adaptive sample)\n";
                 if (!p->switchStatus.empty()) text << p->switchStatus << "\n";
+                if (p->playback) text << "Playlist: " << p->activeOccurrence << " | eligible " << p->playback->eligible_count() << "/" << p->playback->item_count() << "\n";
+                if (!p->playbackStatus.empty()) text << p->playbackStatus << "\n";
                 if (p->pendingPath) text << "Requested: " << swutf8::path(*p->pendingPath) << "\n";
             }
             diagnostics->publish(text.str(), metrics);
@@ -1414,7 +1502,7 @@ inline int entry(int argc, wchar_t** argv) {
         else if (o.custom && !o.save)
             throw std::runtime_error("Profile does not exist");
         else if (!o.custom && !o.all && fs::exists(swsettings::default_path())) {
-            config = swmulti::migrate(swsettings::load(swsettings::default_path()));
+            config = swmulti::migrate(swsettings::load(swsettings::default_path()), swsettings::default_path());
         }
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1431,14 +1519,25 @@ inline int entry(int argc, wchar_t** argv) {
         int n = o.monitor == L"primary" ? select_monitor(ds, L"primary") : swcli::integer(o.monitor);
         if (n < 0 || static_cast<size_t>(n) >= ds.size() || ds[n].id.empty() || select_monitor(ds, ds[n].id) != n) throw std::runtime_error("Monitor unavailable or ambiguous");
         auto selected = config.defaults;
+        auto playlist = config.defaultPlaylist;
         for (auto& p : config.outputs)
-            if (select_monitor(ds, widen(p.settings.monitor)) == n) selected = p.settings;
+            if (select_monitor(ds, widen(p.settings.monitor)) == n) {
+                selected = p.settings;
+                playlist = p.playlist;
+            }
         selected.monitor = swutf8::path(fs::path(ds[n].id));
-        config.outputs = {{"selected", selected}};
+        config.outputs = {{"selected", selected, std::move(playlist)}};
         config.all = false;
     }
     override_settings(config.defaults, o.overrides);
     for (auto& p : config.outputs) override_settings(p.settings, o.overrides);
+    if (std::any_of(o.overrides.begin(), o.overrides.end(), [](const auto& arg) { return arg.first == L"--shader"; })) {
+        config.defaultPlaylist = swmulti::migrate_playlist(config.defaults, o.config);
+        for (auto& p : config.outputs) p.playlist = swmulti::migrate_playlist(p.settings, o.config);
+        config.defaults.shader.clear();
+        config.defaults.parameters.clear();
+        for (auto& p : config.outputs) { p.settings.shader.clear(); p.settings.parameters.clear(); }
+    }
     swmulti::validate(config);
     if (o.save || o.print) {
         if (o.save && config.all) {
@@ -1451,7 +1550,7 @@ inline int entry(int argc, wchar_t** argv) {
                     s.monitor = swutf8::path(fs::path(m.id));
                     std::string alias = "display-" + std::to_string(i);
                     while (std::any_of(config.outputs.begin(), config.outputs.end(), [&](auto& p) { return swmulti::fold(p.name) == alias; })) alias += "-new";
-                    config.outputs.push_back({alias, s});
+                    config.outputs.push_back({alias, s, config.defaultPlaylist});
                 }
             }
         }

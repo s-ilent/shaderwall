@@ -7,13 +7,13 @@ namespace swui {
 // can make two presets look identical, and an explicit default makes a preset
 // look like no preset at all. Everything the widget changes goes through the
 // shared model in parameter_selection.h.
-inline bool parameter_controls(const swparam::Schema& schema, ParameterSelection& selection) {
+inline bool parameter_controls(const swparam::Schema& schema, ParameterSelection& selection, const swparam::Overrides* base = nullptr) {
     if (schema.parameters.empty() && selection.local.empty()) return false;
     section("Shader parameters");
     bool changed = false;
     swparam::Overrides preview;
     try {
-        preview = resolved(schema, selection);
+        preview = base ? swparam::apply_preset(schema, *base, {"Local overrides", selection.local}, true) : resolved(schema, selection);
         (void)swparam::pack_overrides(schema, preview);
     } catch (const std::exception& e) {
         caption("Saved parameters are incompatible with this shader.");
@@ -28,7 +28,7 @@ inline bool parameter_controls(const swparam::Schema& schema, ParameterSelection
         return false;
     }
     const auto* selectedBase = base_preset(schema, selection);
-    if (!schema.presets.empty()) {
+    if (!base && !schema.presets.empty()) {
         // Literal text and stable IDs: a name containing ## is still a name.
         ImGui::PushID("shader-presets");
         caption("Presets");
@@ -43,7 +43,7 @@ inline bool parameter_controls(const swparam::Schema& schema, ParameterSelection
             const bool selected = selectedBase == &preset;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
             if (ImGui::Button("##preset", ImVec2(std::max(1.f, std::min(width, ImGui::GetContentRegionAvail().x)), 0))) {
-                choose_preset(selection, preset.label);
+                choose_preset(schema, selection, preset.label);
                 changed = true;
             }
             if (selected) ImGui::PopStyleColor();

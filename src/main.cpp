@@ -52,6 +52,8 @@ static HANDLE stopEvent;
 static UINT taskbarCreated = 0;
 static swtray::Tray* activeTray = nullptr;
 static bool displayOn = true, locked = false, changed = false, displayChanged = false;
+static bool systemSuspended = false;
+static uint64_t playbackPowerEpoch = 0;
 static const GUID displayState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
 static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) {
@@ -100,6 +102,10 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     }
     case WM_DISPLAYCHANGE: displayChanged = true; return 0;
     case WM_POWERBROADCAST:
+        if (a == PBT_APMSUSPEND || a == PBT_APMRESUMEAUTOMATIC || a == PBT_APMRESUMESUSPEND) {
+            systemSuspended = a == PBT_APMSUSPEND;
+            ++playbackPowerEpoch;
+        }
         if (a == PBT_POWERSETTINGCHANGE) {
             auto* p = reinterpret_cast<POWERBROADCAST_SETTING*>(b);
             if (p && IsEqualGUID(p->PowerSetting, displayState) && p->DataLength >= sizeof(DWORD)) {

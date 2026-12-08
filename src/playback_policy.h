@@ -113,6 +113,7 @@ class Policy {
         }
         next.last = now;
         next.wasEligible = old.wasEligible;
+        next.republish = active.has_value() && old.republish;
         return next;
     }
     std::optional<size_t> active() const { return current; }
@@ -229,6 +230,7 @@ class Policy {
         pending.reset();
         last = now;
         if (success) {
+            republish = false;
             if (previousPosition)
                 history.resize(*previousPosition);
             else if (current && *current != index) {

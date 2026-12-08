@@ -56,12 +56,12 @@ struct ResolveInput {
     const swpersonal::Store* store = nullptr;
 };
 
+template <class SameAsset>
 inline std::variant<Appearance, Problem> resolve(const ResolveInput& in, const std::string& concreteWallpaper,
-    const std::filesystem::path& path) {
-    if (!swidentity::valid_wallpaper(concreteWallpaper) && concreteWallpaper != swselection::defaultWallpaper) return Problem::InvalidSelection;
+    const std::filesystem::path& path, SameAsset same_asset) {
+    if (!swidentity::valid_wallpaper(concreteWallpaper)) return Problem::InvalidSelection;
     // A selection that names a concrete wallpaper must match the one that was
     // loaded. Library aliases resolve to the same catalogue identity upstream.
-    auto same_asset = [](std::string_view a, std::string_view b) { return swselection::same_wallpaper(a, b); };
     Appearance out;
     out.path = path;
     try {
@@ -81,6 +81,10 @@ inline std::variant<Appearance, Problem> resolve(const ResolveInput& in, const s
     out.parameters = std::move(out.reconciliation.values);
     out.local = in.entry.parameters;
     return out;
+}
+inline std::variant<Appearance, Problem> resolve(const ResolveInput& in, const std::string& concreteWallpaper,
+    const std::filesystem::path& path) {
+    return resolve(in, concreteWallpaper, path, swselection::same_wallpaper);
 }
 
 // The wall clock the playlist conditions are evaluated against. Kept separate from

@@ -3,6 +3,12 @@
 #include "settings_win.h"
 namespace swpersonal {
 inline std::filesystem::path default_path() { return swsettings::default_path().parent_path() / L"personalization.toml"; }
+inline std::filesystem::path profile_store(const std::filesystem::path& profile, bool custom) {
+    if (!custom) return default_path();
+    auto path = profile;
+    path += L".personalization.toml";
+    return path;
+}
 // Exclusive sharing is enforced across processes and sessions. The sidecar is
 // deliberately not deleted: deleting/recreating a lock file can split ownership.
 // A crashed writer releases its handle automatically; opening the editor does

@@ -59,10 +59,18 @@ inline swparam::Overrides resolved(const swparam::Schema& schema, const Paramete
     return values;
 }
 
-// Selecting a preset keeps the local edits: they are, by definition, the values
-// the user set on this assignment after choosing a preset.
-inline void choose_preset(ParameterSelection& selection, const std::string& label) {
-    selection.preset = label;
+// Apply the newly selected preset's explicit keys, and preserve other values.
+// This is an authoring operation, unlike starting a playback occurrence from defaults.
+inline void choose_preset(const swparam::Schema& schema, ParameterSelection& selection, const std::string& label) {
+    if (selection.preset == label) return;
+    auto current = resolved(schema, selection);
+    auto next = ParameterSelection{{}, label};
+    if (!label.empty()) {
+        const auto* preset = base_preset(schema, next);
+        if (!preset) throw std::runtime_error("Missing authored preset");
+        next.local = swparam::locals_after_preset(schema, current, selection.local, preset->values);
+    }
+    selection = std::move(next);
 }
 
 // A local edit always records the value, even when it equals the authored default

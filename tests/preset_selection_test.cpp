@@ -47,21 +47,25 @@ int main() {
         auto loud = swui::resolved(schema, selection);
         expect(swui::read_value(schema, loud, "gain") == Value(1.5f), "loud gain");
         expect(swui::read_value(schema, loud, "speed") == Value(.5f), "loud leaves speed at the default");
-        swui::choose_preset(selection, "Explicit");
+        swui::choose_preset(schema, selection, "Explicit");
         auto quiet = swui::resolved(schema, selection);
         expect(swui::read_value(schema, quiet, "gain") == Value(.25f), "switch back to explicit default");
         expect(swui::read_value(schema, quiet, "speed") == Value(.2f), "switch back to explicit speed");
     }
-    // A local edit survives a preset change, because it belongs to the assignment.
+    // Applying a preset writes the keys it declares; other local values survive.
     {
         ParameterSelection selection{{}, "Loud"};
         swui::edit_local(schema.parameters[1], selection, Value(.9f));
         expect(swui::has_local(selection), "local edit recorded");
-        swui::choose_preset(selection, "Explicit");
+        swui::choose_preset(schema, selection, "Explicit");
         auto values = swui::resolved(schema, selection);
         expect(swui::read_value(schema, values, "gain") == Value(.25f), "preset still drives unedited gain");
-        expect(swui::read_value(schema, values, "speed") == Value(.9f), "local speed survives the preset change");
-        expect(swui::is_local(selection, "speed") && !swui::is_local(selection, "gain"), "origin is per key");
+        expect(swui::read_value(schema, values, "speed") == Value(.2f), "explicit speed supersedes local value");
+        expect(!swui::is_local(selection, "speed") && !swui::is_local(selection, "gain"), "supplied keys follow preset");
+        swui::edit_local(schema.parameters[1], selection, Value(.9f));
+        swui::choose_preset(schema, selection, "Loud");
+        values = swui::resolved(schema, selection);
+        expect(swui::read_value(schema, values, "speed") == Value(.9f) && swui::is_local(selection, "speed"), "unsupplied local survives");
     }
     // The case the old model could not express: a local value equal to the
     // authored default. It must stay local rather than collapse into "unset".

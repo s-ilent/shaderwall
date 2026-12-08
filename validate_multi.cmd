@@ -8,6 +8,7 @@ build\validation\multi_test.exe || exit /b 1
 build\validation\playback_policy_test.exe || exit /b 1
 build\validation\wallpaper_selection_test.exe || exit /b 1
 build\validation\playlist_test.exe || exit /b 1
+build\validation\playlist_integration_policy_test.exe || exit /b 1
 build\validation\playlist_migration_test.exe || exit /b 1
 build\validation\playlist_resolution_test.exe || exit /b 1
 build\validation\playlist_runtime_test.exe || exit /b 1

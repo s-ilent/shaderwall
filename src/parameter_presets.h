@@ -36,6 +36,22 @@ inline Preset capture_preset(const Schema& schema, const Overrides& current, con
     return result;
 }
 
+// Local values needed after selecting a new base. Supplied keys follow the
+// newly chosen preset; unaffected values preserve the current appearance.
+inline Overrides locals_after_preset(const Schema& schema, const Overrides& current,
+    const Overrides& oldLocal, const Overrides& base) {
+    Overrides result;
+    for (const auto& p : schema.parameters) {
+        const auto contains = [&](const Overrides& values) {
+            return std::any_of(values.begin(), values.end(), [&](const auto& item) { return item.first == p.key; });
+        };
+        if (contains(base)) continue;
+        const auto value = current_value(p, current);
+        if (contains(oldLocal) || !equals_default(p, value)) result.emplace_back(p.key, preset_value(p, value));
+    }
+    return result;
+}
+
 // Legacy authored metadata is sparse relative to defaults, not a patch.
 // Compatibility for legacy full-appearance UI only; do not use for new playlist resolution.
 // Do not call this on user presets or on already normalized preset records.

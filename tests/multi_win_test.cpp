@@ -75,6 +75,15 @@ int main() {
         assert(GetMenuState(menu, swtray::pause_cycling, MF_BYCOMMAND) & MF_CHECKED);
         assert(!(GetMenuState(menu, swtray::pause_all, MF_BYCOMMAND) & MF_CHECKED));
         DestroyMenu(menu);
+        tray.items[1].hasPlaylist = tray.items[1].canNext = true;
+        tray.items[1].cyclingPaused = true;
+        menu = tray.create_menu();
+        auto displays = GetSubMenu(menu, 9);
+        auto commands = displays ? GetSubMenu(displays, 0) : nullptr;
+        assert(commands && GetMenuItemID(commands, 1) == swtray::first_playlist + swtray::playlist_stride + 1);
+        assert(GetMenuState(commands, 0, MF_BYPOSITION) & MF_GRAYED);
+        assert(GetMenuState(commands, 2, MF_BYPOSITION) & MF_CHECKED);
+        DestroyMenu(menu);
         // Settings identity is scoped to a normalised profile, not a display slot.
         assert(sweditor::settings_tag(fs::path(L"C:\\Fixture\\Profile.toml")) == sweditor::settings_tag(fs::path(L"c:\\fixture\\.\\profile.toml")));
         assert(sweditor::settings_tag(fs::path(L"C:\\Fixture\\Profile.toml")) != sweditor::settings_tag(fs::path(L"C:\\Fixture\\Other.toml")));
@@ -377,6 +386,33 @@ int main() {
         output.switch_shader();
         assert(output.settings.parameters.empty() && renderer->needs_frame() && renderer->inputs.values.at(0).words[0] == swparam::bits(.5f));
         assert(output.frame == 21 && output.animation == 7 && output.resolution.current == .25);
+        swpersonal::Store store;
+        const std::string preset = "{00000000-0000-0000-0000-000000000001}";
+        store.presets.push_back({preset, "bundled:aurora", {"Custom", {{"gain", .75f}}}});
+        output.presetStore = &store;
+        swplaylist::Playlist playlist;
+        output.playback = std::make_unique<swplaylist::Session>(playlist, 1);
+        auto lookup = [&](std::string_view ref, bool) -> std::optional<swselection::Asset> {
+            if (ref == swselection::defaultWallpaper || ref == "bundled:aurora") return swselection::Asset{"bundled:aurora", output.path};
+            return {};
+        };
+        auto schema = [&](const fs::path&) { return renderer->inputs.schema; };
+        auto publish = [&] {
+            assert(output.playbackRequest && output.pendingPath);
+            output.switch_shader();
+            output.settle_playlist(Clock::now(), true);
+        };
+        output.poll_playlist(Clock::now(), true, false, lookup, schema);
+        publish();
+        assert(output.activeOccurrence == playlist.items[0].id && output.settings.parameters.empty());
+        playlist.items[0].selection = {"bundled:aurora", {swselection::PresetKind::User, preset}};
+        output.playback->configure(playlist, Clock::now());
+        output.poll_playlist(Clock::now(), false, false, lookup, schema);
+        assert(!output.pendingPath);
+        output.poll_playlist(Clock::now(), true, false, lookup, schema);
+        publish();
+        assert(renderer->inputs.values.at(0).words[0] == swparam::bits(.75f));
+        assert(output.activeOccurrence == playlist.items[0].id && renderer->ps.Get() == shader && output.frame == 21 && output.animation == 7);
     }
     // Diagnostic lease only allocates aggregate queries; never presents or changes cadence.
     {

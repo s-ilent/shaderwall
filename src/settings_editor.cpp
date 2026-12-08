@@ -78,6 +78,10 @@ static void check(HRESULT hr, const char* message) {
 #include "defaults_config.h"
 #include "payload_history.h"
 #include "library_model.h"
+#include "playlist_asset.h"
+#include "playlist_resolution.h"
+#include "personalization_win.h"
+#include "personalization_edit.h"
 #include "editor_scope.h"
 #include "thumbnail_stamp.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -323,6 +327,13 @@ struct Editor {
     bool& loaded = desktop.loaded;
     std::optional<std::string>& original = desktop.original;
     fs::path saverPath;
+    fs::path presetPath;
+    swpersonal::Store presetStore;
+    std::optional<std::string> presetOriginal;
+    bool presetStoreKnown = false;
+    std::string presetStoreError;
+    std::map<ImGuiID, std::string> playlistFocus;
+    std::string presetName;
     swui::Document<swsaver::Config> saver;
     swsaver::Config& saverBase = saver.base;
     swsaver::Config& saverDraft = saver.draft;
@@ -521,6 +532,8 @@ struct Editor {
         else
             libraryLoaded = true;
         saverPath = fixture ? fs::path(config.wstring() + L".screensaver.toml") : swsettings::default_path().parent_path() / L"screensaver.toml";
+        presetPath = swpersonal::profile_store(config, custom || fixture);
+        read_user_presets();
         languagePath = fixture ? fs::path(config.wstring() + L".language.toml") : swlang::default_path(swsettings::default_path().parent_path());
         reload_saver();
         load_language();
@@ -623,11 +636,11 @@ struct Editor {
     bool reload() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Desktop);
         const bool ok = action([&] {
-            auto bytes = sweditor::snapshot(config);
+            auto bytes = sweditor::snapshot(config, swmulti::maxDesktopProfileBytes);
             if (!bytes && !custom && fs::exists(swsettings::default_path()))
-                desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path())));
+                desktop.load_value(bytes, swmulti::migrate(swsettings::load(swsettings::default_path()), swsettings::default_path()));
             else
-                desktop.load(bytes, [](const std::string& text, swmulti::Config& out) { out = swmulti::parse(text); });
+                desktop.load(bytes, [&](const std::string& text, swmulti::Config& out) { out = swmulti::parse(text, config); });
             if (desktop.repair) {
                 // The document kept a usable default draft. Say so, and let Apply
                 // replace the file, rather than presenting the defaults as the
@@ -718,8 +731,8 @@ struct Editor {
             // before-write hook rather than after the commit.
             std::optional<bool> live;
             desktop.save(
-                [&](swmulti::Config& c) { sweditor::validate_paths(c, config, dir, shaderCatalog); },
-                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(config, snapshot); },
+                [&](swmulti::Config& c) { sweditor::validate_paths(c, config, dir, shaderCatalog, &base, library_root()); },
+                [&](const std::optional<std::string>& snapshot) { sweditor::assert_unchanged(config, snapshot, swmulti::maxDesktopProfileBytes); },
                 [](const swmulti::Config& c) { return swmulti::serialize(c); },
                 [&](const swmulti::Config& committed, const swmulti::Config& next) { live = sweditor::live_compatible(committed, next); },
                 [&](const std::string& bytes) { swsettings::atomic_save_bytes(config, bytes); },
@@ -1325,7 +1338,7 @@ struct Editor {
         return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, tr("Could not update start at sign-in."));
     }
 
-    void shader_parameters(const fs::path& p, swparam::Overrides& values) {
+    void shader_parameters(const fs::path& p, swparam::Overrides& values, swplaylist::Entry* occurrence = nullptr, const std::string& identity = {}) {
         const auto now = Clock::now();
         if (p != parameterPath || now >= parameterPoll) {
             parameterPoll = now + std::chrono::seconds(1);
@@ -1376,9 +1389,9 @@ struct Editor {
         {
             auto reconciled = swparam::reconcile(parameterSchema, values, parameterSchemaKnown);
             if (reconciled.changed()) {
-                values = std::move(reconciled.values);
+                if (!occurrence) values = std::move(reconciled.values);
                 parameterNote = repaired_parameters(reconciled);
-                parameterRecovery = true;
+                parameterRecovery = !occurrence;
             }
         }
         if (!parameterNote.empty()) swui::caption(parameterNote.c_str());
@@ -1386,12 +1399,12 @@ struct Editor {
         // the shader had rejected it. An unresolved shader says so instead; the
         // built-in default simply has no parameters to show.
         if (parameterSchemaKnown) {
-            // The draft's stored values are the assignment's local edits; the
-            // preset it follows is chosen inside the control. An explicit local
-            // value equal to the authored default therefore survives editing,
-            // which is what the flattened set alone cannot express.
-            auto selection = swui::import_selection(parameterSchema, values);
-            if (swui::parameter_controls(parameterSchema, selection)) values = swui::flatten(parameterSchema, selection);
+            if (occurrence) {
+                playlist_parameters(*occurrence, identity);
+            } else {
+                auto selection = swui::import_selection(parameterSchema, values);
+                if (swui::parameter_controls(parameterSchema, selection)) values = swui::flatten(parameterSchema, selection);
+            }
         } else if (!parameterPath.empty()) {
             swui::caption(tr("Shader parameters are unavailable until the wallpaper can be loaded."));
         }
@@ -1489,42 +1502,311 @@ struct Editor {
             status = tr("Wallpaper selected. Apply to save the change.");
         });
     }
-    // The playlist is the assignment, so this is the only place a display chooses
-    // what it shows. A one-entry playlist is an ordinary fixed wallpaper and hides
-    // the ordering and interval controls entirely.
-    void playlist_editor(swplaylist::Playlist& playlist, const char* ownerId) {
+    void read_user_presets() {
+        try {
+            auto bytes = swpersonal::snapshot(presetPath);
+            auto store = swpersonal::load(bytes);
+            presetOriginal = std::move(bytes);
+            presetStore = std::move(store);
+            presetStoreKnown = true;
+            presetStoreError.clear();
+        } catch (const std::exception& e) {
+            presetStoreKnown = false;
+            presetStoreError = e.what();
+        }
+    }
+    bool publish_presets(swpersonal::Store next) {
+        if (!presetStoreKnown) throw std::runtime_error("Reload the preset store before saving");
+        auto bytes = swpersonal::save_atomic(presetPath, next, presetOriginal);
+        presetOriginal = std::move(bytes);
+        presetStore = std::move(next);
+        if (!fixtureMode) (void)sweditor::notify(config);
+        return true;
+    }
+    std::optional<swselection::Asset> playlist_asset(std::string_view reference, bool hdr) const {
+        return swselection::resolve_asset(reference, library_root(), shaderCatalog, dir, hdr);
+    }
+    bool same_playlist_asset(std::string_view a, std::string_view b) const {
+        if (swselection::same_wallpaper(a, b)) return true;
+        auto left = playlist_asset(a, false), right = playlist_asset(b, false);
+        return left && right && swselection::same_wallpaper(left->identity, right->identity);
+    }
+    std::string playlist_title(const swplaylist::Entry& entry) const {
+        if (entry.selection.wallpaper == swselection::defaultWallpaper) return tr("Default wallpaper");
+        for (const auto& item : library)
+            if (swselection::same_wallpaper(swselection::reference_for(item), entry.selection.wallpaper)) return item.title;
+        if (swsettings::is_bundled(entry.selection.wallpaper)) {
+            if (const auto* item = shaderCatalog.find(swsettings::bundled_id(entry.selection.wallpaper))) return item->title;
+        }
+        if (auto asset = playlist_asset(entry.selection.wallpaper, false)) return swutf8::path(asset->payload.filename());
+        return std::string(tr("Missing wallpaper")) + ": " + entry.selection.wallpaper;
+    }
+    void playlist_parameters(swplaylist::Entry& entry, const std::string& identity) {
+        const auto& schema = parameterSchema;
+        const auto sameAsset = [&](std::string_view a, std::string_view b) { return same_playlist_asset(a, b); };
+        auto resolve = [&](const swplaylist::Entry& item) {
+            return swplaylist::resolve_parameters(item, identity, &schema, presetStoreKnown ? &presetStore : nullptr, sameAsset);
+        };
+        auto choose = [&](const swselection::PresetRef& ref) {
+            if (swselection::same(entry.selection.preset, ref)) return;
+            // Selecting a preset changes only keys it supplies. Preserve effective
+            // unaffected values as local edits, rather than inheriting another entry.
+            auto next = entry;
+            swparam::Overrides current;
+            try { current = resolve(entry).values; } catch (const std::exception&) { current = swparam::reconcile(schema, entry.parameters).values; }
+            next.selection.preset = ref;
+            next.parameters.clear();
+            auto baseValues = resolve(next).values;
+            if (ref.kind != swselection::PresetKind::Default)
+                next.parameters = swparam::locals_after_preset(schema, current, entry.parameters, baseValues);
+            entry = std::move(next);
+        };
+        if (entry.selection.wallpaper == swselection::defaultWallpaper && !schema.parameters.empty()) {
+            if (ImGui::Button(tl_id("Customize default wallpaper", "playlist.concrete"))) entry.selection.wallpaper = identity;
+            swui::help_tip(tr("Choose the current bundled wallpaper explicitly before saving a preset."));
+        }
+        if (entry.selection.wallpaper != swselection::defaultWallpaper) {
+            std::string label = tr("Default");
+            if (entry.selection.preset.kind == swselection::PresetKind::Authored) label = entry.selection.preset.key;
+            else if (entry.selection.preset.kind == swselection::PresetKind::User) {
+                const auto* found = swpersonal::find(presetStore.presets, entry.selection.preset.key);
+                label = found ? found->preset.label : tr("Missing preset");
+            }
+            swui::caption(tr("Preset"));
+            if (ImGui::BeginCombo("##playlist-preset", label.c_str())) {
+                if (ImGui::Selectable(tr("Default"), entry.selection.preset.kind == swselection::PresetKind::Default)) action([&] { choose({}); });
+                for (size_t i = 0; i < schema.presets.size(); ++i) {
+                    const auto& preset = schema.presets[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    const auto ref = swselection::PresetRef{swselection::PresetKind::Authored, preset.label};
+                    const ImVec2 pos = ImGui::GetCursorScreenPos();
+                    if (ImGui::Selectable("##authored", swselection::same(entry.selection.preset, ref), 0, ImVec2(0, ImGui::GetTextLineHeight()))) action([&] { choose(ref); });
+                    ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), preset.label.c_str());
+                    ImGui::PopID();
+                }
+                if (presetStoreKnown) for (const auto& preset : presetStore.presets) {
+                    if (!sameAsset(preset.wallpaper, identity)) continue;
+                    ImGui::PushID(preset.id.c_str());
+                    const auto ref = swselection::PresetRef{swselection::PresetKind::User, preset.id};
+                    const ImVec2 pos = ImGui::GetCursorScreenPos();
+                    if (ImGui::Selectable("##user", swselection::same(entry.selection.preset, ref), 0, ImVec2(0, ImGui::GetTextLineHeight()))) action([&] { choose(ref); presetName = preset.preset.label; });
+                    ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), preset.preset.label.c_str());
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        if (!presetStoreKnown) {
+            swui::caption(presetStoreError.c_str());
+            if (ImGui::Button(tl_id("Reload presets", "playlist.reload-presets"))) read_user_presets();
+        }
+        auto baseEntry = entry;
+        baseEntry.parameters.clear();
+        swparam::Overrides baseValues;
+        try {
+            auto values = resolve(baseEntry);
+            baseValues = std::move(values.values);
+            if (values.presetMigration.changed()) swui::caption(tr("Some saved preset values need reconciliation."));
+        } catch (const std::exception& e) {
+            swui::caption(e.what());
+            return; // preserve the unresolved reference; choose another preset explicitly
+        }
+        swui::ParameterSelection local;
+        local.local = swparam::reconcile(schema, entry.parameters).values;
+        if (swui::parameter_controls(schema, local, &baseValues)) entry.parameters = std::move(local.local);
+        if (!presetStoreKnown || schema.parameters.empty() || entry.selection.wallpaper == swselection::defaultWallpaper) return;
+        ImGui::InputText(tl_id("Preset name", "playlist.preset-name"), &presetName);
+        const bool validName = swparam::label_valid(presetName);
+        ImGui::BeginDisabled(!validName);
+        if (ImGui::Button(tl_id("Save as preset", "playlist.save-preset"))) action([&] {
+            auto record = swpersonal::capture_user_preset(swlibrary::new_id(), identity, schema, resolve(entry).values, presetName, true);
+            auto id = record.id;
+            if (publish_presets(swpersonal::add_preset(presetStore, std::move(record)))) {
+                entry.selection.preset = {swselection::PresetKind::User, std::move(id)};
+                entry.parameters.clear();
+            }
+        });
+        ImGui::EndDisabled();
+        if (entry.selection.preset.kind == swselection::PresetKind::User) {
+            const auto* selected = swpersonal::find(presetStore.presets, entry.selection.preset.key);
+            if (!selected) return;
+            const auto id = selected->id, asset = selected->wallpaper;
+            ImGui::BeginDisabled(!validName);
+            if (ImGui::Button(tl_id("Rename", "playlist.rename-preset"))) action([&] { publish_presets(swpersonal::rename_preset(presetStore, id, asset, presetName)); });
+            ImGui::SameLine();
+            if (ImGui::Button(tl_id("Duplicate", "playlist.duplicate-preset"))) action([&] {
+                auto newId = swlibrary::new_id();
+                if (publish_presets(swpersonal::duplicate_preset(presetStore, id, asset, newId, presetName))) entry.selection.preset.key = std::move(newId);
+            });
+            ImGui::EndDisabled();
+            if (ImGui::Button(tl_id("Replace preset", "playlist.replace-preset"))) ImGui::OpenPopup("##replace-preset");
+            ImGui::SameLine();
+            if (ImGui::Button(tl_id("Delete preset", "playlist.delete-preset"))) ImGui::OpenPopup("##delete-preset");
+            if (ImGui::BeginPopup("##replace-preset")) {
+                swui::caption(tr("Other playlist entries using this preset will use the new values."));
+                if (ImGui::Button(tl_id("Replace", "playlist.confirm-replace"))) {
+                    action([&] { if (publish_presets(swpersonal::replace_preset(presetStore, id, asset, schema, resolve(entry).values, true))) entry.parameters.clear(); });
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            if (ImGui::BeginPopup("##delete-preset")) {
+                swui::caption(tr("Entries using this preset will report a missing preset. Delete it?"));
+                if (ImGui::Button(tl_id("Delete", "playlist.confirm-delete"))) {
+                    action([&] { publish_presets(swpersonal::delete_preset(presetStore, id, asset)); });
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+        }
+    }
+    fs::path playlist_editor(swplaylist::Playlist& playlist, swsettings::Settings& s, const char* ownerId) {
+        if (!libraryLoaded) {
+            libraryLoaded = true;
+            action([&] { refresh_library(); }, tr("Could not refresh the Library."));
+        }
         ImGui::PushID(ownerId);
+        auto& focus = playlistFocus[ImGui::GetID("##playlist-focus")];
+        if (!swplaylist::find(playlist, focus)) focus = playlist.items.front().id;
+        swui::section(tr("Wallpapers"));
+        for (const auto& item : playlist.items) {
+            ImGui::PushID(item.id.c_str());
+            const auto label = playlist_title(item);
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##entry", focus == item.id, 0, ImVec2(0, ImGui::GetTextLineHeight()))) focus = item.id;
+            ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+            if (item.conditions.time) {
+                const auto [from, until] = *item.conditions.time;
+                ImGui::TextDisabled("%02u:%02u - %02u:%02u", from / 60, from % 60, until / 60, until % 60);
+            }
+            ImGui::PopID();
+        }
+        auto index = *swplaylist::find(playlist, focus);
+        ImGui::BeginDisabled(playlist.items.size() >= swplaylist::maxItems);
+        if (ImGui::Button(tl_id("Add wallpaper", "playlist.add"))) {
+            swplaylist::Entry item;
+            for (size_t n = 1;; ++n) {
+                item.id = "wallpaper-" + std::to_string(n);
+                if (!swplaylist::find(playlist, item.id)) break;
+            }
+            item.selection.wallpaper = swselection::defaultWallpaper;
+            focus = item.id;
+            playlist.items.push_back(std::move(item));
+            index = playlist.items.size() - 1;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(playlist.items.size() <= 1);
+        if (ImGui::Button(tl_id("Remove", "playlist.remove"))) {
+            playlist.items.erase(playlist.items.begin() + static_cast<ptrdiff_t>(index));
+            index = std::min(index, playlist.items.size() - 1);
+            focus = playlist.items[index].id;
+        }
+        ImGui::EndDisabled();
         if (playlist.items.size() > 1) {
+            ImGui::BeginDisabled(index == 0);
+            if (ImGui::Button(tl_id("Move up", "playlist.up"))) { std::swap(playlist.items[index], playlist.items[index - 1]); --index; }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(index + 1 == playlist.items.size());
+            if (ImGui::Button(tl_id("Move down", "playlist.down"))) { std::swap(playlist.items[index], playlist.items[index + 1]); ++index; }
+            ImGui::EndDisabled();
             bool shuffle = playlist.order == swplaylist::Order::Shuffle;
             const std::string orderLabel = tr("Shuffle");
             swui::form("playlist-order", {swui::toggle({orderLabel.c_str(), "playlist.shuffle"}, shuffle, tr("Pick the next wallpaper at random instead of in order."))});
-            if (shuffle != (playlist.order == swplaylist::Order::Shuffle)) playlist.order = shuffle ? swplaylist::Order::Shuffle : swplaylist::Order::Sequential;
-            // The interval is playlist-wide; an entry may override it.
-            double minutes = std::chrono::duration<double, std::ratio<60>>(playlist.duration).count();
-            const std::string intervalLabel = tr("Change every (minutes)");
-            swui::form("playlist-interval", {swui::range({intervalLabel.c_str(), "playlist.interval"}, minutes, 1, 1440, 0, "%.0f", tr("How long each wallpaper stays before the next one."))});
-            if (minutes >= 1 && minutes <= 1440) playlist.duration = std::chrono::milliseconds(static_cast<int64_t>(std::llround(minutes * 60000.0)));
+            playlist.order = shuffle ? swplaylist::Order::Shuffle : swplaylist::Order::Sequential;
+            int seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(playlist.duration).count());
+            if (ImGui::InputInt(tl_id("Change every (seconds)", "playlist.interval"), &seconds, 60, 600)) playlist.duration = std::chrono::seconds(std::clamp(seconds, 1, 86400));
         }
-        // Removing the last entry would leave an invalid playlist, so it is not
-        // offered: a display always shows something.
-        const std::string removeLabel = tr("Remove");
-        for (size_t i = 0; i < playlist.items.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i));
-            ImGui::TextWrapped("%s", playlist.items[i].selection.wallpaper.c_str());
-            const bool removable = playlist.items.size() > 1;
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!removable);
-            if (ImGui::Button(removeLabel.c_str())) {
-                playlist.items.erase(playlist.items.begin() + static_cast<ptrdiff_t>(i));
-                ImGui::EndDisabled();
-                ImGui::PopID();
-                break;
+        auto& entry = playlist.items[index];
+        ImGui::PushID(entry.id.c_str());
+        auto asset = playlist_asset(entry.selection.wallpaper, s.hdr);
+        const auto palette = appearance.colors();
+        int chosen = -1;
+        for (size_t i = 0; i < library.size(); ++i)
+            if (asset && library[i].payload.lexically_normal() == asset->payload) { chosen = static_cast<int>(i); break; }
+        const auto views = swgallery::views_of(library);
+        const int selected = swgallery::picker(views, wallpaperFilter, chosen, palette, [&](const auto& item, ImVec2 lo, ImVec2 hi) {
+            const auto* candidate = swgallery::entry_for(library, item);
+            if (!candidate) return swgallery::Image{ImTextureID_Invalid, true};
+            swparam::Overrides values;
+            if (asset && candidate->payload.lexically_normal() == asset->payload && parameterSchemaKnown && parameterPath == asset->payload) {
+                try {
+                    values = swplaylist::resolve_parameters(entry, asset->identity, &parameterSchema, presetStoreKnown ? &presetStore : nullptr,
+                        [&](std::string_view a, std::string_view b) { return same_playlist_asset(a, b); }).values;
+                } catch (const std::exception&) { return swgallery::lookup(galleryCache, device, *candidate); }
             }
-            ImGui::EndDisabled();
-            swui::help_tip(removable ? tr("Remove this wallpaper from the playlist.") : tr("A playlist keeps at least one wallpaper."));
-            ImGui::PopID();
+            return hover_image(candidate->payload, values, true, lo, hi, swgallery::lookup(galleryCache, device, *candidate), s.exposureEV);
+        });
+        if (selected >= 0 && selected != chosen) {
+            const auto& candidate = library.at(static_cast<size_t>(selected));
+            if (fs::is_regular_file(candidate.payload) && sweditor::supported(candidate.payload)) {
+                entry.selection = {swselection::reference_for(candidate), {}};
+                entry.parameters.clear();
+                release_preview();
+            }
         }
+        if (ImGui::Button(tl_id("Browse shader file...", "playlist.browse"))) {
+            swsettings::Settings temp = s;
+            temp.shader = asset ? swutf8::path(asset->payload) : std::string{};
+            const auto before = temp.shader;
+            browse(temp, false);
+            if (temp.shader != before && !temp.shader.empty()) {
+                entry.selection = {std::string(swidentity::filePrefix) + swutf8::path(fs::absolute(swutf8::widen(temp.shader)).lexically_normal()), {}};
+                entry.parameters.clear();
+            }
+        }
+        if (ImGui::CollapsingHeader(tl_id("Conditions", "playlist.conditions"))) {
+            if (ImGui::Button(tl_id("Always", "playlist.always"))) entry.conditions = {};
+            ImGui::SameLine();
+            if (ImGui::Button(tl_id("Daytime only", "playlist.day"))) entry.conditions.time = swplaylist::TimeRange{420, 1140};
+            ImGui::SameLine();
+            if (ImGui::Button(tl_id("Nighttime only", "playlist.night"))) entry.conditions.time = swplaylist::TimeRange{1140, 420};
+            bool timed = entry.conditions.time.has_value();
+            if (ImGui::Checkbox(tl_id("Only between these times", "playlist.timed"), &timed)) {
+                if (timed) entry.conditions.time = swplaylist::TimeRange{420, 1140}; else entry.conditions.time.reset();
+            }
+            if (entry.conditions.time) {
+                auto [from, until] = *entry.conditions.time;
+                int start[2]{static_cast<int>(from / 60), static_cast<int>(from % 60)};
+                int end[2]{static_cast<int>(until / 60), static_cast<int>(until % 60)};
+                bool changed = ImGui::InputInt2(tl_id("From (hour, minute)", "playlist.from"), start);
+                changed |= ImGui::InputInt2(tl_id("Until (hour, minute)", "playlist.until"), end);
+                if (changed) {
+                    unsigned first = static_cast<unsigned>(std::clamp(start[0], 0, 23) * 60 + std::clamp(start[1], 0, 59));
+                    unsigned last = static_cast<unsigned>(std::clamp(end[0], 0, 24) * 60 + (end[0] >= 24 ? 0 : std::clamp(end[1], 0, 59)));
+                    if (first != last) entry.conditions.time = swplaylist::TimeRange{first, last};
+                }
+                if (entry.conditions.time->from > entry.conditions.time->until) swui::caption(tr("Continues into the following day."));
+            }
+            const char* const days[]{tr("Monday"), tr("Tuesday"), tr("Wednesday"), tr("Thursday"), tr("Friday"), tr("Saturday"), tr("Sunday")};
+            for (unsigned d = 0; d < 7; ++d) {
+                ImGui::PushID(static_cast<int>(d));
+                bool on = (entry.conditions.days & (1u << d)) != 0;
+                const std::string dayLabel = std::string(days[d]) + "###weekday";
+                if (ImGui::Checkbox(dayLabel.c_str(), &on)) {
+                    auto mask = on ? entry.conditions.days | (1u << d) : entry.conditions.days & ~(1u << d);
+                    if (mask) entry.conditions.days = mask;
+                }
+                ImGui::PopID();
+            }
+            if (playlist.items.size() > 1) {
+                bool customDuration = entry.duration.has_value();
+                if (ImGui::Checkbox(tl_id("Custom duration", "playlist.duration-override"), &customDuration)) {
+                    if (customDuration) entry.duration = playlist.duration; else entry.duration.reset();
+                }
+                if (entry.duration) {
+                    int seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(*entry.duration).count());
+                    if (ImGui::InputInt(tl_id("Duration (seconds)", "playlist.duration"), &seconds, 60, 600)) entry.duration = std::chrono::seconds(std::clamp(seconds, 1, 86400));
+                }
+            }
+        }
+        asset = playlist_asset(entry.selection.wallpaper, s.hdr);
+        if (asset) shader_parameters(asset->payload, entry.parameters, &entry, asset->identity);
+        else swui::caption(tr("Wallpaper is unavailable. Select another wallpaper to replace it."));
         ImGui::PopID();
+        ImGui::PopID();
+        return asset ? asset->payload : fs::path{};
     }
 
 
@@ -1550,16 +1832,13 @@ struct Editor {
     // `playlist` may be null for the screensaver, which keeps a single wallpaper
     // and preset controls rather than acquiring cycling it cannot support.
     void monitor_settings(swsettings::Settings& s, swplaylist::Playlist* playlist, int di) {
-        wallpaper_picker(s);
-        if (playlist) playlist_editor(*playlist, "display-playlist");
         std::filesystem::path path;
-        try {
-            path = resolve(s);
-        } catch (const std::exception&) {
-            // An unresolvable bundled id is reported when the profile is saved or
-            // previewed; the controls simply have no shader metadata to show.
+        if (playlist) path = playlist_editor(*playlist, s, "display-playlist");
+        else {
+            wallpaper_picker(s);
+            try { path = resolve(s); } catch (const std::exception&) {}
+            shader_parameters(path, s.parameters);
         }
-        shader_parameters(path, s.parameters);
         swui::section(tr("Rendering"));
         const auto extension = swlibrary::extension(path);
         // Cursor and multi-pass controls follow the format registry, so a new

@@ -17,7 +17,7 @@ application or the user's own `%LOCALAPPDATA%\ShaderWall\multi.toml`.
   `%LOCALAPPDATA%\ShaderWall\app`. `build.cmd --build-only` puts them in
   `build\bin`; run them from there with an explicit `--config`.
 - A scratch directory, for example `%TEMP%\sw-accept`. It holds `multi.toml` and
-  `personalization.toml`. Delete it when finished.
+  `multi.toml.personalization.toml`. Delete it when finished.
 - No running ShaderWall instance. The desktop ownership mutex refuses a second
   one, and the acceptance must not disturb the installed copy.
 - At least two displays are needed for the independent-output tier. The other
@@ -218,7 +218,7 @@ lock leaks automatic transitions.
 
 Purpose: explicit saves, no silent writes, stable IDs.
 
-1. Save a user preset from the editor. Confirm `personalization.toml` appears in
+1. Save a user preset from the editor. Confirm `multi.toml.personalization.toml` appears in
    the scratch directory and the profile itself is unchanged until Apply.
 2. Rename the preset. Confirm references still resolve; the stable ID, not the
    label, is the identity.

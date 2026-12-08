@@ -185,6 +185,8 @@ class Session {
         // when the host polls and the edit arrives between polls.
         policy.observe(now, policy.active() && playbackEligible);
         policy = policy.remapped(durations(next), next.order, mapping, now);
+        for (size_t i = 0; i < mapping.size(); ++i)
+            if (mapping[i] && !same_appearance(playlist.items[i], next.items[*mapping[i]])) policy.retry(*mapping[i]);
         playlist = std::move(next);
         observed.reset();
         mask.clear();
@@ -217,7 +219,7 @@ class Session {
     }
     void suspend(Clock::time_point now) {
         policy.observe(now, false);
-        lastEligible = false;
+        lastEligible = playbackEligible = false;
     }
     void set_paused(bool pause, Clock::time_point now) {
         if (pause != cyclingPaused) {
@@ -235,7 +237,7 @@ class Session {
         // An appearance edit on the active occurrence republishes that occurrence
         // rather than consulting the chooser, which would otherwise be free to
         // return a different entry and jump away from what the user just edited.
-        if (policy.take_republish() && lastEligible && policy.active()) {
+        if (outputEligible && !editing && active_eligible() && policy.take_republish()) {
             if (sequence == std::numeric_limits<uint64_t>::max()) throw std::overflow_error("Playback request ID exhausted");
             // Account for the eligible interval now rather than leaving it to
             // policy.poll(), which this branch bypasses. Without this the session
@@ -269,9 +271,29 @@ class Session {
     }
     bool cancel(uint64_t token, Clock::time_point now) {
         if (inFlight != token) return false;
-        policy.cancel(now);
+        if (policy.requested()) policy.cancel(now);
+        else if (policy.active()) policy.restart(*policy.active(), now);
         inFlight.reset();
         return true;
+    }
+    void refresh_assets(Clock::time_point now, bool republishActive) {
+        policy.retry();
+        if (republishActive && !inFlight && policy.active()) policy.restart(*policy.active(), now);
+    }
+    void refresh_default(Clock::time_point now) {
+        for (size_t i = 0; i < playlist.items.size(); ++i) {
+            if (playlist.items[i].selection.wallpaper != swselection::defaultWallpaper) continue;
+            policy.retry(i);
+            if (!inFlight && policy.active() == i) policy.restart(i, now);
+        }
+    }
+    void refresh_presets(const std::set<std::string>& changed, Clock::time_point now) {
+        for (size_t i = 0; i < playlist.items.size(); ++i) {
+            const auto& ref = playlist.items[i].selection.preset;
+            if (ref.kind != swselection::PresetKind::User || !changed.count(swidentity::guid_key(ref.key))) continue;
+            policy.retry(i);
+            if (!inFlight && policy.active() == i && playlist.items.size() == 1) policy.restart(i, now);
+        }
     }
     std::optional<Clock::time_point> deadline() const { return observed && lastEligible ? policy.deadline() : std::nullopt; }
     std::optional<unsigned> boundary(CivilMinute now) const { return next_boundary(playlist, now); }

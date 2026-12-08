@@ -12,8 +12,10 @@ int main(int argc, char** argv) {
     c.defaults.fps = 17;
     c.defaults.pauseGpu = true;
     c.defaults.gpuBudget = 50;
+    c.defaultPlaylist.items[0].selection.wallpaper = "bundled:aurora";
     check(add(c, id) == 0);
     check(c.outputs[0].settings.fps == 17);
+    check(swplaylist::same(c.outputs[0].playlist, c.defaultPlaylist));
     check(find(c, "\\\\?\\display#dell") == 0);
     rejects([&] { add(c, id); });
     rejects([&] { add(c, "primary"); });
@@ -22,8 +24,10 @@ int main(int argc, char** argv) {
     check(c.outputs[1].name != c.outputs[0].name);
     c.outputs[0].settings.hdr = false;
     c.outputs[0].settings.fps = 30;
+    c.outputs[0].playlist.items[0].selection.wallpaper = "bundled:horizon";
     reset_override(c, 0);
     check(c.outputs[0].settings.hdr && c.outputs[0].settings.fps == 17 && c.outputs[0].settings.monitor == id);
+    check(swplaylist::same(c.outputs[0].playlist, c.defaultPlaylist));
     auto original = c;
     auto changed = c;
     changed.outputs[0].settings.fps = 22;
@@ -43,7 +47,7 @@ int main(int argc, char** argv) {
     changed.defaults.pauseGpu = false;
     check(!live_compatible(original, changed));
     changed = original;
-    changed.outputs[0].settings.shader = "other.hlsl";
+    changed.outputs[0].playlist.items[0].selection.wallpaper = "bundled:horizon";
     check(live_compatible(original, changed));
     changed = original;
     changed.all = false;
@@ -66,8 +70,8 @@ int main(int argc, char** argv) {
         const auto catalog = swdefaults::parse(std::string("version = 1\n[default]\nsdr = 'aurora'\nhdr = 'aurora'\n") + "[[bundled]]\nid = 'aurora'\nfile = 'aurora.hlsl'\ntitle = 'Aurora'\n");
         auto paths = Config{};
         paths.all = false;
-        paths.defaults.shader = "bundled:aurora";
-        paths.outputs.push_back({"original", paths.defaults});
+        paths.defaultPlaylist.items[0].selection.wallpaper = "bundled:aurora";
+        paths.outputs.push_back({"original", paths.defaults, paths.defaultPlaylist});
         paths.outputs[0].settings.monitor = id;
         auto rejects_paths = [&] {
             bool rejected = false;
@@ -81,11 +85,15 @@ int main(int argc, char** argv) {
         // Known id: accepted by the catalogue, then failed only because the
         // fixture install has no payload on disk.
         check(rejects_paths());
-        paths.defaults.shader = "bundled:missing";
-        paths.outputs[0].settings.shader = "bundled:missing";
+        paths.defaultPlaylist.items[0].selection.wallpaper = "bundled:missing";
+        paths.outputs[0].playlist.items[0].selection.wallpaper = "bundled:missing";
         check(rejects_paths());
-        paths.defaults.shader.clear();
-        paths.outputs[0].settings.shader.clear();
+        const auto committed = paths;
+        paths.outputs[0].playlist.duration = std::chrono::minutes(60);
+        validate_paths(paths, fs::path("config/multi.toml"), fs::path("no-such-exe"), catalog, &committed);
+        check(true);
+        paths.defaultPlaylist.items[0].selection.wallpaper = swselection::defaultWallpaper;
+        paths.outputs[0].playlist.items[0].selection.wallpaper = swselection::defaultWallpaper;
         check(rejects_paths());
     }
     check(supported("test.GLSL"));
@@ -120,6 +128,7 @@ int main(int argc, char** argv) {
         f << std::string(swsettings::max_bytes + 1, 'x');
     }
     rejects([&] { snapshot(p); });
+    check(snapshot(p, swmulti::maxDesktopProfileBytes)->size() == swsettings::max_bytes + 1);
     rejects([&] { swmulti::load(p); });
     rejects([&] { swsettings::load(p); });
     fs::remove(p);

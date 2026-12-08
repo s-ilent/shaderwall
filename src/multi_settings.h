@@ -64,23 +64,29 @@ template <class KnownAsset>
 inline swplaylist::Playlist migrate_playlist(const swsettings::Settings& s, const std::filesystem::path& profile, KnownAsset known_asset) {
     return swplaylist::migrate_legacy(s.shader, s.parameters, profile, known_asset);
 }
-inline swplaylist::Playlist migrate_playlist(const swsettings::Settings& s) {
-    return swplaylist::migrate_legacy(s.shader, s.parameters, {}, [](const std::filesystem::path&) { return std::optional<std::string>{}; });
+inline swplaylist::Playlist migrate_playlist(const swsettings::Settings& s, const std::filesystem::path& profile = {}) {
+    return swplaylist::migrate_legacy(s.shader, s.parameters, profile, [](const std::filesystem::path&) { return std::optional<std::string>{}; });
 }
-inline Config migrate(const swsettings::Settings& s) {
+inline Config migrate(const swsettings::Settings& s, const std::filesystem::path& profile = {}) {
     Config c;
     c.all = false;
     c.defaults = s;
     c.defaults.monitor = "primary";
-    c.defaultPlaylist = migrate_playlist(c.defaults);
-    c.outputs.push_back({"original", s, migrate_playlist(s)});
+    c.defaultPlaylist = migrate_playlist(c.defaults, profile);
+    c.outputs.push_back({"original", s, migrate_playlist(s, profile)});
     validate(c);
+    c.defaults.shader.clear();
+    c.defaults.parameters.clear();
+    for (auto& output : c.outputs) {
+        output.settings.shader.clear();
+        output.settings.parameters.clear();
+    }
     return c;
 }
-inline Config parse(std::string text) {
+inline Config parse(std::string text, const std::filesystem::path& profile = {}) {
     const auto t = swconfig::parse(text, maxDesktopProfileBytes);
     const auto v = swconfig::exact<int64_t>(swconfig::required(t, "version"), "version");
-    if (v == 1) return migrate(swsettings::parse(text));
+    if (v == 1) return migrate(swsettings::parse(text), profile);
     if (v != 2 && v != 3) throw std::runtime_error("Unsupported profile version");
     Config c;
     const auto mode = swconfig::exact<std::string>(swconfig::required(t, "mode"), "mode");
@@ -144,26 +150,43 @@ inline Config parse(std::string text) {
             c.outputs[i].playlist = swplaylist::read_playlist(toml::table{*outputPlaylists[i]});
         }
     } else {
-        c.defaultPlaylist = migrate_playlist(c.defaults);
-        for (auto& out : c.outputs) out.playlist = migrate_playlist(out.settings);
+        c.defaultPlaylist = migrate_playlist(c.defaults, profile);
+        for (auto& out : c.outputs) out.playlist = migrate_playlist(out.settings, profile);
     }
     validate(c);
+    c.defaults.shader.clear();
+    c.defaults.parameters.clear();
+    for (auto& output : c.outputs) {
+        output.settings.shader.clear();
+        output.settings.parameters.clear();
+    }
     return c;
 }
-inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, maxDesktopProfileBytes, "profile")); }
+inline Config load(const std::filesystem::path& path) { return parse(swfile::read(path, maxDesktopProfileBytes, "profile"), path); }
+inline toml::table desktop_fields(const swsettings::Settings& s) {
+    auto fields = swsettings::write_fields(s);
+    fields.erase("shader");
+    fields.erase("parameters");
+    return fields;
+}
+inline bool same_render_settings(swsettings::Settings a, swsettings::Settings b) {
+    a.shader.clear(); b.shader.clear();
+    a.parameters.clear(); b.parameters.clear();
+    return swsettings::same(a, b);
+}
 inline std::string serialize(const Config& c) {
     validate(c);
     toml::table t;
     t.insert("version", 3);
     t.insert("mode", c.all ? "all" : "independent");
     if (c.adapterBudget > 0) t.insert("adapter_budget", c.adapterBudget);
-    auto defaults = swsettings::write_fields(c.defaults);
+    auto defaults = desktop_fields(c.defaults);
     defaults.insert("playlist", swplaylist::write_playlist(c.defaultPlaylist));
     t.insert("defaults", std::move(defaults));
     if (!c.outputs.empty()) {
         toml::array monitors;
         for (const auto& p : c.outputs) {
-            auto item = swsettings::write_fields(p.settings);
+            auto item = desktop_fields(p.settings);
             item.insert("name", p.name);
             item.insert("device", p.settings.monitor);
             item.insert("playlist", swplaylist::write_playlist(p.playlist));
@@ -174,9 +197,9 @@ inline std::string serialize(const Config& c) {
     return swconfig::serialize(t, maxDesktopProfileBytes);
 }
 inline bool same(const Config& a, const Config& b) {
-    if (a.all != b.all || a.adapterBudget != b.adapterBudget || !swsettings::same(a.defaults, b.defaults) || !swplaylist::same(a.defaultPlaylist, b.defaultPlaylist) || a.outputs.size() != b.outputs.size()) return false;
+    if (a.all != b.all || a.adapterBudget != b.adapterBudget || !same_render_settings(a.defaults, b.defaults) || !swplaylist::same(a.defaultPlaylist, b.defaultPlaylist) || a.outputs.size() != b.outputs.size()) return false;
     for (size_t i = 0; i < a.outputs.size(); ++i)
-        if (a.outputs[i].name != b.outputs[i].name || !swsettings::same(a.outputs[i].settings, b.outputs[i].settings) || !swplaylist::same(a.outputs[i].playlist, b.outputs[i].playlist)) return false;
+        if (a.outputs[i].name != b.outputs[i].name || !same_render_settings(a.outputs[i].settings, b.outputs[i].settings) || !swplaylist::same(a.outputs[i].playlist, b.outputs[i].playlist)) return false;
     return true;
 }
 // Physical monitor IDs are case-insensitive. Missing/ambiguous IDs are not eligible.

@@ -35,7 +35,7 @@ int main() {
 
         // Each clause is independent and additive.
         {
-            const std::string rate = "// @shaderwall param float drift_rate .5 0 2 \"Drift\"\n";
+            const std::string rate = "// @shaderwall param float drift .5 0 2 \"Drift\"\n";
             auto m = swcolor::authored_metadata(std::string("// @shaderwall animate integrated-time\n") + rate + body);
             expect(m.animation.integratedTime, "integrated time not accepted");
             expect(!m.animation.independentTime && !m.animation.smoothedCursor, "clauses are not independent");
@@ -57,7 +57,7 @@ int main() {
         // Several clauses on one line are accepted together.
         {
             const auto m = swcolor::authored_metadata(
-                "// @shaderwall param float drift_rate .5 0 2 \"Drift\"\n"
+                "// @shaderwall param float drift .5 0 2 \"Drift\"\n"
                 "// @shaderwall animate integrated-time independent-time\n" +
                 body);
             expect(m.animation.integratedTime && m.animation.independentTime, "combined clauses not accepted");

@@ -105,17 +105,29 @@ std::string scene_wrapper(const swcolor::AuthoredMetadata& metadata, const std::
         "}\n";
 }
 
+// Compiling this artwork is the dominant cost of the sweep, and every case uses
+// the same program with different constants, so the bytecode is compiled once
+// and reused. This mirrors the renderer, which recompiles only on reload.
+const std::string& compiled_scene(const std::string& wrapped) {
+    static std::string cachedKey, cachedCode;
+    if (cachedCode.empty() || cachedKey != wrapped) {
+        ComPtr<ID3DBlob> code, errs;
+        if (FAILED(swcompile::compile_raw(wrapped.data(), wrapped.size(), "ps_5_0", code, errs))) {
+            std::string text = errs ? std::string(static_cast<const char*>(errs->GetBufferPointer()), errs->GetBufferSize()) : std::string();
+            throw std::runtime_error("shader compile failed: " + text.substr(0, 400));
+        }
+        cachedCode.assign(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+        cachedKey = wrapped;
+    }
+    return cachedCode;
+}
+
 Shot render(Device& d, const std::string& source, const swparam::Overrides& overrides, float time, float elapsed) {
     const auto metadata = swcolor::authored_metadata(source);
     const auto wrapped = scene_wrapper(metadata, source);
-    ComPtr<ID3DBlob> code, errs;
-    if (FAILED(swcompile::compile_raw(wrapped.data(), wrapped.size(), "ps_5_0", code, errs))) {
-        std::string text = errs ? std::string(static_cast<const char*>(errs->GetBufferPointer()), errs->GetBufferSize()) : std::string();
-        throw std::runtime_error("shader compile failed: " + text.substr(0, 400));
-    }
+    const std::string& bytes = compiled_scene(wrapped);
     ComPtr<ID3D11PixelShader> ps;
-    if (FAILED(d.dev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) throw std::runtime_error("pixel shader failed");
-    const std::string bytes(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+    if (FAILED(d.dev->CreatePixelShader(bytes.data(), bytes.size(), nullptr, &ps))) throw std::runtime_error("pixel shader failed");
     const auto bindings = shader_source::inspect_bindings(bytes, &metadata.schema);
     swparam::NativeInputs inputs(d.dev.Get(), metadata.schema, bindings.parameters, bindings.cursor);
     (void)inputs.apply_packed(d.ctx.Get(), swparam::pack_overrides(metadata.schema, overrides));
@@ -207,7 +219,8 @@ inline unsigned char encode_linear(double v) {
 void write_ppm(const std::filesystem::path& path, const Shot& shot, UINT w, UINT h) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) throw std::runtime_error("cannot write " + path.string());
-    out << "P6\n" << w << ' ' << h << "\n255\n";
+    out << "P6\n"
+        << w << ' ' << h << "\n255\n";
     std::string row;
     row.reserve(size_t(w) * 3);
     for (UINT y = 0; y < h; ++y) {
@@ -237,9 +250,12 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) {
             const std::string arg = argv[i];
             if (i + 1 >= argc) throw std::runtime_error("missing value for " + arg);
-            if (arg == "--csv") csv = argv[++i];
-            else if (arg == "--frames") frames = swutf8::widen(argv[++i]);
-            else throw std::runtime_error("unknown argument: " + arg);
+            if (arg == "--csv")
+                csv = argv[++i];
+            else if (arg == "--frames")
+                frames = swutf8::widen(argv[++i]);
+            else
+                throw std::runtime_error("unknown argument: " + arg);
         }
         std::ifstream in(dir / "aurora-space.hlsl", std::ios::binary);
         if (!in) throw std::runtime_error("cannot read aurora-space.hlsl");
@@ -298,8 +314,10 @@ int main(int argc, char** argv) {
         for (const auto& row : rows) {
             expect(row.shot.finite, "non-finite radiance in " + row.kind);
             expect(!row.shot.negative, "negative radiance in " + row.kind);
-            if (row.shot.mean > 1e-9) brightest = std::max(brightest, row.shot.mean);
-            else ++black;
+            if (row.shot.mean > 1e-9)
+                brightest = std::max(brightest, row.shot.mean);
+            else
+                ++black;
             // The zero-star and zero-drift cases legitimately dim the aurora but
             // must not blank the starfield-free backdrop entirely.
             if (row.kind == "matrix" || row.kind == "custom") expect(row.shot.mean > 1e-6, "black render in " + row.kind);
@@ -329,8 +347,7 @@ int main(int argc, char** argv) {
             export_frame(d, source, frames, "stars-anamorphic", {{"model", int32_t(0)}, {"palette", int32_t(0)}, {"stars", int32_t(3)}}, 12.5f, 9.25f);
             // The HDR case: the same artwork with stars boosted past reference
             // white, which is what a physical HDR target carries.
-            export_frame(d, source, frames, "hdr-highlights", {{"model", int32_t(3)}, {"palette", int32_t(5)}, {"stars", int32_t(1)},
-                                                                 {"star_boost", 2.2f}, {"exposure", 2.2f}}, 12.5f, 9.25f);
+            export_frame(d, source, frames, "hdr-highlights", {{"model", int32_t(3)}, {"palette", int32_t(5)}, {"stars", int32_t(1)}, {"star_boost", 2.2f}, {"exposure", 2.2f}}, 12.5f, 9.25f);
             std::cout << "wrote " << written + 4 << " reference frames to " << frames.string() << '\n';
         }
         std::cout << checks << " aurora parity assertions passed\n";

@@ -163,15 +163,6 @@ pub fn build(b: *std.Build) void {
 
     const d3d12_experiment = b.option(bool, "d3d12-experiment", "Build experimental single-output D3D12 renderer") orelse false;
     if (d3d12_experiment) {
-        product(b, target, optimize, .{
-            .name = "ShaderWallD3D12",
-            .out_name = "ShaderWallD3D12.exe",
-            .sources = &.{"src/main.cpp"},
-            .flags = &.{"-DSW_D3D12_EXPERIMENT"},
-            .resources = &.{resource(b, null, "src/version.rc")},
-            .wide_entry = true,
-            .extra_libs = &.{"d3d12"},
-        });
         testProgram(b, target, optimize, .{
             .name = "d3d12_replay_policy_test",
             .out_name = "d3d12_replay_policy_test.exe",
@@ -327,12 +318,23 @@ pub fn build(b: *std.Build) void {
             b.getInstallStep().dependOn(&manifest.step);
         }
     }
+    // The production executable carries both backends when the pinned DXC is provisioned, and
+    // still builds on Direct3D 11 alone without it, so the default build and the release gate do
+    // not depend on the DXC package.
+    const production_flags: []const []const u8 = if (dxc_experiment)
+        &.{ "-DSW_D3D12_EXPERIMENT", "-DSW_DXC_EXPERIMENT" }
+    else if (d3d12_experiment)
+        &.{"-DSW_D3D12_EXPERIMENT"}
+    else
+        &.{};
     product(b, target, optimize, .{
         .name = "ShaderWall",
         .out_name = "ShaderWall.exe",
         .sources = &.{"src/main.cpp"},
+        .flags = production_flags,
         .resources = &.{resource(b, null, "src/version.rc")},
         .wide_entry = true,
+        .extra_libs = if (d3d12_experiment or dxc_experiment) &.{"d3d12"} else &.{},
     });
     product(b, target, optimize, .{
         .name = "ShaderWallCompile",

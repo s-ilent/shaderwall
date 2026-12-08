@@ -130,7 +130,7 @@ int main() {
         auto* oldShader = first.ps.Get();
         auto* oldVisual = first.visual.Get();
         auto* otherSwap = second.swap.Get();
-        first.cadence.presented_ok();
+        swops::presented_ok(first);
         first.reconfigure(48, 24, 64, 32, SurfaceFormat::SDR8, nullptr);
         assert(first.w == 48 && first.h == 24 && first.ps.Get() == oldShader && first.visual.Get() == oldVisual && first.needs_frame() && second.swap.Get() == otherSwap);
         assert(first.ready && first.ready != previousReady && GetHandleInformation(first.ready, &flags));
@@ -293,7 +293,7 @@ int main() {
         output.path = L"old.hlsl";
         output.frame = 17;
         output.animation = 5;
-        output.renderer->cadence.presented_ok();
+        swops::presented_ok(*output.renderer);
         auto* previous = output.lastGood.get();
         auto* shader = output.renderer->ps.Get();
         auto* renderer = output.renderer.get();
@@ -323,7 +323,7 @@ int main() {
         output.frame = 21;
         output.animation = 7;
         output.resolution.current = .25;
-        output.renderer->cadence.presented_ok();
+        swops::presented_ok(*output.renderer);
         auto* previous = output.lastGood.get();
         auto* shader = output.renderer->ps.Get();
         auto* renderer = output.renderer.get();
@@ -339,7 +339,7 @@ int main() {
         assert(output.lastGood.get() == previous && output.renderer.get() == renderer && renderer->ps.Get() == shader && renderer->inputs.parameters.Get() == constants);
         assert(output.frame == 21 && output.animation == 7 && output.resolution.current == .25 && renderer->needs_frame());
         assert(renderer->inputs.values.at(0).words[0] == swparam::bits(.75f));
-        renderer->cadence.presented_ok();
+        swops::presented_ok(*renderer);
         queue(2.f);
         bool rejected = false;
         try {

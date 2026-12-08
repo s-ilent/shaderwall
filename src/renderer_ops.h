@@ -225,6 +225,13 @@ inline void contract_check() {
     (void)static_cast<bool (*)(R&)>(&slot_ready);
     (void)static_cast<void (*)(R&)>(&debug_verify);
     (void)static_cast<void (*)(R&)>(&presented_ok);
+    (void)static_cast<bool (*)(const R&)>(&presented);
+    (void)static_cast<const DXGI_ADAPTER_DESC& (*)(const R&)>(&adapter_desc);
+    (void)static_cast<std::string (*)(R&)>(&surface_diagnostics);
+    (void)static_cast<bool (*)(R&)>(&inject_removal);
+    (void)static_cast<HANDLE (*)(R&)>(&slot_wait_handle);
+    (void)static_cast<void (*)(R&, UINT, UINT, UINT, UINT, swcolor::SurfaceFormat, const shader_source::Loaded*,
+        const swparam::Overrides*, const swcolor::DisplayDescription*)>(&reconfigure);
 }
 inline const bool contractChecked = (contract_check(), true);
 } // namespace swops

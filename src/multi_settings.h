@@ -1,6 +1,8 @@
 #pragma once
 #include "settings.h"
 #include "playlist.h"
+#include "playlist_migration.h"
+#include "playlist_toml.h"
 #include <map>
 #include <vector>
 #include <algorithm>
@@ -21,10 +23,18 @@ static_assert(maxDesktopProfileBytes >= 16 * max_items_per_playlist * maxParamet
 struct Profile {
     std::string name;
     swsettings::Settings settings;
+    // The playlist is the assignment. A single wallpaper is a one-entry playlist,
+    // so there is no second editable shader/parameter fallback to keep in sync.
+    // Version-2 profiles migrate here, and the renderer keeps consuming the
+    // resolved appearance rather than this structure.
+    swplaylist::Playlist playlist;
 };
 struct Config {
     bool all = true;
     swsettings::Settings defaults;
+    // The assignment every automatic display inherits. Migrated from the
+    // version-1/2 default shader and parameters into a one-entry playlist.
+    swplaylist::Playlist defaultPlaylist;
     std::vector<Profile> outputs;
     double adapterBudget = 0;
 };
@@ -36,21 +46,34 @@ inline std::string fold(std::string s) {
 inline void validate(const Config& c) {
     if (!std::isfinite(c.adapterBudget) || c.adapterBudget < 0 || (c.adapterBudget > 0 && c.adapterBudget < 1) || c.adapterBudget > 1000) throw std::runtime_error("Adapter budget must be zero or 1..1000 ms/s");
     swsettings::validate(c.defaults);
+    swplaylist::validate(c.defaultPlaylist);
     if (c.defaults.monitor != "primary") throw std::runtime_error("Defaults cannot pin a monitor");
     if (c.outputs.size() > maxOutputs || (!c.all && c.outputs.empty())) throw std::runtime_error("Profile requires 1..16 monitor sections in independent mode");
     std::set<std::string> names, ids;
     for (const auto& p : c.outputs) {
         swsettings::validate(p.settings);
+        swplaylist::validate(p.playlist);
         if (p.name.empty() || !swsettings::utf8(p.name) || p.name.find_first_of("[]=") != std::string::npos || !names.insert(fold(p.name)).second || !ids.insert(fold(p.settings.monitor)).second) throw std::runtime_error("Invalid or duplicate monitor section/device");
         if (c.all && p.settings.monitor == "primary") throw std::runtime_error("All mode requires physical IDs for monitor overrides");
     }
+}
+// A legacy assignment becomes a one-entry playlist. The shader and parameter
+// values are carried into the entry, so nothing about the old appearance is
+// reinterpreted; the playlist is where they live now.
+template <class KnownAsset>
+inline swplaylist::Playlist migrate_playlist(const swsettings::Settings& s, const std::filesystem::path& profile, KnownAsset known_asset) {
+    return swplaylist::migrate_legacy(s.shader, s.parameters, profile, known_asset);
+}
+inline swplaylist::Playlist migrate_playlist(const swsettings::Settings& s) {
+    return swplaylist::migrate_legacy(s.shader, s.parameters, {}, [](const std::filesystem::path&) { return std::optional<std::string>{}; });
 }
 inline Config migrate(const swsettings::Settings& s) {
     Config c;
     c.all = false;
     c.defaults = s;
     c.defaults.monitor = "primary";
-    c.outputs.push_back({"original", s});
+    c.defaultPlaylist = migrate_playlist(c.defaults);
+    c.outputs.push_back({"original", s, migrate_playlist(s)});
     validate(c);
     return c;
 }
@@ -58,11 +81,15 @@ inline Config parse(std::string text) {
     const auto t = swconfig::parse(text, maxDesktopProfileBytes);
     const auto v = swconfig::exact<int64_t>(swconfig::required(t, "version"), "version");
     if (v == 1) return migrate(swsettings::parse(text));
-    swconfig::version(t, 2);
+    if (v != 2 && v != 3) throw std::runtime_error("Unsupported profile version");
     Config c;
     const auto mode = swconfig::exact<std::string>(swconfig::required(t, "mode"), "mode");
     if (mode != "all" && mode != "independent") throw std::runtime_error("Unknown profile mode");
     c.all = mode == "all";
+    // Each section keeps its own playlist text so a version-2 profile can be
+    // migrated after its legacy shader and parameters have been inherited.
+    std::optional<toml::table> defaultsPlaylist;
+    std::vector<std::optional<toml::table>> outputPlaylists;
     for (const auto& [key, n] : t) {
         if (key.str() == "version" || key.str() == "mode") continue;
         if (key.str() == "adapter_budget")
@@ -70,7 +97,14 @@ inline Config parse(std::string text) {
         else if (key.str() == "defaults") {
             const auto* d = n.as_table();
             if (!d) throw std::runtime_error("defaults must be a table");
-            for (const auto& [k, value] : *d) swsettings::set_field(c.defaults, k.str(), value);
+            for (const auto& [k, value] : *d) {
+                if (k.str() == "playlist") {
+                    const auto* p = value.as_table();
+                    if (!p) throw std::runtime_error("defaults playlist must be a table");
+                    defaultsPlaylist = *p;
+                } else
+                    swsettings::set_field(c.defaults, k.str(), value);
+            }
         } else if (key.str() != "monitors")
             swconfig::unknown(key.str());
     }
@@ -80,16 +114,38 @@ inline Config parse(std::string text) {
         for (const auto& item : *monitors) {
             const auto* table = item.as_table();
             if (!table) throw std::runtime_error("Monitor entry must be a table");
-            Profile p{swconfig::exact<std::string>(swconfig::required(*table, "name"), "name"), c.defaults};
+            Profile p{swconfig::exact<std::string>(swconfig::required(*table, "name"), "name"), c.defaults, {}};
             p.settings.monitor = swconfig::exact<std::string>(swconfig::required(*table, "device"), "device");
+            std::optional<toml::table> playlist;
             for (const auto& [key, value] : *table) {
-                if (key.str() != "name" && key.str() != "device") swsettings::set_field(p.settings, key.str(), value);
+                if (key.str() == "playlist") {
+                    const auto* p = value.as_table();
+                    if (!p) throw std::runtime_error("monitor playlist must be a table");
+                    playlist = *p;
+                } else if (key.str() != "name" && key.str() != "device")
+                    swsettings::set_field(p.settings, key.str(), value);
             }
             // Values inherit only for the same authored shader. An explicit
             // parameters table (including an empty one) replaces inheritance.
             if (p.settings.shader != c.defaults.shader && !table->contains("parameters")) p.settings.parameters.clear();
+            outputPlaylists.push_back(std::move(playlist));
             c.outputs.push_back(std::move(p));
         }
+    }
+    // A version-3 profile must carry a playlist for every section. A version-2 one
+    // carries none, so each assignment is migrated from its legacy shader and
+    // parameters. Decoding inheritance happens above, before this point, so the
+    // migrated entry sees the effective appearance rather than the raw section.
+    if (v == 3) {
+        if (!defaultsPlaylist) throw std::runtime_error("Version 3 profile requires a defaults playlist");
+        c.defaultPlaylist = swplaylist::read_playlist(toml::table{*defaultsPlaylist});
+        for (size_t i = 0; i < c.outputs.size(); ++i) {
+            if (!outputPlaylists[i]) throw std::runtime_error("Version 3 profile requires a playlist for every monitor");
+            c.outputs[i].playlist = swplaylist::read_playlist(toml::table{*outputPlaylists[i]});
+        }
+    } else {
+        c.defaultPlaylist = migrate_playlist(c.defaults);
+        for (auto& out : c.outputs) out.playlist = migrate_playlist(out.settings);
     }
     validate(c);
     return c;
@@ -98,16 +154,19 @@ inline Config load(const std::filesystem::path& path) { return parse(swfile::rea
 inline std::string serialize(const Config& c) {
     validate(c);
     toml::table t;
-    t.insert("version", 2);
+    t.insert("version", 3);
     t.insert("mode", c.all ? "all" : "independent");
     if (c.adapterBudget > 0) t.insert("adapter_budget", c.adapterBudget);
-    t.insert("defaults", swsettings::write_fields(c.defaults));
+    auto defaults = swsettings::write_fields(c.defaults);
+    defaults.insert("playlist", swplaylist::write_playlist(c.defaultPlaylist));
+    t.insert("defaults", std::move(defaults));
     if (!c.outputs.empty()) {
         toml::array monitors;
         for (const auto& p : c.outputs) {
             auto item = swsettings::write_fields(p.settings);
             item.insert("name", p.name);
             item.insert("device", p.settings.monitor);
+            item.insert("playlist", swplaylist::write_playlist(p.playlist));
             monitors.push_back(std::move(item));
         }
         t.insert("monitors", std::move(monitors));
@@ -115,9 +174,9 @@ inline std::string serialize(const Config& c) {
     return swconfig::serialize(t, maxDesktopProfileBytes);
 }
 inline bool same(const Config& a, const Config& b) {
-    if (a.all != b.all || a.adapterBudget != b.adapterBudget || !swsettings::same(a.defaults, b.defaults) || a.outputs.size() != b.outputs.size()) return false;
+    if (a.all != b.all || a.adapterBudget != b.adapterBudget || !swsettings::same(a.defaults, b.defaults) || !swplaylist::same(a.defaultPlaylist, b.defaultPlaylist) || a.outputs.size() != b.outputs.size()) return false;
     for (size_t i = 0; i < a.outputs.size(); ++i)
-        if (a.outputs[i].name != b.outputs[i].name || !swsettings::same(a.outputs[i].settings, b.outputs[i].settings)) return false;
+        if (a.outputs[i].name != b.outputs[i].name || !swsettings::same(a.outputs[i].settings, b.outputs[i].settings) || !swplaylist::same(a.outputs[i].playlist, b.outputs[i].playlist)) return false;
     return true;
 }
 // Physical monitor IDs are case-insensitive. Missing/ambiguous IDs are not eligible.

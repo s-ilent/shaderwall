@@ -20,7 +20,10 @@ inline Playlist migrate_legacy(const std::string& shader, const swparam::Overrid
         auto known = known_asset(path);
         wallpaper = known ? *known : std::string(swidentity::filePrefix) + swutf8::path(path);
     }
-    Playlist result;
+    // Start from an explicitly empty list: the default-constructed Playlist is
+    // already the single follow-catalogue assignment, and pushing onto it would
+    // duplicate the occurrence ID.
+    Playlist result{Order::Sequential, Duration{std::chrono::minutes(30)}, {}};
     result.items.push_back({"wallpaper-1", {std::move(wallpaper), {}}, {}, {}, parameters});
     validate(result);
     return result;

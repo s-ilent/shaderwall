@@ -55,7 +55,9 @@ inline unsigned read_days(const toml::node& n) {
 inline Playlist read_playlist(const toml::node& node) {
     const auto* t = node.as_table();
     if (!t) throw std::runtime_error("playlist must be a table");
-    Playlist p;
+    // Start empty: the decoded items are the whole list, and the default value of
+    // Playlist already holds the single follow-catalogue assignment.
+    Playlist p{Order::Sequential, Duration{std::chrono::minutes(30)}, {}};
     for (const auto& [key, n] : *t) {
         if (key.str() == "order") {
             auto order = swconfig::exact<std::string>(n, "order");

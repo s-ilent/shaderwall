@@ -7,6 +7,7 @@ int main() {
     using namespace swmulti;
     unsigned n = 0;
     auto test = [&](bool yes) {assert(yes);++n; };
+    try {
     auto reject = [&](const std::string& s) {try{(void)parse(s);return false;}catch(const std::runtime_error&){return true;} };
     auto c = parse("version=2\nmode='all'\n[defaults]\nfps=20\nscale=0.5\n[[monitors]]\nname='dell'\ndevice='\\\\?\\DELL'\nhdr=true\nshader='hdr.hlsl'\n[[monitors]]\nname='spectrum'\ndevice='\\\\?\\EVE'\nfps=10\nscale=0.25\n");
     test(c.all && c.outputs.size() == 2);
@@ -75,7 +76,7 @@ int main() {
             wide.outputs.push_back(std::move(out));
         }
         validate(wide);
-        swplaylist::Playlist heavy;
+        swplaylist::Playlist heavy{swplaylist::Order::Sequential, std::chrono::minutes(30), {}};
         for (size_t i = 0; i < swplaylist::maxItems; ++i) {
             swplaylist::Entry entry;
             entry.id = "occurrence-" + std::to_string(i);
@@ -139,5 +140,51 @@ int main() {
         }
         test(failed);
     }
+    {
+        // A version-2 profile migrates to a version-3 profile whose assignment is
+        // a one-entry playlist, so saving after load is a deliberate format
+        // upgrade rather than a rewrite of the appearance.
+        auto v2 = parse("version=2\nmode=\"all\"\n[defaults]\nshader=\"bundled:aurora\"\n[defaults.parameters]\ngain=0.8\n[[monitors]]\nname=\"x\"\ndevice=\"\\\\\\\\?\\\\X\"\nshader=\"bundled:horizon\"\n");
+        test(v2.defaultPlaylist.items.size() == 1 && v2.defaultPlaylist.items[0].selection.wallpaper == "bundled:aurora");
+        test(v2.defaultPlaylist.items[0].parameters.size() == 1);
+        test(v2.outputs[0].playlist.items.size() == 1 && v2.outputs[0].playlist.items[0].selection.wallpaper == "bundled:horizon");
+        test(v2.outputs[0].playlist.items[0].parameters.empty());
+        const auto upgraded = serialize(v2);
+        test(upgraded.find("version = 3") != std::string::npos);
+        test(upgraded.find("[[defaults.playlist.items]]") != std::string::npos);
+        auto again = parse(upgraded);
+        test(again.defaultPlaylist.items[0].selection.wallpaper == "bundled:aurora");
+        test(same(v2, again));
+        test(serialize(again) == upgraded);
+        // A version-3 profile without a playlist is not silently completed.
+        test(reject("version=3\nmode=\"all\"\n"));
+        // A multi-entry playlist survives the round trip with its conditions.
+        auto multi = parse("version=2\nmode=\"all\"\n[defaults]\nshader=\"bundled:aurora\"\n");
+        multi.defaultPlaylist.items.clear();
+        swplaylist::Entry day;
+        day.id = "day";
+        day.selection.wallpaper = "bundled:horizon";
+        day.conditions.time = swplaylist::TimeRange{420, 1140};
+        swplaylist::Entry night;
+        night.id = "night";
+        night.selection.wallpaper = "bundled:aurora";
+        night.selection.preset = {swselection::PresetKind::Authored, "Boreal"};
+        night.conditions.time = swplaylist::TimeRange{1140, 420};
+        night.conditions.days = 0x1F;
+        multi.defaultPlaylist.items.push_back(day);
+        multi.defaultPlaylist.items.push_back(night);
+        multi.defaultPlaylist.order = swplaylist::Order::Shuffle;
+        multi.defaultPlaylist.duration = std::chrono::minutes(45);
+        validate(multi);
+        auto decoded = parse(serialize(multi));
+        test(decoded.defaultPlaylist.items.size() == 2);
+        test(decoded.defaultPlaylist.order == swplaylist::Order::Shuffle);
+        test(decoded.defaultPlaylist.duration == std::chrono::minutes(45));
+        test(decoded.defaultPlaylist.items[1].selection.preset.key == "Boreal");
+        test(decoded.defaultPlaylist.items[1].conditions.time->until == 420);
+        test(decoded.defaultPlaylist.items[1].conditions.days == 0x1F);
+        test(same(multi, decoded));
+    }
+    } catch (const std::exception& e) { std::cerr << "THREW at n=" << n << ": " << e.what() << "\n"; throw; }
     std::cout << "PASS: " << n << " multi-profile and startup command assertions\n";
 }

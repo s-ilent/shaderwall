@@ -38,7 +38,7 @@ inline bool matches(const Conditions& c, CivilMinute t) {
 // Return minutes from the start of the observed civil minute to the next
 // actual predicate transition; the host subtracts seconds and handles DST.
 inline std::optional<unsigned> next_boundary(const Conditions& c, CivilMinute now) {
-    if (!valid(c) || !valid(now)) throw std::invalid_argument("Invalid playlist condition/time");
+    if (!valid(c) || !valid(now)) throw std::runtime_error("Invalid playlist condition/time");
     std::optional<unsigned> best;
     const unsigned current = now.day * minutesPerDay + now.minute;
     auto at = [](unsigned m) { return CivilMinute{m / minutesPerDay, m % minutesPerDay}; };
@@ -71,6 +71,17 @@ struct Playlist {
     Order order = Order::Sequential;
     Duration duration{std::chrono::minutes(30)};
     std::vector<Entry> items;
+    // A default-constructed playlist is the follow-the-catalogue assignment for
+    // one wallpaper, which is what every legacy single wallpaper profile is. The
+    // schema still rejects an explicitly emptied list, so callers cannot remove the
+    // last entry by accident, but a fresh value is never in an invalid state.
+    Playlist() {
+        Entry item;
+        item.id = "wallpaper-1";
+        item.selection.wallpaper = swselection::defaultWallpaper;
+        items.push_back(std::move(item));
+    }
+    Playlist(Order mode, Duration interval, std::vector<Entry> entries) : order(mode), duration(interval), items(std::move(entries)) {}
 };
 inline bool valid_id(std::string_view id) {
     return !id.empty() && id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char c) {
@@ -79,10 +90,10 @@ inline bool valid_id(std::string_view id) {
 }
 inline bool valid_duration(Duration d) { return d >= std::chrono::seconds(1) && d <= std::chrono::hours(24) && d.count() % 1000 == 0; }
 inline void validate(const Playlist& p) {
-    if ((p.order != Order::Sequential && p.order != Order::Shuffle) || !valid_duration(p.duration) || p.items.empty() || p.items.size() > maxItems) throw std::invalid_argument("Invalid playlist");
+    if ((p.order != Order::Sequential && p.order != Order::Shuffle) || !valid_duration(p.duration) || p.items.empty() || p.items.size() > maxItems) throw std::runtime_error("Invalid playlist");
     std::set<std::string> ids;
     for (const auto& item : p.items) {
-        if (!valid_id(item.id) || !ids.insert(item.id).second || (item.duration && !valid_duration(*item.duration)) || !valid(item.conditions)) throw std::invalid_argument("Invalid playlist entry");
+        if (!valid_id(item.id) || !ids.insert(item.id).second || (item.duration && !valid_duration(*item.duration)) || !valid(item.conditions)) throw std::runtime_error("Invalid playlist entry");
         swselection::validate(item.selection, swparam::label_valid);
         swparam::validate_overrides(item.parameters);
     }
@@ -193,7 +204,7 @@ public:
         cyclingPaused = pause;
     }
     std::optional<Request> poll(Clock::time_point now, CivilMinute civil, bool outputEligible, bool editing = false) {
-        if (!valid(civil)) throw std::invalid_argument("Invalid civil time");
+        if (!valid(civil)) throw std::runtime_error("Invalid civil time");
         if (inFlight) return {}; // host must drain before changing eligibility
         if (!outputEligible || editing) suspend(now);
         update_mask(civil, now);

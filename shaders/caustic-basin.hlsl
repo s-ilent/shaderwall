@@ -11,7 +11,7 @@
 // @shaderwall param bool light_follow false "Cursor lighting"
 // @shaderwall param bool rain false "Ambient rain"
 // @shaderwall preset "Default"
-// @shaderwall preset "Subtle" kernel 1 flow .36 exposure .72 dispersion .011 scale 4.8
+// @shaderwall preset "Subtle" kernel 1 flow .36 exposure .72 dispersion .011 scale 4.8 film 0 medium 0 samples 9 cursor_strength .65 light_follow false rain false
 // @shaderwall preset "Quartz" kernel 1 flow .28 exposure .8 dispersion .004 scale 6.8
 // @shaderwall preset "Prism" kernel 1 flow .42 exposure .88 dispersion .025 scale 4.2
 // @shaderwall preset "Abyss" kernel 1 flow .22 exposure .48 dispersion .007 scale 6.2

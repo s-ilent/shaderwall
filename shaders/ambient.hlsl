@@ -5,7 +5,7 @@
 // @shaderwall param float brightness 1 .25 1.4 "Brightness"
 // @shaderwall param enum palette 0 "Light" "Lagoon" "Ember" "Lilac"
 // @shaderwall preset "Lagoon"
-// @shaderwall preset "Ember" palette 1 speed .065 contrast .85
+// @shaderwall preset "Ember" palette 1 speed .065 contrast .85 brightness 1 scale 1
 // @shaderwall preset "Lilac" palette 2 scale .75 contrast .55
 // @shaderwall preset "Nocturne" contrast 1 brightness .65 scale 1.2
 // Three broad drifting light lobes; no texture, noise or loops.

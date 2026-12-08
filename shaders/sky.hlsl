@@ -4,7 +4,7 @@
 // @shaderwall param bool animate true "Advance day cycle"
 // @shaderwall param float brightness 1 .3 1.4 "Brightness"
 // @shaderwall param bool stars true "Night stars"
-// @shaderwall preset "Sunset" phase .735
+// @shaderwall preset "Sunset" phase .735 period 20 animate true brightness 1 stars true
 // @shaderwall preset "Daylight" phase .50 animate false brightness .80
 // @shaderwall preset "Night" phase .0 animate false
 // A stylised local sky, not an astronomical clock. 0=midnight, .25=dawn,

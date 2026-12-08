@@ -27,6 +27,21 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(s.presets['Quartz'], {'gain':.75,'count':4,'enabled':False,'mode':0,'tint':(0,.25,1)})
         self.assertEqual(s.presets['Default'], {})
         self.assertTrue(s.cursor)
+    def test_explicit_defaults_are_preserved(self):
+        # A written value equal to the authored default is still a written value.
+        # A sparse applier treats an absent key as untouched and a present key as
+        # an assignment, so dropping these would change what the author declared.
+        base='// @shaderwall param float gain .25 0 1 "Gain"\n// @shaderwall param int count 2 0 8 "Count"\n'
+        prefix='// @shaderwall '
+        s=m.parse_wire(base+prefix+'preset "Explicit" gain .25 count 2\n')
+        self.assertEqual(s.presets['Explicit'], {'gain':.25,'count':2})
+        s=m.parse_wire(base+prefix+'preset "Mixed" gain .25 count 5\n')
+        self.assertEqual(s.presets['Mixed'], {'gain':.25,'count':5})
+        s=m.parse_wire(base+prefix+'preset "Empty"\n')
+        self.assertEqual(s.presets['Empty'], {})
+        # The wire is the declaration text, so it round-trips the explicit values.
+        wire=base+prefix+'preset "Explicit" gain .25 count 2\n'
+        self.assertEqual(m.parse_wire(wire).wire, wire)
     def test_parity(self):
         base='// @shaderwall param float gain .25 0 1 "Gain"\n'
         prefix='// @shaderwall '

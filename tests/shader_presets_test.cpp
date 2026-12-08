@@ -1,6 +1,6 @@
 #include "authored_color.h"
 #include "utf8_path.h"
-#include "parameter_profile.h"
+#include "parameter_presets.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -22,7 +22,24 @@ int main(int argc, char** argv) {
     auto rejects = [&](const std::string& text) { bool bad = false; try { (void)parse(text); } catch (const std::runtime_error&) { bad = true; } expect(bad); };
     auto schema = parse("// @shaderwall preset \"Original\"\n// @shaderwall preset \"All types ## test\" gain 1.5 count 4 enabled false mode 1 tint .5 .2 1\n// @shaderwall preset \"Partial\" gain .5\n// @shaderwall preset \"Default explicitly\" gain .25 count 1 enabled true mode 0 tint 1 1 1\n");
     expect(schema.presets.size() == 4 && schema.parameters.size() == 5);
-    expect(schema.presets[0].values.empty() && schema.presets[3].values.empty());
+    // A written value is retained even when it equals the authored default. The
+    // declaration text is the author's intent, and the sparse application rule
+    // reads a listed key as an assignment.
+    expect(schema.presets[0].values.empty() && schema.presets[3].values.size() == 5);
+    for (const auto& p : schema.parameters) {
+        const auto stored = sp::current_value(p, schema.presets[3].values);
+        expect(stored == p.initial);
+    }
+    // Retaining a default-valued key cannot change the authored appearance,
+    // because activation starts from the authored defaults. Slot equality here is
+    // the guarantee that the parser change is appearance-neutral.
+    const auto explicitDefaults = sp::pack_overrides(schema, schema.presets[3].values);
+    const auto authoredDefaults = sp::pack_overrides(schema, sp::Overrides{});
+    expect(explicitDefaults.size() == authoredDefaults.size());
+    for (size_t i = 0; i < explicitDefaults.size(); ++i) expect(explicitDefaults[i].words == authoredDefaults[i].words);
+    // Listing a key is not the same as omitting it once a draft is involved.
+    expect(sp::apply_preset(schema, {{"gain", .9f}}, schema.presets[3], true)[0].second == sp::Value(.25f));
+    expect(sp::apply_preset(schema, {{"gain", .9f}}, schema.presets[0], true)[0].second == sp::Value(.9f));
     auto all = schema.presets[1].values;
     expect(all.size() == 5);
     expect(std::get<float>(all[0].second) == 1.5f);

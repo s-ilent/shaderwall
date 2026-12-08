@@ -8,7 +8,7 @@
 // @shaderwall preset "Ivory"
 // @shaderwall preset "Moonlight" palette 1 shading 1 brightness .7 speed .09
 // @shaderwall preset "Graphite" palette 1 grain .55 shading .75
-// @shaderwall preset "Sage" palette 2 grain .30 shading .65
+// @shaderwall preset "Sage" palette 2 grain .30 shading .65 speed .07 textureScale 1 brightness .85
 // Flat dyed paper: advect pulp density and fibre coordinates together.
 // No geometric folds, illumination mask, or time-dependent random noise.
 float hash21(float2 p){

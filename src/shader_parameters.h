@@ -223,6 +223,11 @@ inline bool valid(const Parameter& p, const Value& v) {
 }
 // Presets are typed sparse values relative to the authored defaults, not patches
 // to the current instance. A preset can never change the GPU ABI.
+//
+// Every value the author wrote is kept, including one that equals the declared
+// default. Dropping those here would make the declaration mean "unspecified" to
+// a reader that applies presets sparsely, and would silently rewrite an authored
+// appearance whenever the default later moves.
 inline Preset parse_preset(const Schema& schema, const std::vector<Token>& tokens) {
     if (schema.parameters.empty() || schema.presets.size() >= maxPresets || tokens.empty()) throw std::runtime_error("Invalid shader preset declaration");
     Preset preset{label(tokens[0]), {}};
@@ -252,7 +257,7 @@ inline Preset parse_preset(const Schema& schema, const std::vector<Token>& token
         case Kind::Color: value = Color{real(tokens[i]), real(tokens[i + 1]), real(tokens[i + 2])}; break;
         }
         if (!valid(p, value)) throw std::runtime_error("Preset value outside range: " + key);
-        if (value != p.initial) preset.values.emplace_back(std::move(key), std::move(value));
+        preset.values.emplace_back(std::move(key), std::move(value));
         i += n;
     }
     return preset;

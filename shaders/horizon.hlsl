@@ -8,7 +8,7 @@
 // @shaderwall preset "Evening"
 // @shaderwall preset "Mist" palette 1 relief .8
 // @shaderwall preset "Indigo" palette 2 brightness .7 relief 1.2
-// @shaderwall preset "Twilight" palette 0 sunOffset -4.0 brightness .65 clouds .45
+// @shaderwall preset "Twilight" palette 0 sunOffset -4.0 brightness .65 clouds .45 speed .018 relief 1
 // @shaderwall preset "Clear" clouds 0
 // Sky model: FAST (Fitted Analytic Sky and Twilight) by TheNuclearWolf,
 // adapted from https://www.shadertoy.com/view/7XGGDG (MIT licensed).

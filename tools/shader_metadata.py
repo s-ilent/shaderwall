@@ -171,8 +171,11 @@ class Schema:
                 p = fields[key]
                 n = 3 if p.kind == 'color' else 1
                 v = p.value(t[i:i+n]); i += n
-                if v != p.default:
-                    values[key] = v
+                # Keep every written value, including one equal to the declared
+                # default. Dropping it here would make the declaration mean
+                # "unspecified" to a sparse applier and would silently re-author
+                # the preset if the default later moves.
+                values[key] = v
             self.presets[title] = values
         else:
             raise ValueError('Unknown metadata declaration')

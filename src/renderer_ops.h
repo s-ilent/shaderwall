@@ -185,4 +185,9 @@ inline std::string surface_diagnostics(Renderer&) { return {}; }
 #ifdef SW_D3D12_EXPERIMENT
 inline std::string surface_diagnostics(sw12::SingleRenderer& r) { return r.surface_diagnostics(); }
 #endif
+// The presentation latch records a successful present so the static-shader cadence can sleep.
+inline void presented_ok(Renderer& r) { r.cadence.presented_ok(); }
+#ifdef SW_D3D12_EXPERIMENT
+inline void presented_ok(sw12::SingleRenderer& r) { r.cadence.presented_ok(); }
+#endif
 } // namespace swops

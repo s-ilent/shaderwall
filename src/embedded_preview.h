@@ -1,6 +1,7 @@
 #pragma once
 // Included only by the editor; the actual renderer and graph ABI are reused.
 #include "renderer.h"
+#include "renderer_ops.h"
 namespace swpreview {
 struct Preview {
     static constexpr UINT width = 320, height = 180;
@@ -77,7 +78,7 @@ struct Preview {
         c->End(fence.Get());
         pending = true;
         ++frame;
-        renderer->cadence.presented_ok();
+        swops::presented_ok(*renderer);
         due = now + std::chrono::milliseconds(continuous ? 67 : 200);
     }
 };

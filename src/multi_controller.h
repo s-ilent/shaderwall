@@ -50,9 +50,6 @@ using swbackend::gpu_healthy;
 using swbackend::multiDebug;
 using swbackend::MultiGpu;
 using swbackend::MultiRenderer;
-// These two were duplicated per backend; the operation header owns the difference now.
-inline void enable_timing(MultiRenderer& r) { swops::enable_timing(r); }
-inline bool has_surface(const MultiRenderer& r) { return swops::has_surface(r); }
 using GpuKey = swbackend::GpuKey;
 struct GpuPool {
     swbackend::Pool devices;
@@ -120,7 +117,7 @@ struct Output {
         if (enabled && !diagAttempted && !swops::has_timing(*renderer)) {
             diagAttempted = true;
             try {
-                enable_timing(*renderer);
+                swops::enable_timing(*renderer);
             } catch (const std::exception&) { /* Optional diagnostics must not interrupt rendering. */
             }
         }
@@ -133,7 +130,7 @@ struct Output {
         if (renderer->adaptive) {
             if (!swops::has_timing(*renderer) || !swops::timing_valid(*renderer)) {
                 try {
-                    enable_timing(*renderer);
+                    swops::enable_timing(*renderer);
                 } catch (const std::exception& e) {
                     swops::timing_reset(*renderer);
                     std::cerr << "GPU budget timing allocation failed: " << e.what() << '\n';
@@ -231,8 +228,8 @@ struct Output {
                                                                                   : settings.parameters;
         // A bare Output (tests, editor preview) has no probe; use neutral SDR.
         const auto target = hdr ? hdr->read_presentation(mode.hdr, mode.highPrecisionSDR, false, mode.packedHDR) : swcolor::select_presentation({}, false, false);
-        const bool resized = has_surface(*renderer) && (width_at(mode.scale) != swops::width(*renderer) || height_at(mode.scale) != swops::height(*renderer));
-        const bool surfaceChanged = has_surface(*renderer) && (resized || renderer->presentation_changed(target));
+        const bool resized = swops::has_surface(*renderer) && (width_at(mode.scale) != swops::width(*renderer) || height_at(mode.scale) != swops::height(*renderer));
+        const bool surfaceChanged = swops::has_surface(*renderer) && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
         if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
         const bool resetShader = bool(candidate) || (resized && swops::has_graph(*renderer));
@@ -264,13 +261,13 @@ struct Output {
         switchStatus = resetShader && surfaceChanged ? "Applied (shader state reset)" : "Applied";
     }
     void adaptive_resize(double scale) {
-        if (!renderer || swops::has_graph(*renderer) || !has_surface(*renderer)) return;
+        if (!renderer || swops::has_graph(*renderer) || !swops::has_surface(*renderer)) return;
         auto w = width_at(scale), h = height_at(scale);
         if (w == swops::width(*renderer) && h == swops::height(*renderer)) {
             resolution.changed(scale, Clock::now());
             return;
         }
-        renderer->reconfigure(w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), renderer->requestedSurface, nullptr);
+        swops::reconfigure(*renderer, w, h, static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), swops::requested_surface(*renderer), nullptr, nullptr, nullptr);
         resolution.changed(scale, Clock::now());
         const auto priorRate = budget.rate;
         reset_timing_after_surface();

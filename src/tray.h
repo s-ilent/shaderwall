@@ -9,7 +9,9 @@
 #include "native_text_win.h"
 namespace swtray {
 inline constexpr UINT callback = WM_APP + 17;
-inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, first_monitor = 100;
+// Cycling controls are deliberately separate ids from the rendering pause, because
+// pausing rotation and pausing a display's output are different intents.
+inline constexpr UINT pause_all = 1, reload = 2, retry = 3, edit = 4, startup = 5, quit = 6, previous = 7, next = 8, pause_cycling = 9, first_monitor = 100;
 enum class Interaction { Ignore,
     Activate,
     Context };
@@ -30,6 +32,9 @@ class Tray {
 
   public:
     bool dirty = true, allPaused = false, canEdit = false, canStartup = false, startupEnabled = false, canRetry = false;
+    // Cycling is only offered when some display actually has more than one
+    // eligible entry, so a fixed wallpaper never grows controls it cannot use.
+    bool canCycle = false, cyclingPaused = false;
     unsigned action = 0;
     std::vector<Item> items;
     explicit Tray(HWND w) {
@@ -78,6 +83,12 @@ class Tray {
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, reload, swnative::text(swnative::IDS_TRAY_RELOAD).c_str());
         AppendMenuW(m, MF_STRING | (canRetry ? 0 : MF_GRAYED), retry, swnative::text(swnative::IDS_TRAY_RETRY).c_str());
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        // Rotation controls sit apart from the pause commands above so cycling and
+        // rendering pause are never confused for one another.
+        AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED), previous, swnative::text(swnative::IDS_TRAY_PREVIOUS).c_str());
+        AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED), next, swnative::text(swnative::IDS_TRAY_NEXT).c_str());
+        AppendMenuW(m, MF_STRING | (canCycle ? 0 : MF_GRAYED) | (cyclingPaused ? MF_CHECKED : 0), pause_cycling, swnative::text(swnative::IDS_TRAY_PAUSE_CYCLING).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (canStartup ? 0 : MF_GRAYED) | (startupEnabled ? MF_CHECKED : 0), startup, swnative::text(swnative::IDS_TRAY_STARTUP).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);

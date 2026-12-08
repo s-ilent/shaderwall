@@ -192,7 +192,7 @@ msgid "Cancelling import..."
 msgstr ""
 
 #: src/settings_editor.cpp:1168 src/settings_editor.cpp:2094
-#: src/settings_editor.cpp:2109 build/locale-extract/native_strings.cpp:24
+#: src/settings_editor.cpp:2109 build/locale-extract/native_strings.cpp:27
 msgid "Cancel"
 msgstr ""
 
@@ -395,7 +395,7 @@ msgstr ""
 msgid "The ShaderWall startup launcher is missing."
 msgstr ""
 
-#: src/settings_editor.cpp:1701 build/locale-extract/native_strings.cpp:11
+#: src/settings_editor.cpp:1701 build/locale-extract/native_strings.cpp:14
 msgid "Start at sign-in"
 msgstr ""
 
@@ -625,78 +625,90 @@ msgstr ""
 msgid "Profile loaded."
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:6
+#: build/locale-extract/native_strings.cpp:9
 msgid "ShaderWall"
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:7
+#: build/locale-extract/native_strings.cpp:10
 msgid "Pause all wallpapers"
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:8
+#: build/locale-extract/native_strings.cpp:11
 msgid "Pause individual display"
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:9
+#: build/locale-extract/native_strings.cpp:12
 msgid "Reload shaders"
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:10
+#: build/locale-extract/native_strings.cpp:13
 msgid "Retry unavailable displays"
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:12
+#: build/locale-extract/native_strings.cpp:15
 msgid "Settings..."
 msgstr ""
 
-#: build/locale-extract/native_strings.cpp:13
+#: build/locale-extract/native_strings.cpp:16
 msgid "Exit ShaderWall"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:14
-msgid "ShaderWall screensaver"
+msgid "Previous wallpaper"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:15
-msgid "Shader (blank = built-in):"
+msgid "Next wallpaper"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:16
-msgid "Browse..."
+msgid "Pause wallpaper rotation"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:17
-msgid "Allow HDR when Windows HDR is active"
+msgid "ShaderWall screensaver"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:18
-msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
+msgid "Shader (blank = built-in):"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:19
-msgid "FPS (1-60):"
+msgid "Browse..."
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:20
-msgid "Scale (0.1-1):"
+msgid "Allow HDR when Windows HDR is active"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:21
-msgid "All monitors. Preview uses SDR. Use trusted HLSL, DXBC or SWP files."
+msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:22
-msgid "Defaults"
+msgid "FPS (1-60):"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:23
-msgid "OK"
+msgid "Scale (0.1-1):"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:24
+msgid "All monitors. Preview uses SDR. Use trusted HLSL, DXBC or SWP files."
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:25
-msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
+msgid "Defaults"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:26
+msgid "OK"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:28
+msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
+msgstr ""
+
+#: build/locale-extract/native_strings.cpp:29
 msgid "All files"
 msgstr ""

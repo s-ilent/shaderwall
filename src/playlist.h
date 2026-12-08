@@ -187,6 +187,7 @@ public:
             policy.restart(index, now);
         }    }
     const Entry* active() const { return policy.active() ? &playlist.items[*policy.active()] : nullptr; }
+    size_t item_count() const { return playlist.items.size(); }
     size_t eligible_count() const { return static_cast<size_t>(std::count(mask.begin(), mask.end(), true)); }
     bool active_eligible() const { return policy.active() && *policy.active() < mask.size() && mask[*policy.active()]; }
     bool cycling_paused() const { return cyclingPaused; }

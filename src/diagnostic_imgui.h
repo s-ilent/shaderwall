@@ -46,6 +46,25 @@ inline swui::SeriesView view(const Samples& data, double (*a)(const void*, std::
     return v;
 }
 }
+// The four classes the band collapses the states into, named as states and drawn
+// in their own colours. Naming a palette slot would be wrong: the accent is the
+// user's choice, so "accent: static" would literally describe a colour that does
+// not appear.
+inline void state_legend(const swtheme::Palette& c) {
+    struct Entry {
+        State state;
+        const char* name;
+    };
+    static constexpr Entry classes[] = {{State::Rendering, "Rendering"}, {State::Static, "Static"}, {State::GlobalPause, "Paused"}, {State::Disconnected, "Unavailable"}};
+    for (int i = 0; i < 4; ++i) {
+        if (i) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("·");
+            ImGui::SameLine();
+        }
+        ImGui::TextColored(swtheme::color(state_color(classes[i].state, c)), "%s", classes[i].name);
+    }
+}
 inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c) {
     ImGui::TextUnformatted("Pause history");
     swui::help_tip("Rendering and pause states recorded over the last 120 seconds.");
@@ -78,7 +97,7 @@ inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme
         }
     }
     ImGui::TextColored(swtheme::color(state_color(data.back().row.state, c)), "%s", state_name(data.back().row.state));
-    ImGui::TextDisabled("Green: rendering / accent: static / amber: suspended / red: unavailable");
+    state_legend(c);
 }
 inline int graphs(const History& history, unsigned slot, uint64_t end, const swtheme::Palette& c) {
     if (slot >= maxOutputs || history.series[slot].empty()) {

@@ -111,7 +111,7 @@ msgid "Could not save wallpaper settings."
 msgstr ""
 
 #: src/settings_editor.cpp:736
-msgid "Shader selected. Preview before saving if desired."
+msgid "Shader selected. Apply to save the change."
 msgstr ""
 
 #: src/settings_editor.cpp:803 src/settings_editor.cpp:835
@@ -176,11 +176,6 @@ msgstr ""
 #: src/settings_editor.cpp:1156 src/settings_editor.cpp:1361
 #: src/settings_editor.cpp:1836 src/settings_editor.cpp:2047
 msgid "Details"
-msgstr ""
-
-#: src/settings_editor.cpp:1160 src/settings_editor.cpp:1365
-#: src/settings_editor.cpp:1840 src/settings_editor.cpp:2048
-msgid "Show additional information about this message."
 msgstr ""
 
 #: src/settings_editor.cpp:1166
@@ -682,7 +677,7 @@ msgid "Scale (0.1-1):"
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:21
-msgid "All monitors. Preview uses SDR. Use trusted HLSL, DXBC or SWP files."
+msgid "All monitors. Trusted HLSL, DXBC or SWP files only. Preview is SDR."
 msgstr ""
 
 #: build/locale-extract/native_strings.cpp:22

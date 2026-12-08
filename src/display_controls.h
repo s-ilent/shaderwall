@@ -44,7 +44,7 @@ inline std::string identified(const Label& label) {
     if (!label.id || !*label.id || std::string_view(label.text) == label.id) return label.text;
     return std::string(label.text) + "###" + label.id;
 }
-inline Field frame_rate(double& fps, double refreshHz = swrefresh::fallbackHz, const ControlText& text = default_control_text()) { return range(text.frameRate, fps, 1, swrefresh::sanitize(refreshHz), 1, "%.2f", "Maximum wallpaper frame rate, limited by the display's refresh rate. Lower values reduce resource consumption."); }
+inline Field frame_rate(double& fps, double refreshHz = swrefresh::fallbackHz, const ControlText& text = default_control_text()) { return range(text.frameRate, fps, 1, swrefresh::sanitize(refreshHz), 1, "%.2f", "Capped by the display's refresh rate. Lower values reduce resource consumption."); }
 inline Field render_scale(double& value, const ControlText& text = default_control_text()) { return range(text.renderScale, value, .1, 1, 100, "%.0f", "Render at a percentage of the display's resolution and upscale the result. At 50%, the shader renders one quarter as many pixels."); }
 inline Field wallpaper_brightness(double& value, const ControlText& text = default_control_text()) {
     return {text.brightness, [&value, &text](float w) {
@@ -62,7 +62,7 @@ inline Field wallpaper_brightness(double& value, const ControlText& text = defau
 // shader, the exposure controls and the captions — keys on this, not on the
 // permission alone.
 inline bool hdr_effective(bool allowHdr, int osState) noexcept { return allowHdr && osState == 1; }
-inline Field allow_hdr(bool& hdr, const ControlText& text = default_control_text()) { return toggle(text.allowHdr, hdr, "Allow HDR wallpapers to render in HDR when Windows HDR is enabled. Otherwise, use SDR output."); }
+inline Field allow_hdr(bool& hdr, const ControlText& text = default_control_text()) { return toggle(text.allowHdr, hdr, "Windows HDR must be enabled on this display. Otherwise the wallpaper renders in SDR."); }
 inline Field hdr_output(bool& packed, bool enabled = true, const ControlText& text = default_control_text()) {
     return enabled_field({text.hdrFormat, [&packed, &text](float w) {
                               ImGui::SetNextItemWidth(w);

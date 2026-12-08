@@ -734,7 +734,7 @@ struct Editor {
     }
 
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tr("Shader selected. Preview before saving if desired."); });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tr("Shader selected. Apply to save the change."); });
     }
     // Only source IO/compilation runs on the worker. D3D11 resource creation and
     // immediate-context work stay on the UI thread. At most one job is in flight.
@@ -1158,7 +1158,6 @@ struct Editor {
                     detailsNotice = notices.active;
                     ImGui::OpenPopup("Error details");
                 }
-                swui::help_tip(tr("Show additional information about this message."));
                 error_details_dialog();
             }
         }
@@ -1363,7 +1362,6 @@ struct Editor {
                 detailsNotice = {tr("Could not read shader parameters."), parameterError, true};
                 ImGui::OpenPopup("Error details");
             }
-            swui::help_tip(tr("Show additional information about this message."));
             error_details_dialog();
             return;
         }
@@ -1857,7 +1855,6 @@ struct Editor {
                 detailsNotice = {tr("Could not read shader metadata."), inspectorError, true};
                 ImGui::OpenPopup("Error details");
             }
-            swui::help_tip(tr("Show additional information about this message."));
             error_details_dialog();
         }
     }
@@ -2065,13 +2062,12 @@ struct Editor {
         // string it captures is owned here for the whole frame. The ### id keeps
         // each command's identity unchanged across languages.
         const std::string detailsWord = loc.label("Details", "footer.details"), revertWord = loc.label("Revert", "footer.revert"), applyWord = loc.label("Apply", "footer.apply");
-        const std::string detailsHelp = loc.tr("Show additional information about this message.");
         const std::string revertHelp = loc.tr("Discard unsaved changes and restore saved settings.");
         const std::string applyHelp = desktop ? loc.tr("Save all desktop wallpaper settings, including changes made on other display pages.")
             : saver                           ? loc.tr("Save settings for the next time the screensaver starts.")
                                               : loc.tr("Save the current appearance settings.");
         std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
-        if (!notices.active.detail.empty()) actions.push_back(swui::button(detailsWord.c_str(), [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, detailsHelp.c_str()));
+        if (!notices.active.detail.empty()) actions.push_back(swui::button(detailsWord.c_str(), [&] { detailsNotice = notices.active; ImGui::OpenPopup("Error details"); }, true, nullptr, nullptr));
         if (footer.controls) {
             actions.push_back(swui::button(revertWord.c_str(), [&, scope] { discardScope = scope; ImGui::OpenPopup("Discard changes?"); }, footer.revert, nullptr, footer.revert ? revertHelp.c_str() : nullptr));
             actions.push_back(swui::button(applyWord.c_str(), [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? applyHelp.c_str() : nullptr));

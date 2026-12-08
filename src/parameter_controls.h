@@ -1,31 +1,35 @@
 #pragma once
-#include "parameter_profile.h"
+#include "parameter_selection.h"
 #include "ui/ui_imgui.h"
 namespace swui {
-inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides& values) {
-    if (schema.parameters.empty() && values.empty()) return false;
+// Draw one assignment's parameters. The preset buttons are selected by the
+// assignment's own choice rather than by comparing packed values: a local edit
+// can make two presets look identical, and an explicit default makes a preset
+// look like no preset at all. Everything the widget changes goes through the
+// shared model in parameter_selection.h.
+inline bool parameter_controls(const swparam::Schema& schema, ParameterSelection& selection) {
+    if (schema.parameters.empty() && selection.local.empty()) return false;
     section("Shader parameters");
     bool changed = false;
+    swparam::Overrides preview;
     try {
-        (void)swparam::pack_overrides(schema, values);
+        preview = resolved(schema, selection);
+        (void)swparam::pack_overrides(schema, preview);
     } catch (const std::exception& e) {
         caption("Saved parameters are incompatible with this shader.");
         help_tip(e.what());
         const bool reset = ImGui::Button("Restore defaults");
         help_tip("Restore the original values of all parameters for this wallpaper.");
         if (reset) {
-            values.clear();
+            reset_local(selection);
+            selection.preset.clear();
             return true;
         }
         return false;
     }
+    const auto* selectedBase = base_preset(schema, selection);
     if (!schema.presets.empty()) {
         // Literal text and stable IDs: a name containing ## is still a name.
-        const auto matches = [&](const swparam::Preset& preset) {
-            for (const auto& p : schema.parameters)
-                if (swparam::current_value(p, values) != swparam::current_value(p, preset.values)) return false;
-            return true;
-        };
         ImGui::PushID("shader-presets");
         caption("Presets");
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -36,13 +40,11 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
             const float width = ImGui::CalcTextSize(preset.label.c_str(), nullptr, false).x + 2 * style.FramePadding.x;
             if (i > 0 && previousRight + style.ItemSpacing.x + width <= right) ImGui::SameLine();
             ImGui::PushID(static_cast<int>(i));
-            const bool selected = matches(preset);
+            const bool selected = selectedBase == &preset;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
             if (ImGui::Button("##preset", ImVec2(std::max(1.f, std::min(width, ImGui::GetContentRegionAvail().x)), 0))) {
-                if (!selected) {
-                    values = preset.values;
-                    changed = true;
-                }
+                choose_preset(selection, preset.label);
+                changed = true;
             }
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
@@ -57,11 +59,14 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
         ImGui::PopID();
     }
     for (const auto& p : schema.parameters) {
-        auto value = swparam::current_value(p, values);
+        auto value = swparam::current_value(p, preview);
+        const bool local = is_local(selection, p.key);
         ImGui::PushID(p.key.c_str());
-        bool edited = false;
-        // Display literal label text separately; user labels are not ImGui IDs.
-        form("parameter", {{p.label.c_str(), [&](float w) {
+        bool edited = false, restore = false;
+        // A locally edited parameter is marked so the override is visible, and its
+        // context menu returns it to whatever the preset declares.
+        const std::string captionText = local ? std::string(p.label) + " *" : p.label;
+        form("parameter", {{captionText.c_str(), [&](float w) {
                                 ImGui::SetNextItemWidth(w);
                                 switch (p.kind) {
                                 case swparam::Kind::Float: {
@@ -107,28 +112,40 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 case swparam::Kind::Color: edited = ImGui::ColorEdit3("##value", std::get<swparam::Color>(value).data(), ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB); break;
                                 }
                                 if (ImGui::BeginPopupContextItem("##parameter-reset")) {
-                                    if (ImGui::MenuItem("Restore default", nullptr, false, !swparam::equals_default(p, value))) {
-                                        value = p.initial;
-                                        edited = true;
-                                    }
-                                    help_tip("Restore this parameter's original value.");
+                                    if (ImGui::MenuItem("Restore default", nullptr, false, local)) restore = true;
+                                    help_tip("Return this parameter to the value its preset declares.");
                                     ImGui::EndPopup();
                                 }
                             }}});
-        if (edited && swparam::valid(p, value)) {
-            swparam::edit_override(values, p, value);
+        // An explicit local assignment is recorded even when the new value equals
+        // the authored default; that equality is what the old model could not say.
+        if (edited && !restore && swparam::valid(p, value)) {
+            edit_local(p, selection, value);
+            changed = true;
+        }
+        if (restore) {
+            reset_local(selection, p.key);
             changed = true;
         }
         ImGui::PopID();
     }
-    if (!values.empty()) {
-        const bool reset = ImGui::Button("Restore defaults");
-        help_tip("Restore the original values of all parameters for this wallpaper.");
+    if (has_local(selection)) {
+        const bool reset = ImGui::Button("Clear local edits");
+        help_tip("Return every parameter to the value its preset declares.");
         if (reset) {
-            values.clear();
+            reset_local(selection);
             changed = true;
         }
     }
     return changed;
+}
+
+// Convenience for callers that still hold a bare override set: the incoming
+// values are local edits, and the returned set is the flattened appearance.
+inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides& values) {
+    auto selection = import_selection(schema, values);
+    if (!parameter_controls(schema, selection)) return false;
+    values = flatten(schema, selection);
+    return true;
 }
 }

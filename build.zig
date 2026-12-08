@@ -258,6 +258,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "cursor_policy_test", .wide = false },
         .{ .name = "parameter_migration_test", .wide = false },
         .{ .name = "parameter_presets_test", .wide = false },
+        .{ .name = "preset_selection_test", .wide = false },
         .{ .name = "personalization_model_test", .wide = false },
         .{ .name = "personalization_edit_test", .wide = false },
         .{ .name = "personalization_toml_test", .wide = false },

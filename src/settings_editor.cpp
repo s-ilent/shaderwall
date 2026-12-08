@@ -1386,7 +1386,12 @@ struct Editor {
         // the shader had rejected it. An unresolved shader says so instead; the
         // built-in default simply has no parameters to show.
         if (parameterSchemaKnown) {
-            (void)swui::parameter_controls(parameterSchema, values);
+            // The draft's stored values are the assignment's local edits; the
+            // preset it follows is chosen inside the control. An explicit local
+            // value equal to the authored default therefore survives editing,
+            // which is what the flattened set alone cannot express.
+            auto selection = swui::import_selection(parameterSchema, values);
+            if (swui::parameter_controls(parameterSchema, selection)) values = swui::flatten(parameterSchema, selection);
         } else if (!parameterPath.empty()) {
             swui::caption(tr("Shader parameters are unavailable until the wallpaper can be loaded."));
         }

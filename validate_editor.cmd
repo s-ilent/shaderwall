@@ -9,6 +9,7 @@ build\validation\library_test.exe "build\validation\library-model-%RANDOM%-%RAND
 build\validation\upgrade_fixture_test.exe "build\validation\upgrade-%RANDOM%-%RANDOM%.tmp" || exit /b 1
 build\validation\parameter_migration_test.exe || exit /b 1
 build\validation\parameter_presets_test.exe || exit /b 1
+build\validation\preset_selection_test.exe || exit /b 1
 build\validation\personalization_model_test.exe || exit /b 1
 build\validation\personalization_edit_test.exe || exit /b 1
 build\validation\personalization_toml_test.exe "build\validation\personalization-%RANDOM%-%RANDOM%.tmp" || exit /b 1

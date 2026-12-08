@@ -6,6 +6,7 @@
 #include <print>
 #include "static_reflection.h"
 #include "native_inputs.h"
+#include "animation_clock.h"
 #include "wallpaper_exposure.h"
 // Shared renderer.
 // The single compilation entry point for the renderer. Diagnostics are printed
@@ -45,7 +46,16 @@ struct Renderer {
     ComPtr<IDCompositionVisual> visual;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
-    ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer;
+    ComPtr<ID3D11Buffer> cb, dateBuffer, displayBuffer, animationBuffer;
+    // Per-instance animation state, advanced in draw(): the integrated phase for
+    // iAnimTime and the independent wall clock for iAnimElapsed. Both stay zero
+    // and unbound for a shader that did not opt in.
+    swanim::Clock animationClock;
+    swanim::SmoothedCursor smoothedCursor;
+    swanim::OptIn animationOptIn{};
+    // Set when the artwork opted into smoothed cursor input, so the host can
+    // ease toward the pointer instead of snapping.
+    swparam::Cursor latestCursor{};
     swparam::NativeInputs inputs;
     swcolor::DisplayInfo displayInfo = swcolor::shader_info(swcolor::describe({}));
     bool displayBound = false, lutBound = false, exposureBound = false;
@@ -188,6 +198,10 @@ struct Renderer {
             release_shader_bindings();
             ps.Swap(staged->ps);
             dateBuffer.Swap(staged->dateBuffer);
+            animationBuffer.Swap(staged->animationBuffer);
+            animationOptIn = staged->animationOptIn;
+            animationClock = staged->animationClock;
+            smoothedCursor = staged->smoothedCursor;
             std::swap(inputs, staged->inputs);
             displayBound = staged->displayBound;
             exposureBound = staged->exposureBound;
@@ -255,6 +269,20 @@ struct Renderer {
         check(dev->CreateBuffer(&bd, &init, &displayBuffer), "display constants");
     }
     bool needs_frame(bool continuous = false) const noexcept { return cadence.needs_frame(continuous); }
+    // The drift rate the integrated clock accumulates. It is an ordinary declared
+    // parameter, so it keeps its own range, preset and profile behaviour; the
+    // host only reads it to advance the phase.
+    double animation_rate() const {
+        if (!animationOptIn.integratedTime) return 1;
+        for (size_t i = 0; i < inputs.schema.parameters.size() && i < inputs.values.size(); ++i) {
+            if (inputs.schema.parameters[i].key != swanim::rateKey) continue;
+            uint32_t bits = inputs.values[i].words[0];
+            float value;
+            std::memcpy(&value, &bits, sizeof value);
+            return swanim::Clock::usable(value) ? double(value) : 0;
+        }
+        return 1;
+    }
     void classify(bool isStatic) {
         if (adaptive && !isStatic && (!timing || !timing->valid)) std::cerr << "Adaptive GPU budget unavailable; configured FPS retained\n";
         cadence.loaded(isStatic);
@@ -377,6 +405,7 @@ struct Renderer {
         ctx->PSSetShader(nullptr, nullptr, 0);
         ID3D11Buffer* empty = nullptr;
         ctx->PSSetConstantBuffers(1, 1, &empty);
+        ctx->PSSetConstantBuffers(5, 1, &empty);
         inputs.unbind(ctx.Get());
     }
     bool set_parameters(const swparam::Overrides& values) {
@@ -387,6 +416,14 @@ struct Renderer {
     bool uses_cursor() const noexcept { return bool(inputs.cursorBuffer); }
     void set_cursor(swparam::Cursor value) {
         if (value.x >= static_cast<float>(w) || value.y >= static_cast<float>(h)) value = {};
+        // A shader that asked for smoothing receives the eased position at draw
+        // time rather than this sample, so the approach is time-based and the
+        // release eases back through the same rule.
+        if (animationOptIn.smoothedCursor) {
+            latestCursor = value;
+            cadence.presented = false;
+            return;
+        }
         if (graph)
             graph->set_cursor(value);
         else
@@ -427,9 +464,23 @@ struct Renderer {
         exposureBound = bindings.exposure;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
+        animationOptIn = metadata.animation;
+        animationBuffer.Reset();
+        animationClock = {};
+        smoothedCursor.reset();
         if (!lutBound) colorLut.reset();
         sync_exposure();
-        classify(swstatic::is_static(prepared.data(), prepared.size(), false, bindings.parameters));
+        if (bindings.animation) {
+            D3D11_BUFFER_DESC abd{};
+            abd.ByteWidth = 16;
+            abd.Usage = D3D11_USAGE_DEFAULT;
+            abd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            check(dev->CreateBuffer(&abd, nullptr, &animationBuffer), "animation constants");
+        }
+        // A shader that animates through host timing is never static, even when
+        // its own reflected inputs look immutable: the host advances its phase.
+        const bool hostAnimated = bindings.animation && swanim::declares_time(animationOptIn);
+        classify(!hostAnimated && swstatic::is_static(prepared.data(), prepared.size(), false, bindings.parameters));
     }
     void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& values = {}) {
         if (shader.type == shader_source::Kind::Hlsl) {
@@ -471,6 +522,12 @@ struct Renderer {
             lutBound = false;
             lutSlot = 0;
             colorLut.reset();
+            // A graph carries no host animation block, so retire any state the
+            // previous single-pass shader left behind.
+            animationOptIn = {};
+            animationBuffer.Reset();
+            animationClock = {};
+            smoothedCursor.reset();
             sync_exposure();
             classify(isStatic);
             return;
@@ -505,6 +562,11 @@ struct Renderer {
         exposureBound = bindings.exposure;
         lutBound = bindings.lut;
         lutSlot = bindings.lutSlot;
+        // Raw bytecode has no authored metadata, so it never carries host timing.
+        animationOptIn = {};
+        animationBuffer.Reset();
+        animationClock = {};
+        smoothedCursor.reset();
         if (!lutBound) colorLut.reset();
         sync_exposure();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
@@ -533,6 +595,27 @@ struct Renderer {
                 ctx->UpdateSubresource(dateBuffer.Get(), 0, nullptr, date, 0, 0);
                 ID3D11Buffer* extra = dateBuffer.Get();
                 ctx->PSSetConstantBuffers(1, 1, &extra);
+            }
+            if (animationBuffer) {
+                // The integrated phase advances by rate * dt, so editing the rate
+                // changes only what happens next. iTime keeps its baseline meaning
+                // and the artwork reads iAnimTime instead.
+                const double rate = animation_rate();
+                animationClock.advance(data.dt, rate);
+                float animation[4]{float(animationClock.time()), float(animationClock.wall()), 0, 0};
+                ctx->UpdateSubresource(animationBuffer.Get(), 0, nullptr, animation, 0, 0);
+                ID3D11Buffer* extra = animationBuffer.Get();
+                ctx->PSSetConstantBuffers(5, 1, &extra);
+            }
+            if (animationOptIn.smoothedCursor) {
+                // Feed the eased position, not the raw sample. An invalid sample
+                // means the pointer left the surface, so it eases to centre.
+                smoothedCursor.advance(latestCursor.x, latestCursor.y, data.dt, latestCursor.valid == 1);
+                swparam::Cursor eased{float(smoothedCursor.x), float(smoothedCursor.y), latestCursor.buttons ? 1u : 0u, latestCursor.buttons};
+                // The artwork still needs to know whether the pointer is present;
+                // the smoothed position is meaningless without a valid sample.
+                if (latestCursor.valid != 1) eased.valid = 0;
+                inputs.set_cursor(ctx.Get(), eased);
             }
             D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
             ctx->RSSetViewports(1, &vp);

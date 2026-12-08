@@ -100,7 +100,10 @@ inline std::string wrap(const std::string& source, const swcolor::AuthoredMetada
     const auto& authored = metadata.description;
     const bool hdr = authored.color == swcolor::AuthoredColor::HDR_linear;
     const auto* output = hdr ? hdrFooter : (authored.color == swcolor::AuthoredColor::SDR_linear ? linearFooter : footer);
-    return std::string(header) + colorLibrary + swcolor::pqLibrary + linearPresentLibrary + (hdr ? lut_library(authored.gamut) : "") + swparam::hlsl(metadata.schema) + "\n#line 1\n" + source + "\n" + output;
+    // Host-owned animation timing is appended only for a shader that asked for
+    // it, so no other shader's constants, cadence or look can change.
+    const std::string animation = swanim::declares_time(metadata.animation) ? swanim::timeDeclaration : std::string();
+    return std::string(header) + colorLibrary + swcolor::pqLibrary + linearPresentLibrary + (hdr ? lut_library(authored.gamut) : "") + animation + swparam::hlsl(metadata.schema) + "\n#line 1\n" + source + "\n" + output;
 }
 inline std::string wrap(const std::string& source) { return wrap(source, swcolor::authored_metadata(source)); }
 }

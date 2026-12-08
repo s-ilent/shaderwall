@@ -25,7 +25,12 @@ inline bool has_rdef(const void* code, std::size_t bytes) noexcept {
 // Resolution xyz in b0, channel resolutions in b2, display block b7.
 // The host invalidates the static latch when the presentation target changes.
 constexpr bool immutable_range(unsigned slot, unsigned offset, unsigned size) noexcept {
-    return size != 0 && ((slot == 0 && offset < 12 && size <= 12 - offset) || (slot == 2 && offset >= 16 && offset < 80 && size <= 80 - offset) || (slot == 7 && offset < 32 && size <= 32 - offset));
+    return size != 0 && ((slot == 0 && offset < 12 && size <= 12 - offset) || (slot == 2 && offset >= 16 && offset < 80 && size <= 80 - offset) || (slot == 7 && offset < 32 && size <= 32 - offset) ||
+                            // b5 is the host animation block: the integrated phase and the
+                            // independent wall clock. Both are host-owned, and a shader that
+                            // reads one is continuous by declaration, so it is not proof of a
+                            // per-frame dependency the host does not control.
+                            (slot == 5 && offset < 16 && size <= 16 - offset));
 }
 
 // The colour LUT the host owns. The HDR footer binds a 3D texture and its

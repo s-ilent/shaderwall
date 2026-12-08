@@ -112,4 +112,34 @@ inline double approach(double current, double target, double dt) {
     return next;
 }
 inline bool converging(double current, double target) { return std::fabs(target - current) <= transitionEpsilon; }
+
+// What an artwork opted into. Every field defaults to the baseline behaviour, so
+// a shader that declares nothing is unchanged in appearance, cadence and ABI.
+struct OptIn {
+    // iTime carries an integrated phase instead of a plain accumulator, so a
+    // parameter that scales the rate can change without a phase jump.
+    bool integratedTime = false;
+    // A second uniform carries wall time, for a secondary animation that must
+    // not be affected by the primary rate.
+    bool independentTime = false;
+    // Cursor input is eased toward the pointer instead of snapping.
+    bool smoothedCursor = false;
+    // The artwork reads a logical reference size rather than the render extent.
+    bool referenceSize = false;
+    bool any() const { return integratedTime || independentTime || smoothedCursor || referenceSize; }
+};
+
+// The parameter that scales the integrated phase, so the host can advance by
+// rate * dt. The artwork's own drift control is the rate; it keeps its range,
+// presets and profile behaviour and is not reinterpreted.
+inline constexpr const char* rateKey = "drift";
+inline constexpr const char* referenceKey = "reference_size";
+// The uniforms an opt-in shader gains. They live in their own register so the
+// baseline b0 block and every existing shader are untouched; a shader that does
+// not declare an opt-in never receives this header at all. `iAnimTime` is the
+// integrated phase and `iAnimElapsed` the independent wall clock, so declaring
+// either one binds the block once.
+inline constexpr const char* timeDeclaration = "cbuffer SWAnimation : register(b5) { float iAnimTime; float iAnimElapsed; float2 _animPad; };\n";
+// True when the shader needs that block.
+inline bool declares_time(const OptIn& o) { return o.integratedTime || o.independentTime; }
 } // namespace swanim

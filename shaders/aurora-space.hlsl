@@ -1,5 +1,6 @@
 // @shaderwall hdr
 // @shaderwall cursor
+// @shaderwall animate integrated-time independent-time smoothed-cursor reference-size
 // @shaderwall param enum model 0 "Model" "Leopard" "Snow" "Curtain" "Nebula" "Solaris" "Deep"
 // @shaderwall param enum palette 0 "Palette" "Leopard" "Borealis" "Snow" "Cosmos" "Solar" "Nebula" "Mono" "Prism" "Custom"
 // @shaderwall param enum stars 0 "Star optics" "Classic" "Dense" "Minimal" "Anamorphic"
@@ -10,7 +11,7 @@
 // @shaderwall param float drift .38 0 1.2 "Billowing drift speed"
 // @shaderwall param bool parallax true "Cursor parallax"
 // @shaderwall param float composition 0 0 5 "Vertical composition shift"
-// @shaderwall param float reference_edge 0 0 4320 "Star reference short edge (0 = render size)"
+// @shaderwall param float reference_size 0 0 4320 "Star reference short edge (0 = render size)"
 // @shaderwall param color side 0.151703719 0.267117354 0.665185085 "Custom side glow"
 // @shaderwall param color mid 0.701410718 0.168018288 0.748379082 "Custom mid glow"
 // @shaderwall param color bright 0.982207082 0.303532051 0.832283556 "Custom bright plume"
@@ -31,7 +32,11 @@
 #define u_auroraGlow swParam_glow
 #define u_starBoost swParam_star_boost
 #define u_scale swParam_spread
-#define u_realTime iTime
+// The host integrates the drift phase, so editing the rate changes only what
+// happens next instead of jumping to a different point in the cycle. The star
+// shimmer reads the independent wall clock, so it keeps its own cadence at any
+// drift rate, including zero.
+#define u_realTime iAnimElapsed
 
 // The native cursor ABI supplies bottom-left render-pixel coordinates.
 float2 auroraLightOffset() {
@@ -365,11 +370,16 @@ float4 evalSolarisAurora(float2 uv, float2 aspect, float t) {
 
 void mainImage(out float4 fragColor, float2 fragCoord) {
   float pxScale = max(1.0, min(u_resolution.x, u_resolution.y));
-  float cssScale = swParam_reference_edge > 0.0 ? max(1.0, swParam_reference_edge) : pxScale;
+  // A declared logical short edge keeps star sizes stable across render scale,
+  // aspect and resolution. Zero means track the render extent, which is the
+  // original behaviour.
+  float cssScale = swParam_reference_size > 0.0 ? max(1.0, swParam_reference_size) : pxScale;
   float2 aspect = u_resolution / pxScale;
   float2 uv = fragCoord / u_resolution;
   uv.y -= swParam_composition * 0.07;
-  float t = iTime * swParam_drift;
+  // The phase is integrated by the host and already includes the drift rate, so
+  // the artwork must not scale it again.
+  float t = iAnimTime;
 
   // Evaluate chosen aurora architecture
   float4 aur = float4(0.0, 0.0, 0.0, 0.0);

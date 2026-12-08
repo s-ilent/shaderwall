@@ -236,7 +236,8 @@ struct Bindings {
     bool date = false, display = false, lut = false;
     unsigned lutSlot = 0;
     bool parameters = false, cursor = false, exposure = false;
-    bool frame = false; // Reflected b0, not a guess from source text.
+    bool animation = false; // Reflected b5, the host animation timing block.
+    bool frame = false;     // Reflected b0, not a guess from source text.
 };
 // Metadata-dependent registers are accepted only for native source with its schema.
 inline void inspect_input_buffer(ID3D11ShaderReflectionConstantBuffer* cb, const D3D11_SHADER_BUFFER_DESC& buffer, unsigned slot, const swparam::Schema& schema) {
@@ -302,6 +303,12 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
             inspect_input_buffer(cb, buffer, bind.BindPoint, *schema);
             result.parameters |= bind.BindPoint == swparam::parameterSlot;
             result.cursor |= bind.BindPoint == swparam::cursorSlot;
+        } else if (bind.BindPoint == 5) {
+            // The host animation block: two floats and padding. It is written by
+            // the renderer, never by the artwork, so it carries no ABI the
+            // caller must validate beyond its size.
+            if (!cb || buffer.Type != D3D_CT_CBUFFER || buffer.Size > 16u || buffer.Size % 16 != 0) throw std::runtime_error("DXBC animation block ABI mismatch");
+            result.animation = true;
         } else {
             if ((bind.BindPoint > 1 && bind.BindPoint != 7) || buffer.Size > (bind.BindPoint == 1 ? 16u : 32u)) throw std::runtime_error("DXBC constant-buffer ABI mismatch");
             result.frame |= bind.BindPoint == 0;

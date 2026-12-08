@@ -266,6 +266,8 @@ pub fn build(b: *std.Build) void {
         .{ .name = "pacing_test", .wide = false },
         .{ .name = "animation_clock_test", .wide = false },
         .{ .name = "static_policy_test", .wide = false },
+        .{ .name = "animation_metadata_test", .wide = false },
+        .{ .name = "animation_abi_test", .wide = false },
         .{ .name = "package_test", .wide = false },
         .{ .name = "performance_test", .wide = false },
         .{ .name = "performance_win_test", .wide = false },

@@ -58,7 +58,8 @@ int main() {
         {
             const auto m = swcolor::authored_metadata(
                 "// @shaderwall param float drift_rate .5 0 2 \"Drift\"\n"
-                "// @shaderwall animate integrated-time independent-time\n" + body);
+                "// @shaderwall animate integrated-time independent-time\n" +
+                body);
             expect(m.animation.integratedTime && m.animation.independentTime, "combined clauses not accepted");
         }
 

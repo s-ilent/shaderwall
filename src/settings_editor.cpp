@@ -1622,6 +1622,24 @@ struct Editor {
         swui::section("Performance");
         auto& s = draft.defaults;
         const auto old = s;
+        // The backend is a process-wide preference, so it lives with the desktop defaults rather
+        // than per output.
+        swui::form("backend", {{"Renderer", [&](float width) {
+                                    static const char* const modes[] = {"Automatic", "Direct3D 12", "Direct3D 11"};
+                                    static const char* const values[] = {"auto", "d3d12", "d3d11"};
+                                    int index = 0;
+                                    for (int i = 0; i < 3; ++i)
+                                        if (s.backend == values[i]) index = i;
+                                    ImGui::SetNextItemWidth(width);
+                                    if (ImGui::BeginCombo("##backend-renderer", modes[index])) {
+                                        for (int i = 0; i < 3; ++i) {
+                                            const bool selected = i == index;
+                                            if (ImGui::Selectable(modes[i], selected)) s.backend = values[i];
+                                            if (selected) ImGui::SetItemDefaultFocus();
+                                        }
+                                        ImGui::EndCombo();
+                                    }
+                                }}});
         swui::form("workload", {swui::toggle("Pause during games and GPU workloads", s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle("Pause during fullscreen applications", s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text("Additional applications", s.pauseApps, "Optional", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
         swui::form("threshold", {swui::enabled_field(swui::range("Background GPU threshold (%)", s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%."), s.pauseGpu, "Enable Pause during games and GPU workloads to use this setting.")}, 148);
         for (auto& p : draft.outputs) {

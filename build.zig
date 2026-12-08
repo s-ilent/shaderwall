@@ -264,6 +264,8 @@ pub fn build(b: *std.Build) void {
         .{ .name = "multi_test", .wide = false },
         .{ .name = "multi_win_test", .wide = false },
         .{ .name = "pacing_test", .wide = false },
+        .{ .name = "animation_clock_test", .wide = false },
+        .{ .name = "static_policy_test", .wide = false },
         .{ .name = "package_test", .wide = false },
         .{ .name = "performance_test", .wide = false },
         .{ .name = "performance_win_test", .wide = false },
@@ -349,7 +351,35 @@ pub fn build(b: *std.Build) void {
         .sources = &.{"tests/locale_catalog_check.cpp"},
         .intl = true,
     });
-    testProgram(b, target, optimize, .{
+    // Direct3D 12 exercises the pinned DXC at run time: compilation, DXIL
+    // reflection and static classification for both the native wrapper and the
+    // graph path. It needs the same flags as the production backend, and the
+    // DLLs the build stages beside it.
+    // Direct3D 12 exercises the pinned DXC at run time: compilation, DXIL
+    // reflection, static classification, LUT sampling and both native and graph
+    // rendering. These need the same flags as the production backend, and the
+    // DLLs staged beside them.
+    if (dxc_available) {
+        for ([_][]const u8{ "d3d12_batch_policy_test", "d3d12_editor_policy_test", "d3d12_foundation_test",
+            "d3d12_frame_leases_test", "d3d12_graph_layout_test", "d3d12_graph_replay_policy_test",
+            "d3d12_graph_test", "d3d12_lut_test", "d3d12_native_layout_test", "d3d12_preview_policy_test",
+            "d3d12_preview_test", "d3d12_replay_policy_test", "d3d12_replay_test", "d3d12_root11_policy_test",
+            "d3d12_root11_test", "d3d12_shared_policy_test", "d3d12_specialized_root_policy_test",
+            "d3d12_specialized_root_test", "dxc_policy_test", "dxc_runtime_test" }) |name| {
+            testProgram(b, target, optimize, .{
+                .name = name,
+                .out_name = b.fmt("{s}.exe", .{name}),
+                .sources = &.{b.fmt("tests/{s}.cpp", .{name})},
+                .flags = production_flags,
+            });
+        }
+        // The runtime resolves the pinned DXC from the module directory, so the
+        // test executables need the same two DLLs beside them as the product.
+        for ([_][]const u8{ "dxcompiler.dll", "dxil.dll" }) |dll| {
+            const copy = b.addInstallFileWithDir(b.path(b.fmt("third_party/dxc/bin/x64/{s}", .{dll})), .{ .custom = "validation" }, dll);
+            b.getInstallStep().dependOn(&copy.step);
+        }
+    }    testProgram(b, target, optimize, .{
         .name = "saver-integration",
         .out_name = "saver-test.scr",
         .sources = &.{"src/saver.cpp"},

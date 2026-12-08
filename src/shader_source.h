@@ -11,6 +11,7 @@
 #include "shader_compiler.h"
 #include "shader_formats.h"
 #include "shader_parameters.h"
+#include "static_policy.h"
 #include "exposure_reflection.h"
 // Graph source is compiled by this same header: the resident engine must not
 // depend on Python or an external compiler for a bundled wallpaper.
@@ -284,11 +285,11 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
         if (FAILED(reflection->GetResourceBindingDesc(i, &bind)) || bind.BindCount != 1) throw std::runtime_error("Unsupported shader resource binding");
-        if ((bind.BindPoint >= 8 && bind.BindPoint <= 11) && bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
+        if (swstatic::host_lut_slot(bind.BindPoint) && bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
             lutTexture = bind.BindPoint;
             continue;
         }
-        if ((bind.BindPoint >= 8 && bind.BindPoint <= 11) && bind.Type == D3D_SIT_SAMPLER && !lutSampler) {
+        if (swstatic::host_lut_slot(bind.BindPoint) && bind.Type == D3D_SIT_SAMPLER && !lutSampler) {
             lutSampler = bind.BindPoint;
             continue;
         }

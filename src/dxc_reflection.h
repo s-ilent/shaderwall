@@ -92,8 +92,12 @@ inline Inspection inspect(std::string_view code, const swparam::Schema* schema =
         if (r.BindCount != 1 || r.Space != 0 || !r.Name) throw std::runtime_error("DXIL resource arrays and nonzero register spaces unsupported");
         const auto slot = r.BindPoint;
         if (r.Type == D3D_SIT_TEXTURE || r.Type == D3D_SIT_SAMPLER) {
-            // Slots 8/9 are the legacy logarithmic LUTs; 10/11 are the quartic shaper.
-            if ((!pass || pass->id == 4) && slot >= 8 && slot <= 11) {
+            // Only the explicit host LUT pair is accepted, and only on the final
+            // pass of a graph (or a single-pass shader), where the presentation
+            // footer binds it. The legacy logarithmic LUTs and a wide register
+            // range are deliberately not accepted: a stray texture there is an
+            // artwork dependency, not a host resource.
+            if ((!pass || pass->id == 4) && swstatic::host_lut_slot(slot)) {
                 if (r.Type == D3D_SIT_TEXTURE && r.Dimension == D3D_SRV_DIMENSION_TEXTURE3D && !lutTexture) {
                     lutTexture = slot;
                     continue;

@@ -27,6 +27,26 @@ inline bool has_rdef(const void* code, std::size_t bytes) noexcept {
 constexpr bool immutable_range(unsigned slot, unsigned offset, unsigned size) noexcept {
     return size != 0 && ((slot == 0 && offset < 12 && size <= 12 - offset) || (slot == 2 && offset >= 16 && offset < 80 && size <= 80 - offset) || (slot == 7 && offset < 32 && size <= 32 - offset));
 }
+
+// The colour LUT the host owns. The HDR footer binds a 3D texture and its
+// sampler at a fixed pair of registers: t10/s10 for Rec.709, t11/s11 for a wide
+// gamut. These are the only texture/sampler bindings a single-pass shader may
+// carry that are not artwork dependencies, because the host bakes and binds them
+// for the current target and re-arms the latch when that target changes.
+//
+// This is an explicit allow-list, not a register range: an unrelated texture
+// parked at t8, t9 or t12 is still a dependency the host does not own, and must
+// keep the shader continuous. The legacy logarithmic LUTs lived at t8/s8 and
+// t9/s9; accepting 8-11 broadly would let any texture in that window pass as
+// host-owned and silently freeze a shader that never stops changing.
+constexpr bool host_lut_slot(unsigned slot) noexcept { return slot == 10 || slot == 11; }
+// A graph pass owns its own channel textures at t3..t6, so a graph may not also
+// claim the LUT pair; this keeps the two allow-lists from overlapping.
+constexpr bool host_lut_binding(unsigned slot, bool is_sampler, bool is_texture3d, bool graph) noexcept {
+    if (graph) return false;
+    if (!host_lut_slot(slot)) return false;
+    return is_sampler || is_texture3d;
+}
 // History is a dependency even when a shader has no animated uniforms.
 constexpr bool history_edge(unsigned consumer, unsigned producer) noexcept { return producer >= consumer; }
 struct Latch {

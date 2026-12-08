@@ -233,5 +233,15 @@ inline void contract_check() {
     (void)static_cast<void (*)(R&, UINT, UINT, UINT, UINT, swcolor::SurfaceFormat, const shader_source::Loaded*,
         const swparam::Overrides*, const swcolor::DisplayDescription*)>(&reconfigure);
 }
+// poll_timing is a template, so it cannot be addressed by the cast list above. These bodies are
+// compiled, never called, and fail the build if the one-callback poll stops existing for a backend.
+inline void contract_poll(Renderer* r) {
+    if (r) poll_timing(*r, [](int, uint64_t, double) {});
+}
+#ifdef SW_D3D12_OPS
+inline void contract_poll(sw12::SingleRenderer* r) {
+    if (r) poll_timing(*r, [](int, uint64_t, double) {});
+}
+#endif
 inline const bool contractChecked = (contract_check(), true);
 } // namespace swops

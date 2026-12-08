@@ -834,9 +834,12 @@ inline int run(swmulti::Config config, const Options& opts) {
             const auto* hr = dynamic_cast<const HrError*>(&e);
             bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p.renderer, reason);
             if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+            // Decide terminality while the renderer still exists: defer() detaches
+            // and resets it, so evaluating this afterwards would dereference a null.
+            const bool terminal = swops::terminal_on_failure(*p.renderer, p.settings.recovery, recoverable);
             std::cerr << e.what() << '\n';
             p.defer(Clock::now());
-            if (swops::terminal_on_failure(*p.renderer, p.settings.recovery, recoverable)) p.terminal = true;
+            if (terminal) p.terminal = true;
         };
         auto submit_single = [&](const PendingBatch& job) {
             auto& p = *job.output;
@@ -1026,11 +1029,14 @@ inline int run(swmulti::Config config, const Options& opts) {
                 const auto* hr = dynamic_cast<const HrError*>(&e);
                 bool recoverable = (hr && device_lost(hr->code)) || swops::recoverable_after_failure(*p->renderer, reason);
                 if (FAILED(reason) && !device_lost(reason)) recoverable = false;
+                // batch_failed uses the same ordering for the same reason: decide
+                // terminality before defer() resets the renderer.
+                const bool terminal = swops::terminal_on_failure(*p->renderer, p->settings.recovery, recoverable);
                 std::cerr << e.what() << '\n';
                 p->defer(Clock::now());
                 // A lost device or a transient present failure is retried; only an
                 // unrecoverable error with recovery switched off stops the output.
-                if (swops::terminal_on_failure(*p->renderer, p->settings.recovery, recoverable)) p->terminal = true;
+                if (terminal) p->terminal = true;
             }
         }
         // Dispatch in this scheduler sweep, before sleeping or pumping messages. Later output

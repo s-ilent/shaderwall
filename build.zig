@@ -179,6 +179,10 @@ pub fn build(b: *std.Build) void {
     if (dxc_available) {
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxcompiler.dll"), .bin, "dxcompiler.dll").step);
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxil.dll"), .bin, "dxil.dll").step);
+        // The pinned runtime ships with its manifest and notices so a release is reproducible and
+        // the licence travels with the binaries.
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/manifest.json"), .bin, "dxc-manifest.json").step);
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/DXC-NOTICES.txt"), .bin, "DXC-NOTICES.txt").step);
     }
     product(b, target, optimize, .{
         .name = "ShaderWallCompile",

@@ -17,7 +17,11 @@ set "ZIG_JOBS="
 if defined SHADERWALL_JOBS set "ZIG_JOBS=-j%SHADERWALL_JOBS%"
 set "ZIG_DEVELOPER_UI=-Ddeveloper-ui=false"
 if "%SHADERWALL_DEVELOPER_UI%"=="1" set "ZIG_DEVELOPER_UI=-Ddeveloper-ui=true"
-zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% %ZIG_DEVELOPER_UI% || exit /b 1
+rem Official builds carry the pinned DXC beside the executable so Direct3D 12 is usable. A
+rem checkout without the pinned package still builds, on Direct3D 11 alone.
+set "ZIG_DXC=-Ddxc-experiment=false"
+if exist third_party\dxc\manifest.json set "ZIG_DXC=-Ddxc-experiment=true"
+zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% %ZIG_DEVELOPER_UI% %ZIG_DXC% || exit /b 1
 rem Staging installs into %LOCALAPPDATA%\ShaderWall\app and replaces whatever is
 rem running there. Automated validation must never touch an installed
 rem application, so the validate scripts pass --build-only and stop at build\bin.

@@ -82,5 +82,20 @@ int main(int argc, char** argv) {
         for (const auto& p : s.presets) expect(sp::pack_overrides(s, p.values).size() == s.parameters.size());
         if (optical) expect(s.presets[1].label == "Quartz" && s.presets[2].label == "Prism" && s.presets[3].label == "Abyss");
     }
+    {
+        auto path = std::filesystem::path(swutf8::widen(argv[1])) / "aurora-space.hlsl";
+        std::ifstream in(path, std::ios::binary);
+        expect(bool(in));
+        const auto meta = swcolor::authored_metadata(std::string(std::istreambuf_iterator<char>(in), {}));
+        const auto& s = meta.schema;
+        expect(meta.description.color == swcolor::AuthoredColor::HDR_linear && s.cursor);
+        expect(s.parameters.size() == 15 && s.presets.size() == 4);
+        expect(s.parameters[0].key == "model" && s.parameters[0].options.size() == 6);
+        expect(s.parameters[1].key == "palette" && s.parameters[1].options.size() == 9);
+        expect(s.parameters[2].key == "stars" && s.parameters[2].options.size() == 4);
+        expect(s.presets[0].label == "OS X 10.5" && s.presets[0].values.empty());
+        expect(s.presets[1].label == "Vivid" && s.presets[2].label == "Midnight" && s.presets[3].label == "Dream");
+        for (const auto& p : s.presets) expect(sp::pack_overrides(s, p.values).size() == s.parameters.size());
+    }
     std::cout << checks << " shader preset assertions passed\n";
 }

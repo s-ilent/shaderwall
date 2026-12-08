@@ -119,12 +119,25 @@ struct Entry {
     // Non-empty for a linked entry: the catalogue id its payload resolves from.
     std::string bundledId;
 };
+// Old seed markers and untouched legacy copies used the two historical titles.
+// An actual link is identified by its catalogue id, never by a reused title.
+inline bool legacy_ribbon_title(const swdefaults::Entry& seed, const std::string& title) {
+    return (seed.id == "aurora" && title == "Aurora") || (seed.id == "hdr-aurora" && title == "Aurora HDR");
+}
 inline bool already_offered(const swdefaults::Entry& seed, const std::vector<Entry>& entries, const std::vector<std::string>& marker) {
     const std::string reference = std::string(swsettings::bundled_prefix) + seed.id;
+    const auto matches_title = [&](const std::string& title) {
+        // All name-only Aurora records predate aurora-space. New seeds use ids.
+        return seed.id != "aurora-space" && (title == seed.title || legacy_ribbon_title(seed, title));
+    };
     for (const auto& key : marker)
-        if (key == reference || (!swsettings::is_bundled(key) && display_title(key, "wallpaper.hlsl") == seed.title)) return true;
-    for (const auto& entry : entries)
-        if (entry.bundledId == seed.id || swdefaults::trim_title(entry.title) == seed.title) return true;
+        if (key == reference || (!swsettings::is_bundled(key) && matches_title(display_title(key, "wallpaper.hlsl")))) return true;
+    for (const auto& entry : entries) {
+        if (entry.bundledId == seed.id) return true;
+        if (entry.bundledId.empty() && matches_title(swdefaults::trim_title(entry.title))) return true;
+        // Keep the historical title-only collision rule for other bundled ids.
+        if (!entry.bundledId.empty() && matches_title(swdefaults::trim_title(entry.title)) && (entry.title == seed.title || !legacy_ribbon_title(seed, entry.title))) return true;
+    }
     return false;
 }
 inline constexpr const char* retired_prefix = "retired-";
@@ -223,9 +236,10 @@ inline std::vector<Adoption> adoption_candidates(const std::vector<Entry>& entri
         if (!e.bundledId.empty()) continue; // already linked
         if (e.payload.empty() || retired_payload(e.payload)) continue;
         for (const auto& seed : catalog.entries) {
-            if (swdefaults::trim_title(e.title) != seed.title) continue;
+            const auto title = swdefaults::trim_title(e.title);
+            if (title != seed.title && !legacy_ribbon_title(seed, title)) continue;
             bool historical = false;
-            if (!shipped_payload(e, seed, catalog, exe, history, historical)) break;
+            if (!shipped_payload(e, seed, catalog, exe, history, historical)) continue;
             out.push_back({e.folder, e.payload, seed.id, historical});
             break;
         }
@@ -413,7 +427,13 @@ inline Entry entry(const fs::path& folder, const swdefaults::Config& catalog, co
     if (!e) throw std::runtime_error("Bundled wallpaper is no longer shipped: " + id);
     auto payload = catalog.payload(*e, exe);
     if (!ordinary(payload)) throw std::runtime_error("Missing bundled wallpaper payload: " + e->file);
-    return {folder, payload, display_title(title, payload), mode == "hdr", id};
+    // Native linked payloads can change their authored mode across releases.
+    // The stored mode is a snapshot, not an override of the source contract.
+    bool hdr = mode == "hdr";
+    if (extension(payload) == ".hlsl")
+        hdr = swcolor::authored_metadata(read(payload, maxSource)).description.color == swcolor::AuthoredColor::HDR_linear;
+    if (legacy_ribbon_title(*e, title)) title = e->title;
+    return {folder, payload, display_title(title, payload), hdr, id};
 }
 inline std::vector<Entry> scan(const fs::path& root, const swdefaults::Config& catalog, const fs::path& exe) {
     std::vector<Entry> out;

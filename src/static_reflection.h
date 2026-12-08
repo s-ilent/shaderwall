@@ -17,7 +17,13 @@ inline bool is_static(const void* code, size_t bytes, bool graph = false, bool v
     for (UINT i = 0; i < desc.BoundResources; ++i) {
         D3D11_SHADER_INPUT_BIND_DESC bind{};
         if (FAILED(ref->GetResourceBindingDesc(i, &bind)) || bind.BindCount != 1) return false;
-        if ((bind.BindPoint == 8 || bind.BindPoint == 9) && (bind.Type == D3D_SIT_SAMPLER || (bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D))) continue;
+        // The host owns the colour LUT in every case: it is immutable for a
+        // given target and the latch is invalidated when the target changes. The
+        // HDR footer binds it at t10/s10 for Rec.709 and t11/s11 for a wide
+        // gamut, so the whole 8-11 range is a host resource, not a dependency of
+        // the artwork. Accepting only 8-9 misclassified every HDR-authored
+        // shader as continuous.
+        if ((bind.BindPoint >= 8 && bind.BindPoint <= 11) && (bind.Type == D3D_SIT_SAMPLER || (bind.Type == D3D_SIT_TEXTURE && bind.Dimension == D3D_SRV_DIMENSION_TEXTURE3D))) continue;
         if (graph && (bind.Type == D3D_SIT_TEXTURE || bind.Type == D3D_SIT_SAMPLER) && bind.BindPoint >= 3 && bind.BindPoint <= 6) continue;
         const bool parameters = validatedParameters && bind.BindPoint == 3;
         if (bind.Type != D3D_SIT_CBUFFER || !bind.Name || (!parameters && bind.BindPoint != 0 && bind.BindPoint != 7 && (!graph || bind.BindPoint != 2))) return false;

@@ -10,6 +10,9 @@
 version = 1
 
 [payload]
+accretion = [
+  "68e42c7c2ee92b13",
+]
 ambient = [
   "4f089afde62c39cd",
   "aa0712f7c117256d",
@@ -17,9 +20,19 @@ ambient = [
 aurora = [
   "d729ae5880006fc5",
   "e7a4402cafbdee4e",
+  "ec1f6a9a88e18845",
+]
+aurora-space = [
+  "68bb376845f68518",
+]
+bioluminescent-forest = [
+  "0d30b4357dd07a94",
 ]
 brushed-metal = [
   "00b2b97639398756",
+]
+cathedral = [
+  "edb1954538c59d47",
 ]
 caustic-basin = [
   "02259fbf22da1023",
@@ -46,8 +59,20 @@ cirrus = [
 contour = [
   "f1cf3285d19f4df4",
 ]
+corona = [
+  "34d58d4eb31b6e37",
+]
+culture = [
+  "dcc89734c683d277",
+]
+filament = [
+  "1f331c70fc79a874",
+]
 glass = [
   "bf199f4a7247faa5",
+]
+glass-bloom = [
+  "f5484aaa09ba676d",
 ]
 gradient = [
   "04ff20a11d5b3bf9",
@@ -58,17 +83,31 @@ hdr-aurora = [
   "ce6982a9ec06ca5c",
 ]
 horizon = [
+  "3b4f20ff6d3cd99f",
   "86e84c227ba60655",
 ]
 interference = [
   "7917ba3a16e2072a",
+]
+lanterns = [
+  "0d9ad183ba1df0f3",
+]
+light-tunnel = [
+  "acbaa44f57654558",
+]
+marble = [
+  "0ea89d510308fa21",
 ]
 mercury = [
   "4c04922d980c7227",
 ]
 modular = [
   "9e629b650379803c",
+  "bdaad8bd3cfa8a89",
   "cfbc483ddd8b42fb",
+]
+neon = [
+  "0b5242c6c898d754",
 ]
 obsidian = [
   "9a466113cd69a2d1",
@@ -78,6 +117,7 @@ orbit = [
 ]
 paper = [
   "065bb6f08db3e9d1",
+  "768eb5807cea763a",
   "f1baf86eeef0f549",
 ]
 phosphor = [

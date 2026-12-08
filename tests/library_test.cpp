@@ -214,6 +214,20 @@ int main(int argc, char** argv) {
         expect(scanned[0].payload == install / "shaders" / "aurora.hlsl");
         expect(scanned[0].title == "Aurora" && !scanned[0].hdr);
         expect(lib::linked(scanned[0].folder));
+        const auto revised = swdefaults::parse(std::string("version = 1\n[default]\nsdr = 'aurora'\nhdr = 'aurora'\n") + "[[bundled]]\nid = 'aurora'\nfile = 'aurora.hlsl'\ntitle = 'Soft Ribbon'\n" + "[[bundled]]\nid = 'aurora-space'\nfile = 'aurora-space.hlsl'\ntitle = 'Aurora'\n" + "[[bundled]]\nid = 'hdr-aurora'\nfile = 'hdr-aurora.hlsl'\ntitle = 'Filament Ribbon'\n");
+        lib::write(install / "shaders" / "aurora.hlsl", "// @shaderwall hdr\nvoid mainImage(out float4 c,float2 p){c=1;}");
+        const auto upgraded = lib::entry(linkedRoot / linkedId, revised, install);
+        expect(upgraded.title == "Soft Ribbon" && upgraded.hdr && upgraded.bundledId == "aurora");
+        expect(lib::read(linkedRoot / linkedId / "title.txt", 1024) == "Aurora");
+        expect(lib::read(linkedRoot / linkedId / "mode.txt", 4) == "sdr");
+        expect(lib::already_offered(*revised.find("aurora"), {}, {"Aurora"}));
+        expect(lib::already_offered(*revised.find("hdr-aurora"), {}, {"Aurora HDR"}));
+        expect(!lib::already_offered(*revised.find("aurora-space"), scanned, {"Aurora"}));
+        expect(lib::already_offered(*revised.find("aurora-space"), {}, {"bundled:aurora-space"}));
+        lib::write(linkedRoot / linkedId / "title.txt", "My Ribbon");
+        expect(lib::entry(linkedRoot / linkedId, revised, install).title == "My Ribbon");
+        lib::write(linkedRoot / linkedId / "title.txt", "Aurora");
+        lib::write(install / "shaders" / "aurora.hlsl", "void mainImage(out float4 c,float2 p){c=1;}");
         // Without a catalogue a linked folder is not an entry, so a missing
         // shipped file cannot surface a broken card.
         expect(lib::scan(linkedRoot).empty());

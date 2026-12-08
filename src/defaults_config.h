@@ -61,7 +61,7 @@ struct Config {
 // default, so the desktop still draws without a catalogue.
 inline Config legacy() {
     Config c;
-    c.entries.push_back({"aurora", "aurora.hlsl", "Aurora"});
+    c.entries.push_back({"aurora", "aurora.hlsl", "Soft Ribbon"});
     return c;
 }
 inline Config parse(const std::string& text) {

@@ -25,6 +25,11 @@ hdr = "aurora"
 [[bundled]]
 id = "aurora"
 file = "aurora.hlsl"
+title = "Soft Ribbon"
+
+[[bundled]]
+id = "aurora-space"
+file = "aurora-space.hlsl"
 title = "Aurora"
 
 [[bundled]]
@@ -60,7 +65,7 @@ title = "Caustics: Basin"
 [[bundled]]
 id = "hdr-aurora"
 file = "hdr-aurora.hlsl"
-title = "Aurora HDR"
+title = "Filament Ribbon"
 
 [[bundled]]
 id = "silk"

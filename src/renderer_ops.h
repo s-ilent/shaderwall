@@ -4,7 +4,15 @@
 // The two renderers keep their own graphics models and resource types. This header only names the
 // narrow surface the host actually needs, so call sites stop reaching into backend-specific
 // members. Selection is still compile time; nothing here chooses a backend.
+// The host defines SW_D3D12_EXPERIMENT and the consumer products define SW_D3D12_CONSUMERS. Both
+// mean the Direct3D 12 renderer is present, so the operations are compiled for either.
+#if defined(SW_D3D12_EXPERIMENT) || defined(SW_D3D12_CONSUMERS)
+#define SW_D3D12_OPS 1
+#endif
 #include "backend_pool.h"
+#ifdef SW_D3D12_OPS
+#include "d3d12_single.h"
+#endif
 #include "renderer.h"
 #include "renderer_error.h"
 
@@ -12,7 +20,7 @@ struct ID3D12Device5;
 #include <exception>
 #include <iostream>
 #include <memory>
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 #include "d3d12_single.h"
 #endif
 namespace swops {
@@ -54,7 +62,7 @@ inline void poll_timing(Renderer& r, F f) {
     if (r.timing) r.timing->poll(r.ctx.Get(), f);
 }
 inline bool has_graph(const Renderer& r) { return bool(r.graph); }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 // --- Direct3D 12 ---
 inline const swstatic::Latch& cadence(const sw12::SingleRenderer& r) { return r.cadence; }
 inline UINT width(const sw12::SingleRenderer& r) { return r.w; }
@@ -103,7 +111,7 @@ inline void reconfigure(Renderer& r, UINT w, UINT h, UINT ow, UINT oh, swcolor::
     const shader_source::Loaded* replacement, const swparam::Overrides* values, const swcolor::DisplayDescription*) {
     r.reconfigure(w, h, ow, oh, format, replacement, values);
 }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline void reconfigure(sw12::SingleRenderer& r, UINT w, UINT h, UINT ow, UINT oh, swcolor::SurfaceFormat format,
     const shader_source::Loaded* replacement, const swparam::Overrides* values, const swcolor::DisplayDescription* display) {
     r.reconfigure(w, h, ow, oh, format, replacement, values, display);
@@ -111,7 +119,7 @@ inline void reconfigure(sw12::SingleRenderer& r, UINT w, UINT h, UINT ow, UINT o
 #endif
 // --- Hooks that only the Direct3D 12 shrink path needs ---
 inline void shader_reset_hooks(Renderer&) {}
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline void shader_reset_hooks(sw12::SingleRenderer& r) {
     // A new graph starts at frame zero; in-flight frame leases retain the previous timing heap.
     r.timing.reset();
@@ -128,7 +136,7 @@ inline void collect_completed(Renderer&) {}
 inline bool slot_ready(Renderer&) { return true; }
 inline HANDLE slot_wait_handle(Renderer&) { return nullptr; }
 inline HRESULT removal_reason(const Renderer& r) { return device_removed_reason(r); }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline void collect_completed(sw12::SingleRenderer& r) { r.collect_completed(); }
 inline bool slot_ready(sw12::SingleRenderer& r) { return r.slot_ready(); }
 inline HANDLE slot_wait_handle(sw12::SingleRenderer& r) { return r.slot_wait_handle(); }
@@ -144,7 +152,7 @@ inline HRESULT removal_reason(const sw12::SingleRenderer& r) {
 // --- Failure classification ---
 inline bool recoverable_after_failure(const Renderer&, HRESULT reason) { return device_lost(reason); }
 inline bool terminal_on_failure(const Renderer&, bool recovery, bool) { return !recovery; }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline bool recoverable_after_failure(const sw12::SingleRenderer& r, HRESULT reason) {
     return device_lost(reason) || (r.shared && r.shared->poisoned) || SUCCEEDED(reason);
 }
@@ -156,7 +164,7 @@ inline bool terminal_on_failure(const sw12::SingleRenderer&, bool recovery, bool
 
 // Validation-only fault injection. Only the Direct3D 12 renderer has a device interface to remove.
 inline bool inject_removal(Renderer&) { return false; }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline bool inject_removal(sw12::SingleRenderer& r) {
     ComPtr<ID3D12Device5> device;
     if (!r.dev || FAILED(r.dev.As(&device))) return false;
@@ -168,7 +176,7 @@ inline bool inject_removal(sw12::SingleRenderer& r) {
 // Only the Direct3D 12 renderer owns a debug device with a message queue to drain, and only while
 // its shared adapter device is still healthy.
 inline void debug_verify(Renderer&) {}
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline void debug_verify(sw12::SingleRenderer& r) {
     if (!r.shared || r.shared->poisoned) return;
     if (FAILED(r.shared->device->GetDeviceRemovedReason())) return;
@@ -178,17 +186,17 @@ inline void debug_verify(sw12::SingleRenderer& r) {
 
 // A frame slot is always available on Direct3D 11, which presents from the immediate context.
 inline bool frame_ready(Renderer&) { return true; }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline bool frame_ready(sw12::SingleRenderer& r) { return r.frame_ready(); }
 #endif
 // Exercise-format diagnostics are only meaningful where transport selection exists.
 inline std::string surface_diagnostics(Renderer&) { return {}; }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline std::string surface_diagnostics(sw12::SingleRenderer& r) { return r.surface_diagnostics(); }
 #endif
 // The presentation latch records a successful present so the static-shader cadence can sleep.
 inline void presented_ok(Renderer& r) { r.cadence.presented_ok(); }
-#ifdef SW_D3D12_EXPERIMENT
+#ifdef SW_D3D12_OPS
 inline void presented_ok(sw12::SingleRenderer& r) { r.cadence.presented_ok(); }
 #endif
 

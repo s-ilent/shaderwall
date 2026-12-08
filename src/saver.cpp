@@ -46,6 +46,7 @@ static void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string(what) + " failed (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "renderer.h"
+#include "renderer_ops.h"
 #include "deployment_win.h"
 #ifdef SW_D3D12_CONSUMERS
 #include "d3d12_single.h"
@@ -466,7 +467,7 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
             o->reserved = false;
             auto t = Clock::now();
             double dt = o->frame ? std::chrono::duration<double>(t - o->last).count() : 0;
-            Constants data{float(o->renderer->w), float(o->renderer->h), 1, float(std::chrono::duration<double>(t - o->start).count()), float(dt), o->frame, {0, 0}};
+            Constants data{float(swops::width(*o->renderer)), float(swops::height(*o->renderer)), 1, float(std::chrono::duration<double>(t - o->start).count()), float(dt), o->frame, {0, 0}};
             o->renderer->draw(data);
             ++o->frame;
             o->last = t;

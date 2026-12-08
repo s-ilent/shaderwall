@@ -228,7 +228,11 @@ def create(stage, out, variant=None):
     check_stage_catalog(stage)
     missing=required-set(files)
     if missing: raise ValueError('Missing required files: '+', '.join(sorted(missing)))
-    unexpected=[n for n in files if n not in required and not allowed_shader(n,'with-import-tools' if variant=='import' else 'runtime')]
+    def family(n):
+        # Compiled catalogues are produced by stage.py from the PO sources, so any
+        # tag is expected; anything else under locales/ is not.
+        return n.startswith('locales/') and n.endswith('.mo') and n.count('/') == 1
+    unexpected=[n for n in files if n not in required and not allowed_shader(n,'with-import-tools' if variant=='import' else 'runtime') and not family(n)]
     if unexpected: raise ValueError('Unexpected distribution file: '+unexpected[0])
     if sum(map(len,files.values()))>MAX_TOTAL:raise ValueError('Archive size limit')
     infos={name:pe_info(files[name],subsystem) for name,subsystem in EXES.items()}

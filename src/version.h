@@ -1,10 +1,10 @@
 #pragma once
 #define SW_VERSION_MAJOR 0
-#define SW_VERSION_MINOR 18
+#define SW_VERSION_MINOR 19
 #define SW_VERSION_PATCH 0
 #define SW_VERSION_BUILD 0
-#define SW_VERSION_STRING "0.18.0"
-#define SW_VERSION_LABEL "0.18.0"
+#define SW_VERSION_STRING "0.19.0"
+#define SW_VERSION_LABEL "0.19.0"
 
 // Icon resource ids, shared by the resource script and the tray/editor code.
 #define SW_ICON_ID 101

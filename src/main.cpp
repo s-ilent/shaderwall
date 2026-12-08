@@ -229,6 +229,7 @@ static bool covered(const Monitor& monitor) {
 #include "defaults_config.h"
 #include "renderer.h"
 #include "renderer_ops.h"
+#include "renderer_session.h"
 #include "backend_probe.h"
 #include "cursor_win.h"
 #include "multi_controller.h"
@@ -491,7 +492,13 @@ int wmain(int argc, wchar_t** argv) {
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
-                auto result = swbackend::make_single_output(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug);
+                const auto preferred = settings.backend == "d3d11" ? swbackend::Backend::D3D11 : swbackend::Backend::D3D12;
+                swbackend::FallbackNote note;
+                auto result = swbackend::make_session(hwnd, UINT(std::max(1.0, std::round(outW * sc))), UINT(std::max(1.0, std::round(outH * sc))), outW, outH, instrument, target.format(), monitor.name, adaptive, d3d12Debug, preferred, note);
+                if (note.occurred)
+                    std::print("Backend: {} ({}) after {} failed to initialise: {}\n", swbackend::backend_label(note.effective), swbackend::backend_compiler(note.effective), swbackend::backend_label(note.requested), note.reason);
+                else
+                    std::print("Backend: {} ({})\n", swbackend::backend_label(swbackend::backend_of(*result)), swbackend::backend_compiler(swbackend::backend_of(*result)));
                 result->set_display(target.display);
                 result->set_exposure(settings.exposureEV);
                 return result;
@@ -881,7 +888,7 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 if (!paused && !staticIdle && now >= due) {
                     if (!reservedReady) {
-                        HANDLE handles[]{stopEvent, r->ready};
+                        HANDLE handles[]{stopEvent, swops::ready(*r)};
                         DWORD wait = MsgWaitForMultipleObjectsEx(2, handles, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                         if (wait == WAIT_OBJECT_0) break;
                         if (wait == WAIT_FAILED) throw std::runtime_error("Frame wait failed");

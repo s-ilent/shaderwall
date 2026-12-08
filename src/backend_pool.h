@@ -13,32 +13,32 @@
 #include "d3d12_single.h"
 #endif
 namespace swbackend {
+enum class Backend { D3D12,
+    D3D11 };
+inline const char* backend_label(Backend v) { return v == Backend::D3D12 ? "Direct3D 12" : "Direct3D 11"; }
+inline const char* backend_compiler(Backend v) { return v == Backend::D3D12 ? "DXC" : "FXC"; }
+#ifdef SW_D3D12_EXPERIMENT
+inline std::unique_ptr<sw12::SingleRenderer> make_d3d12(HWND h, UINT w, UINT ht, UINT ow, UINT oh, bool inst,
+    swcolor::SurfaceFormat f, const std::wstring& mon, bool adaptive, bool debug) {
+    return std::make_unique<sw12::SingleRenderer>(h, w, ht, ow, oh, inst, f, mon, adaptive, debug);
+}
+#endif
+inline std::unique_ptr<Renderer> make_d3d11(HWND h, UINT w, UINT ht, UINT ow, UINT oh, bool inst,
+    swcolor::SurfaceFormat f, bool adaptive) {
+    return std::make_unique<Renderer>(h, w, ht, ow, oh, inst, f, std::shared_ptr<SharedGpu>{}, adaptive);
+}
 using GpuKey = std::pair<LONG, DWORD>;
 #ifdef SW_D3D12_EXPERIMENT
-using SingleOutputRenderer = sw12::SingleRenderer;
 using MultiRenderer = sw12::SingleRenderer;
 using MultiGpu = sw12::AdapterGpu;
 inline bool gpu_healthy(const MultiGpu& gpu) { return !gpu.poisoned && SUCCEEDED(gpu.device->GetDeviceRemovedReason()); }
 #else
-using SingleOutputRenderer = Renderer;
 using MultiRenderer = Renderer;
 using MultiGpu = SharedGpu;
 inline bool gpu_healthy(const MultiGpu& gpu) { return SUCCEEDED(gpu.dev->GetDeviceRemovedReason()); }
 #endif
 // The debug device flag selects a creation mode, not a renderer type.
 inline bool multiDebug = false;
-// The single-output renderer takes a different constructor per backend: Direct3D 12 takes the
-// monitor path, the adaptive flag and the debug flag, Direct3D 11 takes the shared GPU handle.
-inline std::unique_ptr<SingleOutputRenderer> make_single_output(HWND hwnd, UINT width, UINT height, UINT outputW,
-    UINT outputH, bool instrument, swcolor::SurfaceFormat format, const std::wstring& monitor, bool adaptive, bool debug) {
-#ifdef SW_D3D12_EXPERIMENT
-    return std::make_unique<SingleOutputRenderer>(hwnd, width, height, outputW, outputH, instrument, format, monitor, adaptive, debug);
-#else
-    (void)monitor;
-    (void)debug;
-    return std::make_unique<SingleOutputRenderer>(hwnd, width, height, outputW, outputH, instrument, format, std::shared_ptr<SharedGpu>{}, adaptive);
-#endif
-}
 // One device per adapter, shared by every output on it. A backend decides what "still healthy"
 // and "create" mean, so the pool body lives here rather than in the controller.
 struct Pool {

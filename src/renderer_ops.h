@@ -36,6 +36,7 @@ inline HRESULT device_removed_reason(const Renderer& r) { return r.dev->GetDevic
 inline bool device_removed(const Renderer& r) { return FAILED(device_removed_reason(r)); }
 inline bool has_surface(const Renderer& r) { return bool(r.swap); }
 inline bool presented(const Renderer& r) { return r.cadence.presented; }
+inline HANDLE ready(const Renderer& r) { return r.ready; }
 inline void timing_reset(Renderer& r) { r.timing.reset(); }
 inline bool timing_valid(const Renderer& r) { return r.timing && r.timing->valid; }
 inline bool has_timing(const Renderer& r) { return bool(r.timing); }
@@ -75,6 +76,7 @@ inline HRESULT device_removed_reason(const sw12::SingleRenderer& r) { return r.d
 inline bool device_removed(const sw12::SingleRenderer& r) { return FAILED(device_removed_reason(r)); }
 inline bool has_surface(const sw12::SingleRenderer& r) { return bool(r.chain); }
 inline bool presented(const sw12::SingleRenderer& r) { return r.cadence.presented; }
+inline HANDLE ready(const sw12::SingleRenderer& r) { return r.ready; }
 inline void timing_reset(sw12::SingleRenderer& r) { r.timing.reset(); }
 inline bool timing_valid(const sw12::SingleRenderer& r) { return r.timing && r.timing->valid; }
 inline bool has_timing(const sw12::SingleRenderer& r) { return bool(r.timing); }
@@ -204,7 +206,7 @@ inline void presented_ok(sw12::SingleRenderer& r) { r.cadence.presented_ok(); }
 // compiled backend's renderer type fails the build if an overload for that backend goes missing,
 // which is the failure mode a future edit is most likely to introduce.
 inline void contract_check() {
-    using R = swbackend::SingleOutputRenderer;
+    using R = swbackend::MultiRenderer;
     (void)static_cast<HRESULT (*)(const R&)>(&device_removed_reason);
     (void)static_cast<const swstatic::Latch& (*)(const R&)>(&cadence);
     (void)static_cast<UINT (*)(const R&)>(&width);

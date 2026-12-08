@@ -1,8 +1,11 @@
 // No shell mutation, no real tray icon, no registry writes, no visible windows.
 #define wmain shaderwall_unused_entry
+#include <cstdio>
 #include "main.cpp"
 #undef wmain
+#include <cstdio>
 #include <cassert>
+#include <cstdio>
 #include <type_traits>
 static_assert(!std::is_copy_constructible_v<Renderer::SurfaceCandidate>);
 static_assert(!std::is_copy_assignable_v<Renderer::SurfaceCandidate>);
@@ -33,17 +36,28 @@ int main() {
         tray.canEdit = tray.canStartup = tray.startupEnabled = true;
         tray.items = {{L"ES07D03", false}, {L"DELL S3225QC", true}};
         auto menu = tray.create_menu();
-        assert(menu && GetMenuItemCount(menu) == 11);
-        for (UINT pos : {2u, 5u, 7u, 9u}) assert(GetMenuState(menu, pos, MF_BYPOSITION) & MF_SEPARATOR);
+        // Rotation adds three commands in their own group between Retry and Start
+        // at sign-in: Previous, Next and Pause rotation. They stay distinct from the
+        // rendering pause commands so the two intents cannot be confused.
+        assert(menu && GetMenuItemCount(menu) == 15);
+        for (UINT pos : {2u, 5u, 9u, 11u, 13u}) assert(GetMenuState(menu, pos, MF_BYPOSITION) & MF_SEPARATOR);
         assert(GetMenuItemID(menu, 0) == swtray::pause_all);
         assert(GetMenuItemID(menu, 3) == swtray::reload);
         assert(GetMenuItemID(menu, 4) == swtray::retry);
-        assert(GetMenuItemID(menu, 6) == swtray::startup);
-        assert(GetMenuItemID(menu, 8) == swtray::edit);
-        assert(GetMenuItemID(menu, 10) == swtray::quit);
+        assert(GetMenuItemID(menu, 6) == swtray::previous);
+        assert(GetMenuItemID(menu, 7) == swtray::next);
+        assert(GetMenuItemID(menu, 8) == swtray::pause_cycling);
+        assert(GetMenuItemID(menu, 10) == swtray::startup);
+        assert(GetMenuItemID(menu, 12) == swtray::edit);
+        assert(GetMenuItemID(menu, 14) == swtray::quit);
         assert(GetMenuDefaultItem(menu, FALSE, 0) == swtray::edit);
         assert(GetMenuState(menu, swtray::retry, MF_BYCOMMAND) & MF_GRAYED);
         assert(GetMenuState(menu, swtray::startup, MF_BYCOMMAND) & MF_CHECKED);
+        // canCycle is false here, so the rotation commands are offered but disabled:
+        // a fixed wallpaper must not present controls it cannot honour.
+        assert(GetMenuState(menu, swtray::next, MF_BYCOMMAND) & MF_GRAYED);
+        assert(GetMenuState(menu, swtray::previous, MF_BYCOMMAND) & MF_GRAYED);
+        assert(GetMenuState(menu, swtray::pause_cycling, MF_BYCOMMAND) & MF_GRAYED);
         auto sub = GetSubMenu(menu, 1);
         assert(sub && GetMenuItemCount(sub) == 2);
         assert(!(GetMenuState(sub, 0, MF_BYPOSITION) & MF_CHECKED));
@@ -52,6 +66,14 @@ int main() {
         tray.canRetry = true;
         menu = tray.create_menu();
         assert(menu && !(GetMenuState(menu, swtray::retry, MF_BYCOMMAND) & MF_GRAYED));
+        DestroyMenu(menu);
+        // With rotation available the commands enable, and the pause command shows
+        // its own checked state rather than the rendering pause.
+        tray.canCycle = tray.cyclingPaused = true;
+        menu = tray.create_menu();
+        assert(menu && !(GetMenuState(menu, swtray::next, MF_BYCOMMAND) & MF_GRAYED));
+        assert(GetMenuState(menu, swtray::pause_cycling, MF_BYCOMMAND) & MF_CHECKED);
+        assert(!(GetMenuState(menu, swtray::pause_all, MF_BYCOMMAND) & MF_CHECKED));
         DestroyMenu(menu);
         // Settings identity is scoped to a normalised profile, not a display slot.
         assert(sweditor::settings_tag(fs::path(L"C:\\Fixture\\Profile.toml")) == sweditor::settings_tag(fs::path(L"c:\\fixture\\.\\profile.toml")));

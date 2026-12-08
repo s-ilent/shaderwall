@@ -52,6 +52,7 @@ static void check(HRESULT hr, const char* message) {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " (HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + ")");
 }
 #include "embedded_preview.h"
+#include "renderer_ops.h"
 #include "deployment_win.h"
 #ifdef SW_D3D12_EDITOR_NATIVE
 #include "d3d12_editor_gpu.h"
@@ -2211,7 +2212,7 @@ void preview_self_test(ID3D11Device* d, ID3D11DeviceContext* c) {
         } catch (const std::exception&) {
             rejected = true;
         }
-        if (!rejected || p.renderer->ps.Get() != old || !p.renderer->cadence.presented || p.renderer->needs_frame()) throw std::runtime_error("Invalid replacement altered live shader");
+        if (!rejected || p.renderer->ps.Get() != old || !swops::presented(*p.renderer) || p.renderer->needs_frame()) throw std::runtime_error("Invalid replacement altered live shader");
         p.renderer->load_text("void mainImage(out float4 c,float2 p){c=float4(0,1,0,1);}");
         if (!p.renderer->needs_frame()) throw std::runtime_error("Replacement did not rearm static draw");
         p.renderer->render({320, 180, 1, 0, 0, 0, {0, 0}});
@@ -2230,7 +2231,7 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         swpreview::Preview a(d, c, source), b(d, c, source);
         auto draw = [&](swpreview::Preview& p) {
             p.renderer->render({320, 180, 1, 0, 0, 0, {0, 0}});
-            p.renderer->cadence.presented_ok();
+            swops::presented_ok(*p.renderer);
             c->OMSetRenderTargets(0, nullptr, nullptr);
             return sample(p.image.Get());
         };
@@ -2282,7 +2283,7 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_gain, float(swParam_count
         if (bound) throw std::runtime_error("Parameter buffer retained by context");
         source.source = "// @shaderwall cursor\nvoid mainImage(out float4 c,float2 p){c=float4(iCursor/float2(320,180),(iCursorValid!=0 && (iCursorButtons&1)!=0) ? 1.0 : 0.0,1);}";
         a.renderer->load_text(source.source);
-        if (!a.renderer->uses_cursor() || a.renderer->cadence.renderOnce || draw(a) != std::array<unsigned char, 4>{0, 0, 0, 255}) throw std::runtime_error("Cursor default or cadence mismatch");
+        if (!a.renderer->uses_cursor() || swops::cadence(*a.renderer).renderOnce || draw(a) != std::array<unsigned char, 4>{0, 0, 0, 255}) throw std::runtime_error("Cursor default or cadence mismatch");
         a.renderer->set_cursor({160, 90, 1, 1});
         if (draw(a) != std::array<unsigned char, 4>{128, 128, 255, 255}) throw std::runtime_error("Cursor injected values mismatch");
         a.renderer->set_cursor({320, 90, 1, 1});

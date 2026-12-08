@@ -47,6 +47,19 @@ int main() {
     test(reject("version=2\nmode='span'\n"));
     test(reject("version=3\nmode='all'\n"));
     test(reject(std::string(65537, 'x')));
+    {
+        // The renderer preference is part of a monitor override, not just of the
+        // single-settings file. It used to be rejected as an unknown key on load
+        // and dropped on save, so a profile silently fell back to "auto".
+        auto pinned = parse("version=2\nmode=\"all\"\n[defaults]\nbackend=\"d3d11\"\n[[monitors]]\nname=\"x\"\ndevice=\"\\\\\\\\?\\\\X\"\nbackend=\"d3d12\"\n");
+        test(pinned.defaults.backend == "d3d11" && pinned.outputs[0].settings.backend == "d3d12");
+        auto roundTrip = parse(serialize(pinned));
+        test(roundTrip.defaults.backend == "d3d11" && roundTrip.outputs[0].settings.backend == "d3d12");
+        test(serialize(roundTrip) == serialize(pinned));
+        // The preference is a closed set; a typo must not persist.
+        test(reject("version=2\nmode=\"all\"\n[defaults]\nbackend=\"direct3d12\"\n"));
+        test(reject("version=2\nmode=\"all\"\n[defaults]\nbackend=1\n"));
+    }
     test(same(c, parse(serialize(c))));
     {
         // The profile bound must admit the capacity the playlist schema declares.

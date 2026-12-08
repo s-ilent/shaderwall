@@ -65,6 +65,9 @@ inline void validate(const Settings& s) {
     (void)swperf::names(s.pauseApps);
     if (!utf8(s.shader) || !utf8(s.monitor) || s.monitor.empty()) throw std::runtime_error("Invalid UTF-8 or control character in settings path/monitor");
     if (s.monitor != "primary" && s.monitor.rfind("\\\\?\\", 0) != 0) throw std::runtime_error("Settings monitor must be primary or a monitor interface path (use --monitor N --save-settings)");
+    // The renderer preference is a closed set. Persisting an unrecognized value
+    // would make the engine's backend selection depend on a typo in a profile.
+    if (s.backend != "auto" && s.backend != "d3d11" && s.backend != "d3d12") throw std::runtime_error("Renderer preference must be auto, d3d11 or d3d12");
     // A bundled reference is an id into the shipped catalogue, never a path, so
     // its charset matches the catalogue's canonical ids.
     if (is_bundled(s.shader) && !bundled_id_valid(bundled_id(s.shader))) throw std::runtime_error("Invalid bundled shader id: " + std::string(bundled_id(s.shader)));
@@ -125,6 +128,8 @@ inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
         s.pauseApps = read_apps(n);
     else if (key == "gpu_budget")
         s.gpuBudget = swconfig::number(n, key);
+    else if (key == "backend")
+        s.backend = swconfig::exact<std::string>(n, key);
     else
         swconfig::unknown(key);
 }
@@ -147,6 +152,10 @@ inline toml::table write_fields(const Settings& s) {
     t.insert("pause_gpu_threshold", s.pauseGpuThreshold);
     t.insert("pause_apps", write_apps(s.pauseApps));
     t.insert("gpu_budget", s.gpuBudget);
+    // Round-trips the renderer preference through the desktop profile. Only the
+    // single-settings writer emitted it before, so a monitor override silently
+    // lost the choice and fell back to "auto".
+    t.insert("backend", s.backend);
     return t;
 }
 // Semantic equality, not serialization or validation. Invalid edits must still

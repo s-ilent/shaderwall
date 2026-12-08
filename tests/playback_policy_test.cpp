@@ -98,5 +98,40 @@ int main() {
     rejected = false;
     try { initial.complete(1, true, t); } catch (const std::logic_error&) { rejected = true; }
     CHECK(rejected);
-    std::cout << "Playback policy: " << checks << " assertions passed\n";
+    {
+        // A manual Next survives a rejected candidate while cycling is paused. The
+        // press is one intent, not one attempt: the host keeps trying eligible
+        // entries until one publishes, and only then is the intent satisfied.
+        Policy manual({10s, 10s, 10s}, Order::Sequential, 9, 0);
+        manual.observe(t, true);
+        manual.next();
+        auto first = manual.poll(t, true, true);
+        CHECK(first && *first == 1);
+        manual.complete(*first, false, t);
+        // Still a manual request, so the paused player offers the next attempt.
+        CHECK(manual.can_next());
+        auto second = manual.poll(t, true, true);
+        CHECK(second && *second == 2);
+        manual.complete(*second, false, t);
+        // Every remaining candidate failed: the intent is spent, no retry loop.
+        CHECK(manual.poll(t, true, true) == std::nullopt);
+        // An explicit retry makes them available again.
+        manual.retry();
+        manual.next();
+        auto again = manual.poll(t, true, true);
+        CHECK(again && (*again == 1 || *again == 2));
+        manual.complete(*again, true, t);
+        // Publication satisfies the intent, so a later automatic poll waits.
+        CHECK(!manual.poll(t, true, true));
+    }
+    {
+        // An automatic (non-manual) rejection must not turn into an unattended
+        // retry loop; the intent and the automatic path stay distinct.
+        Policy automatic({10s, 10s}, Order::Sequential, 3, 0);
+        automatic.observe(t, true);
+        auto next = automatic.poll(t + 10s, true);
+        CHECK(next && *next == 1);
+        automatic.complete(*next, false, t + 10s);
+        CHECK(automatic.poll(t + 10s, true) == std::nullopt);
+    }    std::cout << "Playback policy: " << checks << " assertions passed\n";
 }

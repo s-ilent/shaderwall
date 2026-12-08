@@ -205,7 +205,10 @@ public:
             // No previous item: do not silently turn Previous into Next.
             return {};
         }
-        manual = false;
+        // The manual intent survives a rejected candidate. Clearing it here made a
+        // Next press die with the first quarantine while automatic cycling was
+        // paused, so the user had to press again for every rejected entry. It is
+        // cleared by complete() once something publishes, and by cancel().
         pending = choose();
         return pending;
     }
@@ -224,6 +227,9 @@ public:
             current = index;
             visited[index] = true;
             remaining = durations[index];
+            // A published candidate satisfies the manual request.
+            manual = false;
+            backwards = false;
         } else {
             failed[index] = true;
             // A manually requested switch should also try other candidates.
@@ -231,10 +237,15 @@ public:
         }
         previousPosition.reset();
     }
-    // A cancelled request is neither a publication nor a failed asset.
-    void cancel(Clock::time_point now) {        if (!pending) throw std::logic_error("No pending playback request");
+    // A cancelled request is neither a publication nor a failed asset. A cancel
+    // ends the manual request: the host cancelled it deliberately (a drained
+    // switch, a suspension), which is not a cue to try the next entry.
+    void cancel(Clock::time_point now) {
+        if (!pending) throw std::logic_error("No pending playback request");
         pending.reset();
         previousPosition.reset();
+        manual = false;
+        backwards = false;
         last = now;
         wasEligible = false;
     }

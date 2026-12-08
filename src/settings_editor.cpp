@@ -1489,6 +1489,44 @@ struct Editor {
             status = tr("Wallpaper selected. Apply to save the change.");
         });
     }
+    // The playlist is the assignment, so this is the only place a display chooses
+    // what it shows. A one-entry playlist is an ordinary fixed wallpaper and hides
+    // the ordering and interval controls entirely.
+    void playlist_editor(swplaylist::Playlist& playlist, const char* ownerId) {
+        ImGui::PushID(ownerId);
+        if (playlist.items.size() > 1) {
+            bool shuffle = playlist.order == swplaylist::Order::Shuffle;
+            const std::string orderLabel = tr("Shuffle");
+            swui::form("playlist-order", {swui::toggle({orderLabel.c_str(), "playlist.shuffle"}, shuffle, tr("Pick the next wallpaper at random instead of in order."))});
+            if (shuffle != (playlist.order == swplaylist::Order::Shuffle)) playlist.order = shuffle ? swplaylist::Order::Shuffle : swplaylist::Order::Sequential;
+            // The interval is playlist-wide; an entry may override it.
+            double minutes = std::chrono::duration<double, std::ratio<60>>(playlist.duration).count();
+            const std::string intervalLabel = tr("Change every (minutes)");
+            swui::form("playlist-interval", {swui::range({intervalLabel.c_str(), "playlist.interval"}, minutes, 1, 1440, 0, "%.0f", tr("How long each wallpaper stays before the next one."))});
+            if (minutes >= 1 && minutes <= 1440) playlist.duration = std::chrono::milliseconds(static_cast<int64_t>(std::llround(minutes * 60000.0)));
+        }
+        // Removing the last entry would leave an invalid playlist, so it is not
+        // offered: a display always shows something.
+        const std::string removeLabel = tr("Remove");
+        for (size_t i = 0; i < playlist.items.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TextWrapped("%s", playlist.items[i].selection.wallpaper.c_str());
+            const bool removable = playlist.items.size() > 1;
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!removable);
+            if (ImGui::Button(removeLabel.c_str())) {
+                playlist.items.erase(playlist.items.begin() + static_cast<ptrdiff_t>(i));
+                ImGui::EndDisabled();
+                ImGui::PopID();
+                break;
+            }
+            ImGui::EndDisabled();
+            swui::help_tip(removable ? tr("Remove this wallpaper from the playlist.") : tr("A playlist keeps at least one wallpaper."));
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+    }
+
 
     void wallpaper_picker(swsettings::Settings& s, bool saver = false) {
         if (!libraryLoaded) {
@@ -1509,8 +1547,11 @@ struct Editor {
         if (selected >= 0 && selected != chosen) select_wallpaper(s, library.at(static_cast<size_t>(selected)), saver);
     }
 
-    void monitor_settings(swsettings::Settings& s, int di) {
+    // `playlist` may be null for the screensaver, which keeps a single wallpaper
+    // and preset controls rather than acquiring cycling it cannot support.
+    void monitor_settings(swsettings::Settings& s, swplaylist::Playlist* playlist, int di) {
         wallpaper_picker(s);
+        if (playlist) playlist_editor(*playlist, "display-playlist");
         std::filesystem::path path;
         try {
             path = resolve(s);
@@ -1601,12 +1642,14 @@ struct Editor {
         int oi = output_for_display(di);
         const auto& initial = oi >= 0 ? draft.outputs.at(static_cast<size_t>(oi)).settings : draft.defaults;
         auto next = initial;
+        auto nextPlaylist = oi >= 0 ? draft.outputs.at(static_cast<size_t>(oi)).playlist : draft.defaultPlaylist;
+        const auto initialPlaylist = nextPlaylist;
         ImGui::PushID(utf8(m.id.empty() ? m.name : m.id).c_str());
         // A schema that changed under a saved profile leaves repaired overrides
         // in `next`; report that when there is no other unsaved change to show.
         const bool repaired = parameterRecovery;
         parameterRecovery = false;
-        monitor_settings(next, di);
+        monitor_settings(next, &nextPlaylist, di);
         if (repaired && swsettings::same(next, initial) && !dirty()) {
             status = tr("Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.");
             notices.active.detail = parameterNote;
@@ -1614,6 +1657,16 @@ struct Editor {
         }
         ImGui::PopID();
         action_if_changed(initial, next, di, oi);
+        // The playlist is committed separately from the settings because it is a
+        // different value, and adding or reordering entries must not depend on a
+        // shader setting having changed.
+        if (!swplaylist::same(nextPlaylist, initialPlaylist)) {
+            action([&] {
+                swplaylist::validate(nextPlaylist);
+                ensure_output(di, oi);
+                draft.outputs.at(static_cast<size_t>(oi)).playlist = std::move(nextPlaylist);
+            });
+        }
     }
     void action_if_changed(const swsettings::Settings& initial, swsettings::Settings& next, int di, int oi) {
         if (swsettings::same(next, initial)) return;
@@ -1777,7 +1830,13 @@ struct Editor {
         const std::string defaultsLabel = loc.label("Defaults for new displays", "displays.defaults"), defaultsHelp = loc.tr("Settings inherited by displays without an individual configuration.");
         const bool defaults = swui::disclosure(defaultsLabel.c_str());
         swui::help_tip(defaultsHelp.c_str());
-        if (defaults) monitor_settings(draft.defaults, -1);
+        if (defaults) {
+            auto nextDefaults = draft.defaults;
+            auto nextPlaylist = draft.defaultPlaylist;
+            monitor_settings(nextDefaults, &nextPlaylist, -1);
+            if (!swsettings::same(nextDefaults, draft.defaults)) draft.defaults = std::move(nextDefaults);
+            if (!swplaylist::same(nextPlaylist, draft.defaultPlaylist)) draft.defaultPlaylist = std::move(nextPlaylist);
+        }
         const std::string profileHeading = loc.tr("Profile");
         swui::section(profileHeading.c_str());
         const auto configText = swutf8::path(config);

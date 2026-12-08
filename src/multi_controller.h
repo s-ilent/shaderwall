@@ -780,7 +780,8 @@ inline int run(swmulti::Config config, const Options& opts) {
         auto now = Clock::now();
         if (observedPowerEpoch != playbackPowerEpoch) {
             observedPowerEpoch = playbackPowerEpoch;
-            for (auto& p : outputs) if (p->playback) p->playback->suspend(now);
+            for (auto& p : outputs)
+                if (p->playback) p->playback->suspend(now);
         }
         if (opts.seconds && now - started >= std::chrono::seconds(opts.seconds)) break;
         if (rt.tray && rt.tray->action) {
@@ -1536,7 +1537,10 @@ inline int entry(int argc, wchar_t** argv) {
         for (auto& p : config.outputs) p.playlist = swmulti::migrate_playlist(p.settings, o.config);
         config.defaults.shader.clear();
         config.defaults.parameters.clear();
-        for (auto& p : config.outputs) { p.settings.shader.clear(); p.settings.parameters.clear(); }
+        for (auto& p : config.outputs) {
+            p.settings.shader.clear();
+            p.settings.parameters.clear();
+        }
     }
     swmulti::validate(config);
     if (o.save || o.print) {

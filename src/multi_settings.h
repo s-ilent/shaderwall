@@ -170,8 +170,10 @@ inline toml::table desktop_fields(const swsettings::Settings& s) {
     return fields;
 }
 inline bool same_render_settings(swsettings::Settings a, swsettings::Settings b) {
-    a.shader.clear(); b.shader.clear();
-    a.parameters.clear(); b.parameters.clear();
+    a.shader.clear();
+    b.shader.clear();
+    a.parameters.clear();
+    b.parameters.clear();
     return swsettings::same(a, b);
 }
 inline std::string serialize(const Config& c) {

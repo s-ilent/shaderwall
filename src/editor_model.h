@@ -74,7 +74,8 @@ inline void validate_paths(const Config& c, const fs::path&, const fs::path& exe
     if (c.all) check(c.defaultPlaylist, committed ? &committed->defaultPlaylist : nullptr, c.defaults.hdr);
     for (const auto& p : c.outputs) {
         const auto index = committed ? find(*committed, p.settings.monitor) : -1;
-        const auto* prior = index >= 0 ? &committed->outputs[static_cast<size_t>(index)].playlist : committed && committed->all ? &committed->defaultPlaylist : nullptr;
+        const auto* prior = index >= 0 ? &committed->outputs[static_cast<size_t>(index)].playlist : committed && committed->all ? &committed->defaultPlaylist
+                                                                                                                                : nullptr;
         check(p.playlist, prior, p.settings.hdr);
     }
 }

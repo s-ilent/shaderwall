@@ -271,8 +271,10 @@ class Session {
     }
     bool cancel(uint64_t token, Clock::time_point now) {
         if (inFlight != token) return false;
-        if (policy.requested()) policy.cancel(now);
-        else if (policy.active()) policy.restart(*policy.active(), now);
+        if (policy.requested())
+            policy.cancel(now);
+        else if (policy.active())
+            policy.restart(*policy.active(), now);
         inFlight.reset();
         return true;
     }

@@ -25,7 +25,7 @@
     X(IDS_TRAY_PREVIOUS, 4009, "Previous wallpaper")                                                \
     X(IDS_TRAY_NEXT, 4010, "Next wallpaper")                                                        \
     X(IDS_TRAY_PAUSE_CYCLING, 4011, "Pause wallpaper rotation")                                     \
-    X(IDS_TRAY_PLAYBACK_DISPLAY, 4012, "Wallpaper playback by display")                           \
+    X(IDS_TRAY_PLAYBACK_DISPLAY, 4012, "Wallpaper playback by display")                             \
     X(IDS_SAVER_CAPTION, 4021, "ShaderWall screensaver")                                            \
     X(IDS_SAVER_SHADER_LABEL, 4022, "Shader (blank = built-in):")                                   \
     X(IDS_SAVER_BROWSE, 4023, "Browse...")                                                          \

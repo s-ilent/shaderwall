@@ -105,7 +105,10 @@ class Tray {
                     AppendMenuW(commands, MF_STRING | (item.cyclingPaused ? MF_CHECKED : 0), base + 2, swnative::text(swnative::IDS_TRAY_PAUSE_CYCLING).c_str());
                     auto label = item.name;
                     size_t pos = 0;
-                    while ((pos = label.find(L'&', pos)) != std::wstring::npos) { label.insert(pos, L"&"); pos += 2; }
+                    while ((pos = label.find(L'&', pos)) != std::wstring::npos) {
+                        label.insert(pos, L"&");
+                        pos += 2;
+                    }
                     if (!AppendMenuW(displayMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(commands), label.c_str())) DestroyMenu(commands);
                 }
                 if (!GetMenuItemCount(displayMenu) || !AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(displayMenu), swnative::text(swnative::IDS_TRAY_PLAYBACK_DISPLAY).c_str())) DestroyMenu(displayMenu);

@@ -25,6 +25,7 @@ class Policy {
     Clock::duration remaining{};
     std::optional<Clock::time_point> last;
     bool wasEligible = false, manual = false, backwards = false;
+    bool republish = false;
 
     bool valid(size_t index) const { return index < durations.size(); }
     bool candidate(size_t i) const { return i != current && allowed[i] && !failed[i]; }
@@ -114,10 +115,54 @@ public:
     }
     std::optional<size_t> active() const { return current; }
     std::optional<size_t> requested() const { return pending; }
+    // True once when an occurrence was restarted because its appearance changed.
+    // The host republishes that occurrence; the ordinary chooser is not consulted,
+    // because an appearance edit is not a request to pick a different entry.
+    bool take_republish() {
+        const bool due = republish;
+        republish = false;
+        return due;
+    }
+    // Restart the active occurrence after its appearance changed without changing
+    // which occurrence is active. The deadline is due immediately: the host still
+    // has to publish the new appearance, and the fresh interval starts when that
+    // publication succeeds.
+    void restart(size_t index, Clock::time_point now) {
+        if (!valid(index)) throw std::out_of_range("Invalid playback index");
+        if (pending) throw std::logic_error("Cannot restart pending playback");
+        current = index;
+        remaining = Clock::duration::zero();
+        visited[index] = true;
+        last = now;
+        wasEligible = false;
+        manual = false;
+        backwards = false;
+        republish = true;
+    }
     // Includes explicit retry after all candidates failed. No automatic retry
     // loop: the controller may call this on a relevant source/profile change.
     void retry() { std::fill(failed.begin(), failed.end(), false); }
     void retry(size_t index) { if (!valid(index)) throw std::out_of_range("Invalid playback index"); failed[index] = false; }
+    // A republished appearance that could not be shown quarantines the occurrence,
+    // exactly as a rejected switch would. The host keeps the last good output.
+    void fail_active(Clock::time_point now) {
+        if (current) failed[*current] = true;
+        last = now;
+        wasEligible = false;
+        republish = false;
+        remaining = Clock::duration::zero();
+    }
+    // A restarted occurrence published successfully: the fresh interval starts now.
+    // There is no chooser request to satisfy, so this is not complete().
+    void republished(Clock::time_point now) {
+        republish = false;
+        // Set the start point and the full interval together. Leaving remaining at
+        // zero and relying on the next observe would charge the publication gap
+        // against the new appearance.
+        last = now;
+        wasEligible = true;
+        remaining = current ? durations[*current] : Clock::duration::zero();
+    }
     void set_allowed(const std::vector<bool>& mask, Clock::time_point now) {
         if (mask.size() != durations.size() || pending) throw std::logic_error("Invalid or pending eligibility update");
         account(now, wasEligible);
@@ -187,8 +232,7 @@ public:
         previousPosition.reset();
     }
     // A cancelled request is neither a publication nor a failed asset.
-    void cancel(Clock::time_point now) {
-        if (!pending) throw std::logic_error("No pending playback request");
+    void cancel(Clock::time_point now) {        if (!pending) throw std::logic_error("No pending playback request");
         pending.reset();
         previousPosition.reset();
         last = now;

@@ -126,6 +126,10 @@ class Session {
     uint64_t sequence = 0;
     bool cyclingPaused = false;
     bool lastEligible = false;
+    // Whether the last poll considered this output eligible for cycling. The edit
+    // path charges elapsed time only when it was, so a suspended output does not
+    // accrue interval while it is not rendering.
+    bool playbackEligible = false;
     static Playlist checked(Playlist p) { validate(p); return p; }
     void update_mask(CivilMinute civil, Clock::time_point now) {
         if (observed && same(*observed, civil)) return;
@@ -136,21 +140,41 @@ class Session {
     }
 public:
     explicit Session(Playlist p, unsigned seed) : playlist(checked(std::move(p))), policy(durations(playlist), playlist.order, seed) {}
+    // Occurrence identity is the entry ID. Appearance is not: editing the active
+    // occurrence's wallpaper, preset or local parameters must keep it active and
+    // re-publish it, rather than dropping the live selection and letting the
+    // ordinary chooser pick whatever happens to come next. Only a removed ID
+    // leaves the session without an active occurrence.
     void configure(Playlist next, Clock::time_point now) {
         validate(next);
         if (inFlight) throw std::logic_error("Drain pending playback switch before editing playlist");
         if (same(playlist, next)) return;
         std::vector<std::optional<size_t>> mapping;
-        for (const auto& old : playlist.items) {
-            auto index = find(next, old.id);
-            if (index && !same_appearance(old, next.items[*index])) index.reset();
-            mapping.push_back(index);
-        }
+        for (const auto& old : playlist.items) mapping.push_back(find(next, old.id));
+        // A duration-only edit is not an appearance change: the timer keeps its
+        // elapsed eligible time and only its length moves. Comparing the appearance
+        // (not the whole entry) is what keeps those two cases apart.
+        const bool appearanceChanged = policy.active() && mapping[*policy.active()] &&
+            !same_appearance(playlist.items[*policy.active()], next.items[*mapping[*policy.active()]]);
+        // Remap before touching anything else: it reads the elapsed time of the old
+        // timer to carry it onto the same occurrence in the new list. Charge the
+        // time since the last observation first, because the timer is only updated
+        // when the host polls and the edit arrives between polls.
+        policy.observe(now, policy.active() && playbackEligible);
         policy = policy.remapped(durations(next), next.order, mapping, now);
         playlist = std::move(next);
         observed.reset();
         mask.clear();
-    }
+        // A changed appearance invalidates the timer, not the occurrence. The host
+        // re-resolves and republishes the same entry, and the new duration starts
+        // from now rather than inheriting elapsed time from a different
+        // appearance. Quarantine is cleared because the failure belonged to the
+        // previous appearance.
+        if (appearanceChanged) {
+            auto index = *policy.active();
+            policy.retry(index);
+            policy.restart(index, now);
+        }    }
     const Entry* active() const { return policy.active() ? &playlist.items[*policy.active()] : nullptr; }
     size_t eligible_count() const { return static_cast<size_t>(std::count(mask.begin(), mask.end(), true)); }
     bool active_eligible() const { return policy.active() && *policy.active() < mask.size() && mask[*policy.active()]; }
@@ -173,7 +197,19 @@ public:
         if (inFlight) return {}; // host must drain before changing eligibility
         if (!outputEligible || editing) suspend(now);
         update_mask(civil, now);
-        lastEligible = outputEligible && !editing && !cyclingPaused;
+        lastEligible = playbackEligible = outputEligible && !editing && !cyclingPaused;
+        // An appearance edit on the active occurrence republishes that occurrence
+        // rather than consulting the chooser, which would otherwise be free to
+        // return a different entry and jump away from what the user just edited.
+        if (policy.take_republish() && lastEligible && policy.active()) {
+            if (sequence == std::numeric_limits<uint64_t>::max()) throw std::overflow_error("Playback request ID exhausted");
+            // Account for the eligible interval now rather than leaving it to
+            // policy.poll(), which this branch bypasses. Without this the session
+            // would have no deadline after the republication completes.
+            policy.observe(now, true);
+            inFlight = ++sequence;
+            return Request{*inFlight, playlist.items[*policy.active()]};
+        }
         auto index = policy.poll(now, outputEligible && !editing, cyclingPaused);
         if (!index) return {};
         if (sequence == std::numeric_limits<uint64_t>::max()) { policy.cancel(now); throw std::overflow_error("Playback request ID exhausted"); }
@@ -182,7 +218,12 @@ public:
     }
     bool complete(uint64_t token, bool published, Clock::time_point now) {
         if (inFlight != token) return false;
-        policy.complete(*policy.requested(), published, now);
+        // A republish of a restarted occurrence has no pending chooser request: the
+        // occurrence was already active, and this publication only repeats it with
+        // the new appearance. A failure still quarantines it.
+        if (auto requested = policy.requested()) policy.complete(*requested, published, now);
+        else if (published) policy.republished(now);
+        else policy.fail_active(now);
         inFlight.reset();
         return true;
     }

@@ -70,8 +70,39 @@ int main() {
     v.next(); r=v.poll(t+1h,{0,60},true); CHECK(r&&r->entry.id=="c"); CHECK(v.complete(r->token,true,t+1h));
     CHECK(v.can_previous()); v.previous(); CHECK(!v.poll(t+1h+1s,{0,60},true,true)); r=v.poll(t+1h+2s,{0,60},true); CHECK(r&&r->entry.id=="a"); CHECK(v.complete(r->token,true,t+1h+2s));
     v.set_paused(false,t+1h+3s); CHECK(!v.poll(t+1h+3s,{0,60},true)); CHECK(v.deadline()==t+1h+43s);
-    edit.items[0].parameters={{"gain",.7f}}; v.configure(edit,t+1h+4s); CHECK(!v.active()); r=v.poll(t+1h+4s,{0,60},true); CHECK(r&&r->entry.id=="a"&&r->entry.parameters==edit.items[0].parameters);
+    edit.items[0].parameters={{"gain",.7f}}; v.configure(edit,t+1h+4s); CHECK(v.active()&&v.active()->id=="a"); r=v.poll(t+1h+4s,{0,60},true); CHECK(r&&r->entry.id=="a"&&r->entry.parameters==edit.items[0].parameters);
     bool busy=false; try{v.configure(q,t+1h+4s);}catch(const std::logic_error&){busy=true;} CHECK(busy); CHECK(v.complete(r->token,true,t+1h+4s));
+    // Editing the active occurrence must reactivate it, not jump to an unrelated
+    // entry. Occurrence identity (the entry ID) is separate from appearance.
+    {
+        Playlist e{Order::Sequential,30s,{entry("a","bundled:aurora"),entry("b","bundled:paper"),entry("c","bundled:horizon")}};
+        Session x(e,7); auto r0=x.poll(t,{0,0},true); CHECK(r0&&r0->entry.id=="a"); CHECK(x.complete(r0->token,true,t));
+        CHECK(x.deadline()==t+30s);
+        // A preset change on the active occurrence keeps it active and restarts its
+        // deadline, because the timer described the previous appearance.
+        auto presetEdit=e; presetEdit.items[0].selection.preset={swselection::PresetKind::Authored,"Boreal"};
+        x.configure(presetEdit,t+10s);
+        CHECK(x.active()&&x.active()->id=="a"); CHECK(x.active()->selection.preset.key=="Boreal");
+        auto r1=x.poll(t+10s,{0,0},true); CHECK(r1&&r1->entry.id=="a"); CHECK(x.complete(r1->token,true,t+10s));
+        CHECK(x.deadline()==t+40s);
+        // A duration-only edit preserves elapsed time instead of restarting it.
+        auto durationEdit=presetEdit; durationEdit.items[0].duration=40s;
+        x.configure(durationEdit,t+15s); CHECK(x.active()&&x.active()->id=="a");
+        // The timer is charged on the poll, as it is in the real loop. Five seconds
+        // have elapsed since the republication, so the longer interval keeps 35 of
+        // its 40 seconds rather than restarting or expiring.
+        CHECK(!x.poll(t+15s,{0,0},true)); CHECK(x.deadline()==t+50s);
+        // Editing an inactive occurrence leaves the active one untouched.
+        auto otherEdit=durationEdit; otherEdit.items[1].selection.preset={swselection::PresetKind::Authored,"Boreal"};
+        // A configure clears the civil-time observation, so the deadline is only
+        // meaningful again after the next poll, exactly as in the runtime loop.
+        x.configure(otherEdit,t+16s); CHECK(x.active()&&x.active()->id=="a");
+        CHECK(!x.poll(t+16s,{0,0},true)); CHECK(x.deadline()==t+50s);
+        // Removing the active occurrence is the only edit that leaves no active
+        // entry; it must not silently promote a neighbour without a poll.
+        auto removed=durationEdit; removed.items.erase(removed.items.begin());
+        x.configure(removed,t+17s); CHECK(!x.active());
+    }
     // Overlapping rules admit ordinary sequential/shuffle alternatives, not priorities.
     Playlist overlap{Order::Sequential,10s,{entry("a","bundled:aurora",day),entry("b","bundled:paper",{127,TimeRange{600,1200}}),entry("c","bundled:horizon",night)}};
     Session w(overlap,5); r=w.poll(t,{0,600},true); CHECK(r&&r->entry.id=="a"); CHECK(w.complete(r->token,true,t));

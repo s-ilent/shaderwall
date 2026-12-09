@@ -1720,23 +1720,23 @@ struct Editor {
     }
 
     void general() {
-        const std::string application = loc.tr("Application");
+        const std::string application = loc.tri("section.application", "Application");
         swui::section(application.c_str());
         poll_startup();
         bool enabled = startupRegistered.value_or(false);
-        const std::string reason = custom           ? loc.tr("Start at sign-in uses the default profile.")
-            : !startupRegistered                    ? loc.tr("Windows startup registration could not be read.")
-            : !enabled && !original                 ? loc.tr("Apply the default profile before enabling start at sign-in.")
-            : !enabled && !startupLauncherAvailable ? loc.tr("The ShaderWall startup launcher is missing.")
+        const std::string reason = custom           ? loc.tri("app.startup.default-profile", "Start at sign-in uses the default profile.")
+            : !startupRegistered                    ? loc.tri("app.startup.unreadable", "Windows startup registration could not be read.")
+            : !enabled && !original                 ? loc.tri("app.startup.apply-first", "Apply the default profile before enabling start at sign-in.")
+            : !enabled && !startupLauncherAvailable ? loc.tri("app.startup.launcher-missing", "The ShaderWall startup launcher is missing.")
                                                     : std::string{};
-        const std::string startupLabel = loc.tr("Start at sign-in");
-        const std::string startupHelp = loc.tr("Automatically start ShaderWall when you sign in to Windows.");
+        const std::string startupLabel = loc.tri("app.start-at-signin", "Start at sign-in");
+        const std::string startupHelp = loc.tri("app.start-at-signin.help", "Automatically start ShaderWall when you sign in to Windows.");
         // The picker lists the installed manifest, so an entry only ever names a
         // catalogue that exists. Follow Windows resolves through the OS interface
         // language at a frame boundary; English always works without a file.
-        const std::string systemEntry = loc.tr("Follow Windows") + " · " + swlang::resolve(swlang::system_tag, languages, swlocale::system_languages());
-        const std::string languageLabel = loc.tr("Language");
-        const std::string languageHelp = loc.tr("Choose the language of the settings interface. A language appears once its translation is installed.");
+        const std::string systemEntry = loc.tri("language.follow-system", "Follow Windows") + " · " + swlang::resolve(swlang::system_tag, languages, swlocale::system_languages());
+        const std::string languageLabel = loc.tri("language.label", "Language");
+        const std::string languageHelp = loc.tri("language.help", "Choose the language of the settings interface. A language appears once its translation is installed.");
         std::vector<std::string> languageValues{swlang::system_tag}, languageNames{systemEntry};
         for (const auto& tag : languages) {
             languageValues.push_back(tag);
@@ -1771,21 +1771,21 @@ struct Editor {
         // callbacks that run after the event that created them, so a temporary
         // would dangle. Widget identity comes from the ### id or the Field id, not
         // from the displayed text, so a translation cannot rename a widget.
-        const std::string displaysHeading = loc.tr("Displays");
+        const std::string displaysHeading = loc.tri("section.displays", "Displays");
         swui::section(displaysHeading.c_str());
         bool all = draft.all;
-        const std::string manageLabel = loc.tr("Manage all displays");
-        const std::string manageHelp = loc.tr("Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.");
+        const std::string manageLabel = loc.tri("displays.manage-all", "Manage all displays");
+        const std::string manageHelp = loc.tri("displays.manage-all.help", "Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.");
         swui::form("mode", {swui::toggle({manageLabel.c_str(), "displays.manage-all"}, all, manageHelp.c_str())});
         if (all != draft.all) action([&] {auto next=draft;next.all=all;swmulti::validate(next);draft=std::move(next); });
-        const std::string refreshLabel = loc.label("displays.refresh", "Refresh displays"), refreshHelp = loc.tr("Detect connected displays again without restarting ShaderWall.");
+        const std::string refreshLabel = loc.label("displays.refresh", "Refresh displays"), refreshHelp = loc.tri("displays.refresh.help", "Detect connected displays again without restarting ShaderWall.");
         swui::row({swui::button(refreshLabel.c_str(), [&] { refreshRequested = true; }, true, nullptr, refreshHelp.c_str())});
-        const std::string defaultsLabel = loc.label("displays.defaults", "Defaults for new displays"), defaultsHelp = loc.tr("Settings inherited by displays without an individual configuration.");
+        const std::string defaultsLabel = loc.label("displays.defaults", "Defaults for new displays"), defaultsHelp = loc.tri("displays.defaults.help", "Settings inherited by displays without an individual configuration.");
         const bool defaults = swui::disclosure(defaultsLabel.c_str());
         swui::help_tip(defaultsHelp.c_str());
         if (defaults) monitor_settings(draft.defaults, -1);
         // TRANSLATORS: A saved set of settings, not a user account.
-        const std::string profileHeading = loc.tr("Profile");
+        const std::string profileHeading = loc.tri("section.profile", "Profile");
         swui::section(profileHeading.c_str());
         const auto configText = swutf8::path(config);
         ImGui::TextWrapped("%s", configText.c_str());
@@ -1797,11 +1797,11 @@ struct Editor {
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::TextWrapped("%s %s", draft.outputs[i].name.c_str(), disconnected.c_str());
-                const std::string removeLabel = loc.label("profile.remove", "Remove"), removeHelp = loc.tr("Remove this disconnected display's saved configuration.");
+                const std::string removeLabel = loc.label("profile.remove", "Remove"), removeHelp = loc.tri("profile.remove.help", "Remove this disconnected display's saved configuration.");
                 const bool remove = ImGui::Button(removeLabel.c_str());
                 swui::help_tip(removeHelp.c_str());
                 if (remove) {
-                    const std::string removeSummary = loc.tr("Could not remove display configuration.");
+                    const std::string removeSummary = loc.tri("error.remove.display-config", "Could not remove display configuration.");
                     action([&] { sweditor::remove(draft, i); }, removeSummary.c_str());
                     ImGui::PopID();
                     break;
@@ -1944,15 +1944,15 @@ struct Editor {
     std::vector<swui::Page> build_pages() const {
         std::vector<swui::Page> pages;
         pages.reserve(displays.size() + 5);
-        pages.push_back({"general", loc.tr("General")});
-        pages.push_back({"library", loc.tr("Library")});
-        pages.push_back({"screensaver", loc.tr("Screensaver")});
+        pages.push_back({"general", loc.tri("nav.general", "General")});
+        pages.push_back({"library", loc.tri("nav.library", "Library")});
+        pages.push_back({"screensaver", loc.tri("nav.screensaver", "Screensaver")});
         for (size_t i = 0; i < displays.size(); ++i) {
             auto id = utf8(displays[i].id.empty() ? displays[i].name : displays[i].id);
-            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + swutf8::bytes(u8" × ") + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz), loc.tr("Displays"), "group-displays"});
+            pages.push_back({id, i < descriptions.size() && !descriptions[i].empty() ? descriptions[i] : utf8(displays[i].name), std::to_string(displays[i].area.right - displays[i].area.left) + swutf8::bytes(u8" × ") + std::to_string(displays[i].area.bottom - displays[i].area.top) + swrefresh::suffix(displays[i].refreshHz), loc.tri("nav.displays", "Displays"), "group-displays"});
         }
-        if (appearance_enabled()) pages.push_back({"appearance", loc.tr("Appearance"), {}, loc.tr("Settings"), "group-settings"});
-        pages.push_back({"diagnostics", loc.tr("Diagnostics"), {}, loc.tr("Utilities"), "group-utilities"});
+        if (appearance_enabled()) pages.push_back({"appearance", loc.tri("nav.appearance", "Appearance"), {}, loc.tri("nav.settings", "Settings"), "group-settings"});
+        pages.push_back({"diagnostics", loc.tri("nav.diagnostics", "Diagnostics"), {}, loc.tri("nav.utilities", "Utilities"), "group-utilities"});
         return pages;
     }
     // The display pages occupy [first_display, first_display + display_count).

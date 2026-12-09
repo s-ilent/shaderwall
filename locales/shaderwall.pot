@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:04+1030\n"
+"POT-Creation-Date: 2026-12-09 23:09+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -27,16 +27,7 @@ msgid_plural "Adopted {} bundled wallpapers from the installed version."
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "Appearance"
-msgstr ""
-
-msgid "Application"
-msgstr ""
-
 msgid "Apply"
-msgstr ""
-
-msgid "Apply the default profile before enabling start at sign-in."
 msgstr ""
 
 msgid "Ask the running ShaderWall instance to reload the saved profile."
@@ -48,21 +39,7 @@ msgstr ""
 msgid "Automatic"
 msgstr ""
 
-msgid ""
-"Automatically manage every connected display, including newly connected "
-"displays. When disabled, only displays configured in this profile are "
-"managed."
-msgstr ""
-
-msgid "Automatically start ShaderWall when you sign in to Windows."
-msgstr ""
-
 msgid "CPU draw-start interval"
-msgstr ""
-
-msgid ""
-"Choose the language of the settings interface. A language appears once its "
-"translation is installed."
 msgstr ""
 
 msgid "Clear the recorded measurements in this window."
@@ -87,15 +64,6 @@ msgid ""
 "will ask for elevation."
 msgstr ""
 
-msgid "Could not remove display configuration."
-msgstr ""
-
-msgid "Detect connected displays again without restarting ShaderWall."
-msgstr ""
-
-msgid "Diagnostics"
-msgstr ""
-
 msgid "Direct3D 11"
 msgstr ""
 
@@ -109,9 +77,6 @@ msgid "Disconnected"
 msgstr ""
 
 msgid "Display off"
-msgstr ""
-
-msgid "Displays"
 msgstr ""
 
 msgid "Encoding"
@@ -132,24 +97,12 @@ msgstr ""
 msgid "GPU execution time"
 msgstr ""
 
-msgid "General"
-msgstr ""
-
 msgid "Global pause"
-msgstr ""
-
-msgid "Language"
-msgstr ""
-
-msgid "Library"
 msgstr ""
 
 msgid ""
 "Make ShaderWall the screen saver Windows launches when idle. No elevation is "
 "needed."
-msgstr ""
-
-msgid "Manage all displays"
 msgstr ""
 
 msgid "Manual pause"
@@ -204,10 +157,6 @@ msgstr ""
 msgid "Presets"
 msgstr ""
 
-#. TRANSLATORS: A saved set of settings, not a user account.
-msgid "Profile"
-msgstr ""
-
 msgid "Read the latest session log entries."
 msgstr ""
 
@@ -217,9 +166,6 @@ msgstr ""
 msgid ""
 "Registered and working. Add it to the Screen Saver list to select it from "
 "Windows Settings."
-msgstr ""
-
-msgid "Remove this disconnected display's saved configuration."
 msgstr ""
 
 msgid "Rendering"
@@ -260,9 +206,6 @@ msgstr ""
 msgid "Saved parameters are incompatible with this shader."
 msgstr ""
 
-msgid "Screensaver"
-msgstr ""
-
 msgid "Select a wallpaper."
 msgstr ""
 
@@ -272,28 +215,13 @@ msgstr ""
 msgid "Session log"
 msgstr ""
 
-msgid "Settings"
-msgstr ""
-
-msgid "Settings inherited by displays without an individual configuration."
-msgstr ""
-
 msgid "Shader parameters"
-msgstr ""
-
-msgid "Start at sign-in"
-msgstr ""
-
-msgid "Start at sign-in uses the default profile."
 msgstr ""
 
 msgid "Static"
 msgstr ""
 
 msgid "Target"
-msgstr ""
-
-msgid "The ShaderWall startup launcher is missing."
 msgstr ""
 
 msgid "The colour encoding expected from the shader."
@@ -331,9 +259,6 @@ msgstr ""
 msgid "Unknown"
 msgstr ""
 
-msgid "Utilities"
-msgstr ""
-
 msgid "Waiting for samples..."
 msgstr ""
 
@@ -352,7 +277,28 @@ msgstr ""
 msgid "Windows is not launching ShaderWall as the screen saver."
 msgstr ""
 
-msgid "Windows startup registration could not be read."
+#. English: Start at sign-in
+msgid "app.start-at-signin"
+msgstr ""
+
+#. English: Automatically start ShaderWall when you sign in to Windows.
+msgid "app.start-at-signin.help"
+msgstr ""
+
+#. English: Apply the default profile before enabling start at sign-in.
+msgid "app.startup.apply-first"
+msgstr ""
+
+#. English: Start at sign-in uses the default profile.
+msgid "app.startup.default-profile"
+msgstr ""
+
+#. English: The ShaderWall startup launcher is missing.
+msgid "app.startup.launcher-missing"
+msgstr ""
+
+#. English: Windows startup registration could not be read.
+msgid "app.startup.unreadable"
 msgstr ""
 
 #. English: Accent colour
@@ -593,8 +539,24 @@ msgstr ""
 msgid "displays.defaults"
 msgstr ""
 
+#. English: Settings inherited by displays without an individual configuration.
+msgid "displays.defaults.help"
+msgstr ""
+
+#. English: Manage all displays
+msgid "displays.manage-all"
+msgstr ""
+
+#. English: Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.
+msgid "displays.manage-all.help"
+msgstr ""
+
 #. English: Refresh displays
 msgid "displays.refresh"
+msgstr ""
+
+#. English: Detect connected displays again without restarting ShaderWall.
+msgid "displays.refresh.help"
 msgstr ""
 
 #. English: Could not add the screensaver to the Windows list.
@@ -659,6 +621,10 @@ msgstr ""
 
 #. English: Could not register the screensaver.
 msgid "error.register.screensaver"
+msgstr ""
+
+#. English: Could not remove display configuration.
+msgid "error.remove.display-config"
 msgstr ""
 
 #. English: Could not request an update.
@@ -767,6 +733,18 @@ msgstr ""
 
 #. English: Add the wallpaper to the Library.
 msgid "import.start.help"
+msgstr ""
+
+#. English: Follow Windows
+msgid "language.follow-system"
+msgstr ""
+
+#. English: Choose the language of the settings interface. A language appears once its translation is installed.
+msgid "language.help"
+msgstr ""
+
+#. English: Language
+msgid "language.label"
 msgstr ""
 
 #. English: Adopt updated bundled wallpapers
@@ -879,6 +857,38 @@ msgstr ""
 msgid "ms/frame"
 msgstr ""
 
+#. English: Appearance
+msgid "nav.appearance"
+msgstr ""
+
+#. English: Diagnostics
+msgid "nav.diagnostics"
+msgstr ""
+
+#. English: Displays
+msgid "nav.displays"
+msgstr ""
+
+#. English: General
+msgid "nav.general"
+msgstr ""
+
+#. English: Library
+msgid "nav.library"
+msgstr ""
+
+#. English: Screensaver
+msgid "nav.screensaver"
+msgstr ""
+
+#. English: Settings
+msgid "nav.settings"
+msgstr ""
+
+#. English: Utilities
+msgid "nav.utilities"
+msgstr ""
+
 #. English: Details
 msgid "parameter-error"
 msgstr ""
@@ -946,6 +956,10 @@ msgstr ""
 
 #. English: Remove
 msgid "profile.remove"
+msgstr ""
+
+#. English: Remove this disconnected display's saved configuration.
+msgid "profile.remove.help"
 msgstr ""
 
 #. English: Add to Screen Saver list
@@ -1018,6 +1032,19 @@ msgstr ""
 
 #. English: Use as Windows screensaver
 msgid "saver.use"
+msgstr ""
+
+#. English: Application
+msgid "section.application"
+msgstr ""
+
+#. English: Displays
+msgid "section.displays"
+msgstr ""
+
+#. English: Profile
+#. TRANSLATORS: A saved set of settings, not a user account.
+msgid "section.profile"
 msgstr ""
 
 #. English: Browse shader file...

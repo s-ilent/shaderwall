@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-08 09:31+1030\n"
+"POT-Creation-Date: 2026-12-09 11:38+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -15,15 +15,17 @@ msgctxt "display state"
 msgid "(disconnected)"
 msgstr ""
 
-
 msgid "Accent colour"
 msgstr ""
 
 msgid "Adaptive resolution"
 msgstr ""
 
-msgid "Added "
-msgstr ""
+#, c++-format
+msgid "Added {} bundled wallpaper to the library."
+msgid_plural "Added {} bundled wallpapers to the library."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Additional applications"
 msgstr ""
@@ -31,12 +33,14 @@ msgstr ""
 msgid "Adopt updated bundled wallpapers"
 msgstr ""
 
-msgid "Adopted "
-msgstr ""
+#, c++-format
+msgid "Adopted {} bundled wallpaper from the installed version."
+msgid_plural "Adopted {} bundled wallpapers from the installed version."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "All files"
 msgstr ""
-
 
 msgid "All monitors. Trusted HLSL, DXBC or SWP files only. Preview is SDR."
 msgstr ""
@@ -371,6 +375,9 @@ msgstr ""
 msgid "Render scale (%)"
 msgstr ""
 
+msgid "Renderer"
+msgstr ""
+
 msgid "Rendering"
 msgstr ""
 
@@ -515,6 +522,12 @@ msgstr ""
 
 msgid "Windows startup registration could not be read."
 msgstr ""
+
+#, c++-format
+msgid "{} matched a previous release."
+msgid_plural "{} matched previous releases."
+msgstr[0] ""
+msgstr[1] ""
 
 #, c++-format
 msgid "{} thumbnail failed. Refresh to retry."

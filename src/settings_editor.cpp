@@ -884,7 +884,7 @@ struct Editor {
             swsettings::atomic_save_bytes(marker, markerText);
         }
         if (added || failed) {
-            status = tr("Added ") + std::to_string(added) + " bundled wallpapers to the library.";
+            status = nformat(added, "Added {} bundled wallpaper to the library.", "Added {} bundled wallpapers to the library.", added);
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
@@ -922,10 +922,10 @@ struct Editor {
                     galleryCache.clear();
                     release_preview();
                 }
-                status = tr("Adopted ") + std::to_string(adopted) + " bundled wallpaper" + (adopted == 1 ? "" : "s") + " from the installed version.";
+                status = nformat(adopted, "Adopted {} bundled wallpaper from the installed version.", "Adopted {} bundled wallpapers from the installed version.", adopted);
                 // Say when a copy matched an earlier release rather than the
                 // installed one, because that is the case a user cannot verify.
-                if (historical) status += " " + std::to_string(historical) + (historical == 1 ? " matched a previous release." : " matched previous releases.");
+                if (historical) status += std::string(" ") + nformat(historical, "{} matched a previous release.", "{} matched previous releases.", historical);
                 if (!firstError.empty()) status += " " + firstError;
             },
             tr("Could not adopt bundled wallpapers."));

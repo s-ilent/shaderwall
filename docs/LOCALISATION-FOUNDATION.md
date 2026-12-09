@@ -45,6 +45,12 @@ are validated by `msgfmt --check-format` against the `msgid`, so an ID as the
 key would switch that check off. `trn`, `trcn`, `nformat` and `format` stay
 English-keyed unless the checker learns to follow an ID.
 
+Text chosen at runtime from a table also keeps the English key with `N_`.
+`xgettext` extracts an ID only when it is a literal argument of the keyword
+call, and an ID returned by a model function is invisible to it. The state
+names in `diagnostic_model.h` are the current example: they are marked with
+`N_` and translated at the display site.
+
 For a message that is ID-keyed and carries `std::format` placeholders, `verify`
 compares each translation with the English reference instead: the placeholder
 count must match and an explicit argument number or name must be the same.

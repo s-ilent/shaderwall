@@ -1321,8 +1321,8 @@ struct Editor {
         swui::form("diagnostic-timing", {swui::toggle(fl("diag.collect-timing", "Collect GPU timing"), diagnosticCollect, tri("diag.collect-timing.help", "Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead."))});
         if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
-            ImGui::TextDisabled("%s", tr(!diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
-                                                                                                            : "Waiting for samples..."));
+            ImGui::TextDisabled("%s", !diagnosticCollect ? tri("diag.collection-disabled", "Collection disabled") : diagnosticLeaseActive ? tri("diag.collecting", "Collecting")
+                                                                                                                                                     : tri("diag.waiting", "Waiting for samples..."));
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette, loc);
         } else
             ImGui::TextWrapped("%s", tri("diag.no-measurements", "No recent measurements available."));

@@ -171,6 +171,6 @@ struct Localisation {
         return result.empty() ? std::string(english) : result;
     }
     std::string trc(std::string_view context, std::string_view english) const { return catalog.trc(context, english); }
-    std::string label(std::string_view english, std::string_view id) const { return catalog.label(english, id); }
+    std::string label(std::string_view id, std::string_view english) const { return catalog.label(id, english); }
 };
 }

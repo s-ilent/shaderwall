@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     assert(ru.trn(11, "wallpaper", "wallpapers") == "обои-много");
     assert(ru.trn(21, "wallpaper", "wallpapers") == "обои-одни");
     assert(ru.trcn("gallery", 2, "item", "items") == "элемента");
-    assert(ja.label("Apply", "apply") == "適用###apply");
+    assert(ja.label("apply", "Apply") == "適用###apply");
     const auto owned = ja.tr("Apply");
     ja = swlocale::Catalog{};
     assert(owned == "適用" && ja.tr("Apply") == "Apply");

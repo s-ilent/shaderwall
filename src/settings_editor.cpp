@@ -1778,9 +1778,9 @@ struct Editor {
         const std::string manageHelp = loc.tr("Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.");
         swui::form("mode", {swui::toggle({manageLabel.c_str(), "displays.manage-all"}, all, manageHelp.c_str())});
         if (all != draft.all) action([&] {auto next=draft;next.all=all;swmulti::validate(next);draft=std::move(next); });
-        const std::string refreshLabel = loc.label("Refresh displays", "displays.refresh"), refreshHelp = loc.tr("Detect connected displays again without restarting ShaderWall.");
+        const std::string refreshLabel = loc.label("displays.refresh", "Refresh displays"), refreshHelp = loc.tr("Detect connected displays again without restarting ShaderWall.");
         swui::row({swui::button(refreshLabel.c_str(), [&] { refreshRequested = true; }, true, nullptr, refreshHelp.c_str())});
-        const std::string defaultsLabel = loc.label("Defaults for new displays", "displays.defaults"), defaultsHelp = loc.tr("Settings inherited by displays without an individual configuration.");
+        const std::string defaultsLabel = loc.label("displays.defaults", "Defaults for new displays"), defaultsHelp = loc.tr("Settings inherited by displays without an individual configuration.");
         const bool defaults = swui::disclosure(defaultsLabel.c_str());
         swui::help_tip(defaultsHelp.c_str());
         if (defaults) monitor_settings(draft.defaults, -1);
@@ -1797,7 +1797,7 @@ struct Editor {
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::TextWrapped("%s %s", draft.outputs[i].name.c_str(), disconnected.c_str());
-                const std::string removeLabel = loc.label("Remove", "profile.remove"), removeHelp = loc.tr("Remove this disconnected display's saved configuration.");
+                const std::string removeLabel = loc.label("profile.remove", "Remove"), removeHelp = loc.tr("Remove this disconnected display's saved configuration.");
                 const bool remove = ImGui::Button(removeLabel.c_str());
                 swui::help_tip(removeHelp.c_str());
                 if (remove) {
@@ -2075,7 +2075,7 @@ struct Editor {
         // A Slot callback outlives the call that creates it, so every localised
         // string it captures is owned here for the whole frame. The ### id keeps
         // each command's identity unchanged across languages.
-        const std::string detailsWord = loc.label("Details", "footer.details"), revertWord = loc.label("Revert", "footer.revert"), applyWord = loc.label("Apply", "footer.apply");
+        const std::string detailsWord = loc.label("footer.details", "Details"), revertWord = loc.label("footer.revert", "Revert"), applyWord = loc.label("footer.apply", "Apply");
         const std::string revertHelp = loc.tr("Discard unsaved changes and restore saved settings.");
         const std::string applyHelp = desktop ? loc.tr("Save all desktop wallpaper settings, including changes made on other display pages.")
             : saver                           ? loc.tr("Save settings for the next time the screensaver starts.")

@@ -10,6 +10,9 @@ msgstr ""
 msgid "Apply"
 msgstr "適用"
 
+msgid "apply"
+msgstr "適用"
+
 msgid "wallpaper"
 msgid_plural "wallpapers"
 msgstr[0] "壁紙"

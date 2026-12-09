@@ -83,8 +83,9 @@ class Catalog {
             return std::string(fallback);
         }
     }
-    std::string label(std::string_view english, std::string_view id) const {
-        return stable_label(tr(english), english, id);
+    std::string label(std::string_view id, std::string_view english) const {
+        const auto translated = lookup(id);
+        return stable_label(translated.empty() ? english : std::string_view(translated), english, id);
     }
     std::string labelc(std::string_view context, std::string_view english, std::string_view id) const {
         return stable_label(trc(context, english), english, id);

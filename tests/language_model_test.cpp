@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     const std::string numeric = std::setlocale(LC_NUMERIC, nullptr);
     assert(loc.apply(install, "de") && loc.language == "de" && loc.error.empty());
     assert(loc.tr("Apply") == "Anwenden");
-    assert(loc.label("Apply", "apply") == "Anwenden###apply");
+    assert(loc.label("apply", "Apply") == "Anwenden###apply");
     assert(loc.apply(install, "ru") && loc.language == "ru");
     // The catalogue's own gettext formula decides the plural form: Russian needs
     // three, source English only two.

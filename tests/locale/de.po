@@ -10,6 +10,9 @@ msgstr ""
 msgid "Apply"
 msgstr "Anwenden"
 
+msgid "apply"
+msgstr "Anwenden"
+
 msgctxt "verb"
 msgid "Open"
 msgstr "Öffnen"

@@ -1519,8 +1519,7 @@ struct Editor {
             const auto* entry = swgallery::entry_for(library, item);
             if (!entry) return swgallery::Image{ImTextureID_Invalid, true};
             const bool configured = chosen >= 0 && library.at(static_cast<size_t>(chosen)).folder == entry->folder;
-            return hover_image(entry->payload, configured ? s.parameters : swparam::Overrides{}, !saver, lo, hi, swgallery::lookup(galleryCache, device, *entry), s.exposureEV);
-        });
+            return hover_image(entry->payload, configured ? s.parameters : swparam::Overrides{}, !saver, lo, hi, swgallery::lookup(galleryCache, device, *entry), s.exposureEV); }, tri("library.picker.search", "Search"), tri("library.picker.empty", "Nothing to choose from."), tri("library.picker.no-matches", "No matches."));
         if (selected >= 0 && selected != chosen) select_wallpaper(s, library.at(static_cast<size_t>(selected)), saver);
     }
 

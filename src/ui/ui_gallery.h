@@ -99,13 +99,13 @@ inline int grid_view(const ItemList& entries, const std::vector<std::size_t>& in
 }
 // A bounded inline picker, not a modal or a navigation destination.
 template <class Lookup>
-inline int picker(const ItemList& entries, std::string& filter, int selected, const swtheme::Palette& palette, Lookup&& lookup, const char* placeholder = "Search", const char* emptyHint = "Nothing to choose from.") {
+inline int picker(const ItemList& entries, std::string& filter, int selected, const swtheme::Palette& palette, Lookup&& lookup, const char* placeholder = "Search", const char* emptyHint = "Nothing to choose from.", const char* noMatches = "No matches.") {
     ImGui::PushID("inline-picker");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##search", placeholder, &filter);
     const auto indices = filtered(entries, filter);
     if (indices.empty()) {
-        swui::caption(entries.empty() ? emptyHint : "No matches.");
+        swui::caption(entries.empty() ? emptyHint : noMatches);
     } else {
         const auto& style = ImGui::GetStyle();
         // Always reserve a scrollbar gutter so the measured and drawn widths agree.

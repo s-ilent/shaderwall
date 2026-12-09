@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:55+1030\n"
+"POT-Creation-Date: 2026-12-10 00:09+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -742,6 +742,18 @@ msgstr ""
 
 #. English: No thumbnail
 msgid "library.no-thumbnail"
+msgstr ""
+
+#. English: Nothing to choose from.
+msgid "library.picker.empty"
+msgstr ""
+
+#. English: No matches.
+msgid "library.picker.no-matches"
+msgstr ""
+
+#. English: Search
+msgid "library.picker.search"
 msgstr ""
 
 #. English: Preparing thumbnails: {} of {}

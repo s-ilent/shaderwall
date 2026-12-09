@@ -6,14 +6,10 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:13+1030\n"
+"POT-Creation-Date: 2026-12-09 23:19+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-
-msgctxt "display state"
-msgid "(disconnected)"
-msgstr ""
 
 #, c++-format
 msgid "Added {} bundled wallpaper to the library."
@@ -479,6 +475,10 @@ msgstr ""
 #. English: Restore default
 #. TRANSLATORS: Resets this setting to its built-in value.
 msgid "display.restore-default"
+msgstr ""
+
+#. English: (disconnected)
+msgid "display.state.disconnected"
 msgstr ""
 
 #. English: Defaults for new displays

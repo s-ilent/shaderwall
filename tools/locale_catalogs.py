@@ -33,6 +33,8 @@ KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1'
 FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
 LOCATION = re.compile(rb'^#:')
+# A message key from the ID migration: lowercase words joined by dots.
+ID_SHAPE = re.compile(r'^[a-z0-9-]+(?:\.[a-z0-9-]+)+$')
 # Copy smells, from the UI review guide: a marketing verb or a decorative
 # emoji says nothing about what the control does.
 MARKETING = re.compile(r'\b(?:elevate|supercharge|unleash|streamline|empower|seamless|'
@@ -266,6 +268,9 @@ def source_problems(folder):
         for block in entries:
             for problem in copy_problems(block):
                 problems.append(f'{path.name}: {message_key(block)[1]!r}: {problem}')
+            key = message_key(block)[1]
+            if ID_SHAPE.match(key) and b'#. English: ' not in block:
+                problems.append(f'{path.name}: message ID {key!r} has no English reference')
         if path.suffix == '.pot':
             match = CREATION_DATE.search(header.decode('utf-8') if header else '')
             expected = pot_header(match.group(1) if match else '')

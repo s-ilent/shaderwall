@@ -124,6 +124,14 @@ class CatalogueSourceTests(unittest.TestCase):
         self.write('shaderwall.pot', self.header() + 'msgid "Ready \U0001F680"\nmsgstr ""\n'.encode())
         self.assertNotEqual(self.run_verify(), 0)
 
+    def test_id_without_english_reference_fails(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "library.import"\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_id_with_english_reference_passes(self):
+        self.write('shaderwall.pot', self.header() + b'#. English: Import...\nmsgid "library.import"\nmsgstr ""\n')
+        self.assertEqual(self.run_verify(), 0)
+
     def test_compare_template_reports_stale_and_missing(self):
         committed = self.write('committed.pot', self.header() + b'msgid "A"\nmsgstr ""\n')
         fresh = self.write('fresh.pot', self.header() + b'msgid "B"\nmsgstr ""\n')

@@ -1792,7 +1792,7 @@ struct Editor {
         // The display name is a machine identifier and stays untranslated, so the
         // state marker is its own message with context rather than a sentence
         // built from two halves.
-        const std::string disconnected = loc.trc("display state", "(disconnected)");
+        const std::string disconnected = tri("display.state.disconnected", "(disconnected)");
         for (size_t i = 0; i < draft.outputs.size(); ++i)
             if (display_index(draft.outputs[i].settings) < 0) {
                 ImGui::PushID(static_cast<int>(i));

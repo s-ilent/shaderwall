@@ -40,6 +40,11 @@ entry is missing, and refuses two different English texts for one ID. Call
 sites that are not migrated yet still use `tr` with the English key, so both
 forms coexist while the migration proceeds.
 
+Two families keep the English key. A plural entry and a format-bearing entry
+are validated by `msgfmt --check-format` against the `msgid`, so an ID as the
+key would switch that check off. `trn`, `trcn`, `nformat` and `format` stay
+English-keyed unless the checker learns to follow an ID.
+
 ## Candidate gate
 
 The pinned upstream tree was cloned, inspected and tested before adoption.

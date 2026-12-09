@@ -45,7 +45,11 @@ inline Config parse(std::string text) {
     const auto t = swconfig::parse(text, swsettings::max_bytes);
     const auto v = swconfig::exact<int64_t>(swconfig::required(t, "version"), "version");
     if (v == 1) return migrate(swsettings::parse(text));
-    swconfig::version(t, 2);
+    // A newer profile is read for the fields this build knows instead of being
+    // rejected. An older build must still start after a newer one saved, and a
+    // field it cannot interpret is ignored rather than fatal.
+    const bool newer = v > 2;
+    if (!newer) swconfig::version(t, 2);
     Config c;
     const auto mode = swconfig::exact<std::string>(swconfig::required(t, "mode"), "mode");
     if (mode != "all" && mode != "independent") throw std::runtime_error("Unknown profile mode");
@@ -57,9 +61,11 @@ inline Config parse(std::string text) {
         else if (key.str() == "defaults") {
             const auto* d = n.as_table();
             if (!d) throw std::runtime_error("defaults must be a table");
-            for (const auto& [k, value] : *d) swsettings::set_field(c.defaults, k.str(), value);
-        } else if (key.str() != "monitors")
-            swconfig::unknown(key.str());
+            for (const auto& [k, value] : *d)
+                if (!swsettings::set_field(c.defaults, k.str(), value) && !newer) swconfig::unknown(k.str());
+        } else if (key.str() != "monitors") {
+            if (!newer) swconfig::unknown(key.str());
+        }
     }
     if (const auto* n = t.get("monitors")) {
         const auto* monitors = n->as_array();
@@ -70,7 +76,8 @@ inline Config parse(std::string text) {
             Profile p{swconfig::exact<std::string>(swconfig::required(*table, "name"), "name"), c.defaults};
             p.settings.monitor = swconfig::exact<std::string>(swconfig::required(*table, "device"), "device");
             for (const auto& [key, value] : *table) {
-                if (key.str() != "name" && key.str() != "device") swsettings::set_field(p.settings, key.str(), value);
+                if (key.str() != "name" && key.str() != "device")
+                    if (!swsettings::set_field(p.settings, key.str(), value) && !newer) swconfig::unknown(key.str());
             }
             // Values inherit only for the same authored shader. An explicit
             // parameters table (including an empty one) replaces inheritance.

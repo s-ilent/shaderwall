@@ -123,7 +123,9 @@ inline toml::array write_apps(const std::string& names) {
     for (const auto& n : swperf::names(names)) a.push_back(n);
     return a;
 }
-inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
+// Returns false when this build does not know the key, so a caller reading a
+// newer file can ignore it instead of failing.
+inline bool set_field(Settings& s, std::string_view key, const toml::node& n) {
     if (key == "shader")
         s.shader = swconfig::exact<std::string>(n, key);
     else if (key == "parameters")
@@ -159,7 +161,8 @@ inline void set_field(Settings& s, std::string_view key, const toml::node& n) {
     else if (key == "gpu_budget")
         s.gpuBudget = swconfig::number(n, key);
     else
-        swconfig::unknown(key);
+        return false;
+    return true;
 }
 inline toml::table write_fields(const Settings& s) {
     toml::table t;
@@ -198,8 +201,8 @@ inline Settings parse(std::string text) {
             s.monitor = swconfig::exact<std::string>(n, key.str());
         else if (key.str() == "backend")
             s.backend = swconfig::exact<std::string>(n, key.str());
-        else
-            set_field(s, key.str(), n);
+        else if (!set_field(s, key.str(), n))
+            swconfig::unknown(key.str());
     }
     validate(s);
     return s;

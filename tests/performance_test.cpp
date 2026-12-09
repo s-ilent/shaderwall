@@ -140,6 +140,14 @@ int main() {
     test(shared.adapterBudget == 50);
     test(swmulti::parse(swmulti::serialize(shared)).adapterBudget == 50);
     test(swmulti::parse("version=2\nmode='all'\n").adapterBudget == 0);
+    // A newer profile is read for what this build knows, not rejected.
+    {
+        const auto newer = swmulti::parse("version=3\nmode='independent'\n[defaults]\nfps=24\nfuture_field=1\n"
+                                          "[[monitors]]\nname='a'\ndevice='primary'\nscale=0.25\nfuture_field='x'\n");
+        test(newer.defaults.fps == 24);
+        test(newer.outputs.size() == 1);
+        test(newer.outputs[0].settings.scale == 0.25);
+    }
     for (auto v : {"nan", "-1", "1001", "0.01"}) {
         bool bad = false;
         try {

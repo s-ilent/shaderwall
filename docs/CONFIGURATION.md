@@ -38,6 +38,11 @@ Screensaver settings use `version = 2` with `shader`, `fps`, `scale`, and `hdr`.
 Appearance settings use `version = 1`; `theme`, `density`, `scale`,
 `custom_accent`, and `accent` (six-digit hex string) are unchanged.
 
+A file whose `version` is newer than the build reading it is still loaded: the
+fields the build knows are applied and unknown fields are ignored. An older
+build therefore starts after a newer one has saved the profile, instead of
+refusing the whole file.
+
 The CLI and settings UI still accept semicolon-separated application names;
 only the persisted `pause_apps` representation is a TOML array.
 

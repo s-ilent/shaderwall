@@ -381,35 +381,36 @@ struct Editor {
     // callbacks capture it, a temporary only where the label is copied.
     swui::ControlText display_text() const {
         swui::ControlText text;
-        text.frameRate = fl("Frame rate (FPS)", "display.frame-rate");
-        text.renderScale = fl("Render scale (%)", "display.render-scale");
-        text.brightness = fl("Wallpaper brightness (EV)", "display.brightness");
-        text.allowHdr = fl("Allow HDR", "display.allow-hdr");
-        text.hdrFormat = fl("HDR output format", "display.hdr-format");
-        text.cursor = fl("Cursor interaction", "display.cursor");
-        text.highPrecision = fl("High-precision SDR", "display.high-precision");
-        text.pauseCovered = fl("Pause when covered", "display.pause-covered");
-        text.limitGpu = fl("Limit wallpaper GPU time", "display.limit-gpu");
-        text.gpuBudget = fl("GPU time (ms/s)", "display.gpu-budget");
-        text.adaptive = fl("Adaptive resolution", "display.adaptive");
+        text.frameRate = fl("display.frame-rate", "Frame rate (FPS)");
+        text.renderScale = fl("display.render-scale", "Render scale (%)");
+        text.brightness = fl("display.brightness", "Wallpaper brightness (EV)");
+        text.allowHdr = fl("display.allow-hdr", "Allow HDR");
+        text.hdrFormat = fl("display.hdr-format", "HDR output format");
+        text.cursor = fl("display.cursor", "Cursor interaction");
+        text.highPrecision = fl("display.high-precision", "High-precision SDR");
+        text.pauseCovered = fl("display.pause-covered", "Pause when covered");
+        text.limitGpu = fl("display.limit-gpu", "Limit wallpaper GPU time");
+        text.gpuBudget = fl("display.gpu-budget", "GPU time (ms/s)");
+        text.adaptive = fl("display.adaptive", "Adaptive resolution");
         // TRANSLATORS: Resets this setting to its built-in value.
-        text.restoreDefault = fl("Restore default", "display.restore-default");
+        text.restoreDefault = fl("display.restore-default", "Restore default");
         text.performance = tr("Performance");
         text.packedPq = tr("Packed PQ (10-bit)");
         text.fp16Scrgb = tr("FP16 scRGB");
         return text;
     }
     // A form field's display text and its semantic identity. The identity is the
-    // host's name for the control, so it survives rewording and translation.
-    swui::Label fl(const char* english, const char* id) const {
-        frameText.push_back(loc.tr(english));
+    // host's name for the control and the message ID, so it survives rewording
+    // and translation.
+    swui::Label fl(const char* id, const char* english) const {
+        frameText.push_back(loc.tri(id, english));
         return {frameText.back().c_str(), id};
     }
     // A label whose identity is explicit. Three hashes reset ImGui's hash to the id
     // alone, so the visible half can be translated freely. Two hashes would keep the
     // text inside the hash and put the widget back at the mercy of the language.
-    const char* tl_id(const char* english, const char* id) const {
-        frameText.push_back(loc.tr(english) + "###" + id);
+    const char* tl_id(const char* id, const char* english) const {
+        frameText.push_back(loc.tri(id, english) + "###" + id);
         return frameText.back().c_str();
     }
     // A command label whose message ID is also its widget ID. ImGui shows the
@@ -1139,11 +1140,11 @@ struct Editor {
         const auto mapHelp = tr("A JSON file mapping Shadertoy texture references to local files.");
         ImGui::BeginDisabled(importJob.active());
         swui::form("import",
-            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, tr("Browse..."), sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
+            {swui::path_field(fl("import.shader-file", "Shader file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, tr("Browse..."), sourceHelp), swui::text(fl("import.name", "Name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, tr("Browse..."), mapHelp)});
+            swui::form("assets", {swui::path_field(fl("import.asset-map", "Asset map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, tr("Browse..."), mapHelp)});
             swui::caption(tr("Shadertoy imports support local assets only."));
         }
         bool validName = false, validSource = false;
@@ -1291,7 +1292,7 @@ struct Editor {
                     }
             if (current(diagnosticSlot)) {
                 // TRANSLATORS: A monitor or screen, not the verb.
-                swui::form("diagnostic-display", {{fl("Display", "diag.display"), [&](float width) {
+                swui::form("diagnostic-display", {{fl("diag.display", "Display"), [&](float width) {
                                                        ImGui::SetNextItemWidth(width);
                                                        const auto label = diagnostic_display_name(diagnosticSlot);
                                                        if (ImGui::BeginCombo("##diagnostic-monitor", label.c_str())) {
@@ -1309,7 +1310,7 @@ struct Editor {
             }
         }
         const bool collect = diagnosticCollect;
-        swui::form("diagnostic-timing", {swui::toggle(fl("Collect GPU timing", "diag.collect-timing"), diagnosticCollect, tr("Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead."))});
+        swui::form("diagnostic-timing", {swui::toggle(fl("diag.collect-timing", "Collect GPU timing"), diagnosticCollect, tr("Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead."))});
         if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
             ImGui::TextDisabled("%s", tr(!diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
@@ -1370,7 +1371,7 @@ struct Editor {
         }
         if (!parameterError.empty()) {
             swui::caption(tr("Could not read shader parameters."));
-            if (ImGui::Button(tl_id("Details", "parameter-error"))) {
+            if (ImGui::Button(tl_id("parameter-error", "Details"))) {
                 detailsNotice = {tr("Could not read shader parameters."), parameterError, true};
                 ImGui::OpenPopup(errorDetailsLabel());
             }
@@ -1631,7 +1632,7 @@ struct Editor {
         // The backend is a process-wide preference, so it sits with the desktop defaults rather
         // than per output.
         // TRANSLATORS: The graphics backend that draws the wallpaper.
-        swui::form("backend", {{fl("Renderer", "perf.renderer"), [&](float width) {
+        swui::form("backend", {{fl("perf.renderer", "Renderer"), [&](float width) {
                                     static const char* const modes[] = {N_("Automatic"), N_("Direct3D 12"), N_("Direct3D 11")};
                                     static const char* const values[] = {"auto", "d3d12", "d3d11"};
                                     int index = 0;
@@ -1647,8 +1648,8 @@ struct Editor {
                                         ImGui::EndCombo();
                                     }
                                 }}});
-        swui::form("workload", {swui::toggle(fl("Pause during games and GPU workloads", "perf.pause-workloads"), s.pauseGpu, tri("perf.pause-workloads.help", "Pause all animated wallpapers while a Steam game or competing GPU workload is detected.")), swui::toggle(fl("Pause during fullscreen applications", "perf.pause-fullscreen"), s.pauseFullscreen, tri("perf.pause-fullscreen.help", "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.")), swui::text(fl("Additional applications", "perf.pause-apps"), s.pauseApps, tr("Optional"), tri("perf.pause-apps.help", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe."))});
-        swui::form("threshold", {swui::enabled_field(swui::range(fl("Background GPU threshold (%)", "perf.gpu-threshold"), s.pauseGpuThreshold, 1, 100, 1, "%.0f", tri("perf.gpu-threshold.help", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.")), s.pauseGpu, tri("perf.gpu-threshold.disabled", "Enable Pause during games and GPU workloads to use this setting."))}, 148);
+        swui::form("workload", {swui::toggle(fl("perf.pause-workloads", "Pause during games and GPU workloads"), s.pauseGpu, tri("perf.pause-workloads.help", "Pause all animated wallpapers while a Steam game or competing GPU workload is detected.")), swui::toggle(fl("perf.pause-fullscreen", "Pause during fullscreen applications"), s.pauseFullscreen, tri("perf.pause-fullscreen.help", "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.")), swui::text(fl("perf.pause-apps", "Additional applications"), s.pauseApps, tr("Optional"), tri("perf.pause-apps.help", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe."))});
+        swui::form("threshold", {swui::enabled_field(swui::range(fl("perf.gpu-threshold", "Background GPU threshold (%)"), s.pauseGpuThreshold, 1, 100, 1, "%.0f", tri("perf.gpu-threshold.help", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.")), s.pauseGpu, tri("perf.gpu-threshold.disabled", "Enable Pause during games and GPU workloads to use this setting."))}, 148);
         for (auto& p : draft.outputs) {
             if (s.pauseGpu != old.pauseGpu) p.settings.pauseGpu = s.pauseGpu;
             if (s.pauseGpuThreshold != old.pauseGpuThreshold) p.settings.pauseGpuThreshold = s.pauseGpuThreshold;
@@ -1658,9 +1659,9 @@ struct Editor {
         // Existing per-profile advanced overrides remain in the file; only edited
         // global fields are propagated. No changes just by opening General.
         bool shared = draft.adapterBudget > 0;
-        swui::form("adapter", {swui::toggle(fl("Limit wallpaper GPU time", "perf.limit-gpu-time"), shared, tri("perf.limit-gpu-time.help", "Share a GPU execution-time budget between active animated wallpapers on each graphics card."))});
+        swui::form("adapter", {swui::toggle(fl("perf.limit-gpu-time", "Limit wallpaper GPU time"), shared, tri("perf.limit-gpu-time.help", "Share a GPU execution-time budget between active animated wallpapers on each graphics card."))});
         if (shared != (draft.adapterBudget > 0)) draft.adapterBudget = shared ? 50 : 0;
-        if (shared) swui::form("cap", {swui::range(fl("GPU time per adapter (ms/s)", "perf.adapter-budget"), draft.adapterBudget, 1, 1000, 1, "%.0f", tri("perf.adapter-budget.help", "Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second."))});
+        if (shared) swui::form("cap", {swui::range(fl("perf.adapter-budget", "GPU time per adapter (ms/s)"), draft.adapterBudget, 1, 1000, 1, "%.0f", tri("perf.adapter-budget.help", "Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second."))});
     }
     void poll_startup() {
         const auto now = Clock::now();
@@ -1864,7 +1865,7 @@ struct Editor {
         }
         if (!inspectorError.empty()) {
             swui::caption(tr("Could not read shader metadata."));
-            if (ImGui::Button(tl_id("Details", "metadata-error"))) {
+            if (ImGui::Button(tl_id("metadata-error", "Details"))) {
                 detailsNotice = {tr("Could not read shader metadata."), inspectorError, true};
                 ImGui::OpenPopup(errorDetailsLabel());
             }
@@ -1934,7 +1935,7 @@ struct Editor {
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
-        swui::form("appearance", {{fl("Theme", "appearance.theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("Custom accent", "appearance.custom-accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("Accent colour", "appearance.accent"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("Compact layout", "appearance.compact"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("UI scale (%)", "appearance.ui-scale"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
+        swui::form("appearance", {{fl("appearance.theme", "Theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("appearance.custom-accent", "Custom accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("appearance.accent", "Accent colour"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("appearance.compact", "Compact layout"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("appearance.ui-scale", "UI scale (%)"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
         swui::row({swui::button(tl("appearance.restore", "Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("appearance.import", "Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("appearance.export", "Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
     }
     // Page order is defined once, in build_pages(). Navigation, the scope map and

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:42+1030\n"
+"POT-Creation-Date: 2026-12-09 22:46+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -16,12 +16,6 @@ msgid "(disconnected)"
 msgstr ""
 
 msgid "A JSON file mapping Shadertoy texture references to local files."
-msgstr ""
-
-msgid "Accent colour"
-msgstr ""
-
-msgid "Adaptive resolution"
 msgstr ""
 
 msgid "Add an entry."
@@ -36,9 +30,6 @@ msgid_plural "Added {} bundled wallpapers to the library."
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "Additional applications"
-msgstr ""
-
 #, c++-format
 msgid "Adopted {} bundled wallpaper from the installed version."
 msgid_plural "Adopted {} bundled wallpapers from the installed version."
@@ -52,9 +43,6 @@ msgid "All modes"
 msgstr ""
 
 msgid "All monitors. Trusted shader files only. Preview is SDR."
-msgstr ""
-
-msgid "Allow HDR"
 msgstr ""
 
 msgid "Allow HDR when Windows HDR is active"
@@ -78,9 +66,6 @@ msgstr ""
 msgid "Ask the running ShaderWall instance to reload the saved profile."
 msgstr ""
 
-msgid "Asset map"
-msgstr ""
-
 msgid "Assets"
 msgstr ""
 
@@ -94,9 +79,6 @@ msgid ""
 msgstr ""
 
 msgid "Automatically start ShaderWall when you sign in to Windows."
-msgstr ""
-
-msgid "Background GPU threshold (%)"
 msgstr ""
 
 msgid "Browse..."
@@ -131,9 +113,6 @@ msgstr ""
 msgid "Clear the recorded measurements in this window."
 msgstr ""
 
-msgid "Collect GPU timing"
-msgstr ""
-
 msgid ""
 "Collect detailed GPU execution measurements while Diagnostics is open. This "
 "may introduce a small measurement overhead."
@@ -143,9 +122,6 @@ msgid "Collection disabled"
 msgstr ""
 
 msgid "Colour gamut"
-msgstr ""
-
-msgid "Compact layout"
 msgstr ""
 
 msgid "Copy the displayed log entries to the clipboard."
@@ -219,12 +195,6 @@ msgstr ""
 msgid "Could not update start at sign-in."
 msgstr ""
 
-msgid "Cursor interaction"
-msgstr ""
-
-msgid "Custom accent"
-msgstr ""
-
 msgid "Defaults"
 msgstr ""
 
@@ -250,10 +220,6 @@ msgid "Discard unsaved changes and restore saved settings."
 msgstr ""
 
 msgid "Disconnected"
-msgstr ""
-
-#. TRANSLATORS: A monitor or screen, not the verb.
-msgid "Display"
 msgstr ""
 
 msgid "Display off"
@@ -289,28 +255,13 @@ msgstr ""
 msgid "Format"
 msgstr ""
 
-msgid "Frame rate (FPS)"
-msgstr ""
-
 msgid "GPU execution time"
-msgstr ""
-
-msgid "GPU time (ms/s)"
-msgstr ""
-
-msgid "GPU time per adapter (ms/s)"
 msgstr ""
 
 msgid "General"
 msgstr ""
 
 msgid "Global pause"
-msgstr ""
-
-msgid "HDR output format"
-msgstr ""
-
-msgid "High-precision SDR"
 msgstr ""
 
 msgid "Import a wallpaper to get started."
@@ -326,9 +277,6 @@ msgid "Launch requested. Check the session log if ShaderWall does not appear."
 msgstr ""
 
 msgid "Library"
-msgstr ""
-
-msgid "Limit wallpaper GPU time"
 msgstr ""
 
 msgid ""
@@ -349,9 +297,6 @@ msgid "Missing"
 msgstr ""
 
 msgid "Missing wallpaper cleared. Apply to save the change."
-msgstr ""
-
-msgid "Name"
 msgstr ""
 
 msgid "No file selected"
@@ -408,19 +353,10 @@ msgstr ""
 msgid "Pause all wallpapers"
 msgstr ""
 
-msgid "Pause during fullscreen applications"
-msgstr ""
-
-msgid "Pause during games and GPU workloads"
-msgstr ""
-
 msgid "Pause history"
 msgstr ""
 
 msgid "Pause individual display"
-msgstr ""
-
-msgid "Pause when covered"
 msgstr ""
 
 msgid "Paused"
@@ -480,13 +416,6 @@ msgstr ""
 msgid "Remove this disconnected display's saved configuration."
 msgstr ""
 
-msgid "Render scale (%)"
-msgstr ""
-
-#. TRANSLATORS: The graphics backend that draws the wallpaper.
-msgid "Renderer"
-msgstr ""
-
 msgid "Rendering"
 msgstr ""
 
@@ -496,7 +425,6 @@ msgstr ""
 msgid "Rescan and retry missing thumbnails."
 msgstr ""
 
-#. TRANSLATORS: Resets this setting to its built-in value.
 msgid "Restore default"
 msgstr ""
 
@@ -582,9 +510,6 @@ msgstr ""
 msgid "Shader (blank = built-in):"
 msgstr ""
 
-msgid "Shader file"
-msgstr ""
-
 msgid "Shader parameters"
 msgstr ""
 
@@ -659,9 +584,6 @@ msgid ""
 "settings."
 msgstr ""
 
-msgid "Theme"
-msgstr ""
-
 msgid ""
 "Time between consecutive wallpaper draw starts. This is not display scanout "
 "timing."
@@ -669,9 +591,6 @@ msgstr ""
 
 msgid ""
 "Time spent executing wallpaper GPU commands, excluding desktop composition."
-msgstr ""
-
-msgid "UI scale (%)"
 msgstr ""
 
 msgid "Unavailable"
@@ -690,9 +609,6 @@ msgid "Utilities"
 msgstr ""
 
 msgid "Waiting for samples..."
-msgstr ""
-
-msgid "Wallpaper brightness (EV)"
 msgstr ""
 
 msgid "Wallpaper file missing"
@@ -722,6 +638,10 @@ msgstr ""
 msgid "Windows startup registration could not be read."
 msgstr ""
 
+#. English: Accent colour
+msgid "appearance.accent"
+msgstr ""
+
 #. English: Enable Custom accent to change this colour.
 msgid "appearance.accent.disabled"
 msgstr ""
@@ -730,8 +650,16 @@ msgstr ""
 msgid "appearance.accent.help"
 msgstr ""
 
+#. English: Compact layout
+msgid "appearance.compact"
+msgstr ""
+
 #. English: Reduce spacing and control heights.
 msgid "appearance.compact.help"
+msgstr ""
+
+#. English: Custom accent
+msgid "appearance.custom-accent"
 msgstr ""
 
 #. English: Override the theme's accent colour.
@@ -766,12 +694,29 @@ msgstr ""
 msgid "appearance.restore.help"
 msgstr ""
 
+#. English: Theme
+msgid "appearance.theme"
+msgstr ""
+
 #. English: Choose the appearance of the settings interface.
 msgid "appearance.theme.help"
 msgstr ""
 
+#. English: UI scale (%)
+msgid "appearance.ui-scale"
+msgstr ""
+
 #. English: Adjust the size of text and controls independently of Windows display scaling.
 msgid "appearance.ui-scale.help"
+msgstr ""
+
+#. English: Collect GPU timing
+msgid "diag.collect-timing"
+msgstr ""
+
+#. English: Display
+#. TRANSLATORS: A monitor or screen, not the verb.
+msgid "diag.display"
 msgstr ""
 
 #. English: Measurement details
@@ -846,6 +791,55 @@ msgstr ""
 msgid "dialog.unsaved-changes.screensaver"
 msgstr ""
 
+#. English: Adaptive resolution
+msgid "display.adaptive"
+msgstr ""
+
+#. English: Allow HDR
+msgid "display.allow-hdr"
+msgstr ""
+
+#. English: Wallpaper brightness (EV)
+msgid "display.brightness"
+msgstr ""
+
+#. English: Cursor interaction
+msgid "display.cursor"
+msgstr ""
+
+#. English: Frame rate (FPS)
+msgid "display.frame-rate"
+msgstr ""
+
+#. English: GPU time (ms/s)
+msgid "display.gpu-budget"
+msgstr ""
+
+#. English: HDR output format
+msgid "display.hdr-format"
+msgstr ""
+
+#. English: High-precision SDR
+msgid "display.high-precision"
+msgstr ""
+
+#. English: Limit wallpaper GPU time
+msgid "display.limit-gpu"
+msgstr ""
+
+#. English: Pause when covered
+msgid "display.pause-covered"
+msgstr ""
+
+#. English: Render scale (%)
+msgid "display.render-scale"
+msgstr ""
+
+#. English: Restore default
+#. TRANSLATORS: Resets this setting to its built-in value.
+msgid "display.restore-default"
+msgstr ""
+
 #. English: Apply to create the profile.
 msgid "footer.create"
 msgstr ""
@@ -858,12 +852,24 @@ msgstr ""
 msgid "footer.unsaved"
 msgstr ""
 
+#. English: Asset map
+msgid "import.asset-map"
+msgstr ""
+
 #. English: Cancel import
 msgid "import.cancel"
 msgstr ""
 
 #. English: Cancel
 msgid "import.dismiss"
+msgstr ""
+
+#. English: Name
+msgid "import.name"
+msgstr ""
+
+#. English: Shader file
+msgid "import.shader-file"
 msgstr ""
 
 #. English: Import
@@ -906,14 +912,30 @@ msgstr ""
 msgid "log.refresh"
 msgstr ""
 
+#. English: Details
+msgid "metadata-error"
+msgstr ""
+
 msgid "ms"
 msgstr ""
 
 msgid "ms/frame"
 msgstr ""
 
+#. English: Details
+msgid "parameter-error"
+msgstr ""
+
+#. English: GPU time per adapter (ms/s)
+msgid "perf.adapter-budget"
+msgstr ""
+
 #. English: Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.
 msgid "perf.adapter-budget.help"
+msgstr ""
+
+#. English: Background GPU threshold (%)
+msgid "perf.gpu-threshold"
 msgstr ""
 
 #. English: Enable Pause during games and GPU workloads to use this setting.
@@ -924,20 +946,41 @@ msgstr ""
 msgid "perf.gpu-threshold.help"
 msgstr ""
 
+#. English: Limit wallpaper GPU time
+msgid "perf.limit-gpu-time"
+msgstr ""
+
 #. English: Share a GPU execution-time budget between active animated wallpapers on each graphics card.
 msgid "perf.limit-gpu-time.help"
+msgstr ""
+
+#. English: Additional applications
+msgid "perf.pause-apps"
 msgstr ""
 
 #. English: Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.
 msgid "perf.pause-apps.help"
 msgstr ""
 
+#. English: Pause during fullscreen applications
+msgid "perf.pause-fullscreen"
+msgstr ""
+
 #. English: Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.
 msgid "perf.pause-fullscreen.help"
 msgstr ""
 
+#. English: Pause during games and GPU workloads
+msgid "perf.pause-workloads"
+msgstr ""
+
 #. English: Pause all animated wallpapers while a Steam game or competing GPU workload is detected.
 msgid "perf.pause-workloads.help"
+msgstr ""
+
+#. English: Renderer
+#. TRANSLATORS: The graphics backend that draws the wallpaper.
+msgid "perf.renderer"
 msgstr ""
 
 #. English: Add to Screen Saver list

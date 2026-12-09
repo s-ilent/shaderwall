@@ -41,7 +41,7 @@ EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\uFE0F]')
 CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
 # tri("id", "English") keeps the English in code as the runtime fallback. The
 # template must carry it as a comment, or a translator sees only an ID.
-ID_CALL = re.compile(r'\btri\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+ID_CALL = re.compile(r'\b(?:tri|tl)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
 CPP_ESCAPES = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
 # The template is a project file, not a scratch pad: it names the project, the
 # place to report a bad string and the encoding, and it carries no per-language

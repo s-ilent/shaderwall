@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:38+1030\n"
+"POT-Creation-Date: 2026-12-09 22:42+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -30,9 +30,6 @@ msgstr ""
 msgid "Add the wallpaper to the Library."
 msgstr ""
 
-msgid "Add to Screen Saver list"
-msgstr ""
-
 #, c++-format
 msgid "Added {} bundled wallpaper to the library."
 msgid_plural "Added {} bundled wallpapers to the library."
@@ -40,9 +37,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 msgid "Additional applications"
-msgstr ""
-
-msgid "Adopt updated bundled wallpapers"
 msgstr ""
 
 #, c++-format
@@ -105,9 +99,6 @@ msgstr ""
 msgid "Background GPU threshold (%)"
 msgstr ""
 
-msgid "Browse shader file..."
-msgstr ""
-
 msgid "Browse..."
 msgstr ""
 
@@ -129,9 +120,6 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-msgid "Cancel import"
-msgstr ""
-
 msgid "Cancelling import..."
 msgstr ""
 
@@ -140,16 +128,7 @@ msgid ""
 "translation is installed."
 msgstr ""
 
-msgid "Clear history"
-msgstr ""
-
-msgid "Clear missing wallpaper"
-msgstr ""
-
 msgid "Clear the recorded measurements in this window."
-msgstr ""
-
-msgid "Close"
 msgstr ""
 
 msgid "Collect GPU timing"
@@ -167,12 +146,6 @@ msgid "Colour gamut"
 msgstr ""
 
 msgid "Compact layout"
-msgstr ""
-
-msgid "Copy details"
-msgstr ""
-
-msgid "Copy log"
 msgstr ""
 
 msgid "Copy the displayed log entries to the clipboard."
@@ -273,12 +246,6 @@ msgstr ""
 msgid "Direct3D 12"
 msgstr ""
 
-msgid "Discard"
-msgstr ""
-
-msgid "Discard changes?"
-msgstr ""
-
 msgid "Discard unsaved changes and restore saved settings."
 msgstr ""
 
@@ -298,13 +265,7 @@ msgstr ""
 msgid "Encoding"
 msgstr ""
 
-msgid "Error details"
-msgstr ""
-
 msgid "Exit ShaderWall"
-msgstr ""
-
-msgid "Export theme..."
 msgstr ""
 
 msgid "External"
@@ -352,19 +313,7 @@ msgstr ""
 msgid "High-precision SDR"
 msgstr ""
 
-msgid "Import"
-msgstr ""
-
 msgid "Import a wallpaper to get started."
-msgstr ""
-
-msgid "Import theme..."
-msgstr ""
-
-msgid "Import wallpaper"
-msgstr ""
-
-msgid "Import..."
 msgstr ""
 
 msgid "Importing wallpaper..."
@@ -382,9 +331,6 @@ msgstr ""
 msgid "Limit wallpaper GPU time"
 msgstr ""
 
-msgid "Listed in Settings"
-msgstr ""
-
 msgid ""
 "Make ShaderWall the screen saver Windows launches when idle. No elevation is "
 "needed."
@@ -394,9 +340,6 @@ msgid "Manage all displays"
 msgstr ""
 
 msgid "Manual pause"
-msgstr ""
-
-msgid "Measurement details"
 msgstr ""
 
 msgid "Measurement unavailable"
@@ -445,9 +388,6 @@ msgid "OK"
 msgstr ""
 
 msgid "Occluded"
-msgstr ""
-
-msgid "Open log folder"
 msgstr ""
 
 msgid "Open the folder containing the session log in File Explorer."
@@ -510,9 +450,6 @@ msgstr ""
 msgid "Presets"
 msgstr ""
 
-msgid "Preview"
-msgstr ""
-
 #. TRANSLATORS: A saved set of settings, not a user account.
 msgid "Profile"
 msgstr ""
@@ -526,13 +463,7 @@ msgstr ""
 msgid "Recovering/unavailable"
 msgstr ""
 
-msgid "Refresh"
-msgstr ""
-
 msgid "Refresh displays"
-msgstr ""
-
-msgid "Registered"
 msgstr ""
 
 msgid ""
@@ -581,9 +512,6 @@ msgstr ""
 msgid "Retry unavailable displays"
 msgstr ""
 
-msgid "Retry update"
-msgstr ""
-
 msgid "Revert"
 msgstr ""
 
@@ -591,9 +519,6 @@ msgid ""
 "Samples are collected once per second. A gap means samples were missed. GPU "
 "time excludes desktop composition. CPU draw-start time does not measure "
 "display scanout. Extra GPU timing stops when Diagnostics is not visible."
-msgstr ""
-
-msgid "Save"
 msgstr ""
 
 msgid ""
@@ -681,9 +606,6 @@ msgstr ""
 msgid "ShaderWall screensaver"
 msgstr ""
 
-msgid "ShaderWall settings"
-msgstr ""
-
 msgid "ShaderWall shaders (*.hlsl;*.swg)"
 msgstr ""
 
@@ -758,16 +680,10 @@ msgstr ""
 msgid "Unknown"
 msgstr ""
 
-msgid "Unsaved changes"
-msgstr ""
-
 msgid "Unsupported shader file."
 msgstr ""
 
 msgid "Use a shader file outside the Library."
-msgstr ""
-
-msgid "Use as Windows screensaver"
 msgstr ""
 
 msgid "Utilities"
@@ -822,12 +738,28 @@ msgstr ""
 msgid "appearance.custom-accent.help"
 msgstr ""
 
+#. English: Export theme...
+msgid "appearance.export"
+msgstr ""
+
 #. English: Save the current appearance settings to a file.
 msgid "appearance.export.help"
 msgstr ""
 
+#. English: Follow Windows
+msgid "appearance.follow-windows"
+msgstr ""
+
+#. English: Import theme...
+msgid "appearance.import"
+msgstr ""
+
 #. English: Load appearance settings from a file.
 msgid "appearance.import.help"
+msgstr ""
+
+#. English: Restore defaults
+msgid "appearance.restore"
 msgstr ""
 
 #. English: Restore ShaderWall's default appearance.
@@ -842,6 +774,30 @@ msgstr ""
 msgid "appearance.ui-scale.help"
 msgstr ""
 
+#. English: Measurement details
+msgid "diag.measurement-details"
+msgstr ""
+
+#. English: Retry update
+msgid "diag.retry-update"
+msgstr ""
+
+#. English: Close
+msgid "dialog.close"
+msgstr ""
+
+#. English: Details
+msgid "dialog.details"
+msgstr ""
+
+#. English: Discard
+msgid "dialog.discard"
+msgstr ""
+
+#. English: Discard changes?
+msgid "dialog.discard-changes"
+msgstr ""
+
 #. English: Discard unsaved appearance settings?
 msgid "dialog.discard.appearance"
 msgstr ""
@@ -852,6 +808,22 @@ msgstr ""
 
 #. English: Discard unsaved screensaver settings?
 msgid "dialog.discard.screensaver"
+msgstr ""
+
+#. English: Error details
+msgid "dialog.error-details"
+msgstr ""
+
+#. English: Import wallpaper
+msgid "dialog.import-wallpaper"
+msgstr ""
+
+#. English: Save
+msgid "dialog.save"
+msgstr ""
+
+#. English: Unsaved changes
+msgid "dialog.unsaved-changes"
 msgstr ""
 
 #. English: Appearance settings
@@ -886,8 +858,52 @@ msgstr ""
 msgid "footer.unsaved"
 msgstr ""
 
+#. English: Cancel import
+msgid "import.cancel"
+msgstr ""
+
+#. English: Cancel
+msgid "import.dismiss"
+msgstr ""
+
+#. English: Import
+msgid "import.start"
+msgstr ""
+
+#. English: Adopt updated bundled wallpapers
+msgid "library.adopt-bundled"
+msgstr ""
+
+#. English: Import...
+msgid "library.import"
+msgstr ""
+
+#. English: Refresh
+msgid "library.refresh"
+msgstr ""
+
+#. English: Clear history
+msgid "log.clear"
+msgstr ""
+
 #. English: Log copied.
 msgid "log.copied"
+msgstr ""
+
+#. English: Copy log
+msgid "log.copy"
+msgstr ""
+
+#. English: Copy details
+msgid "log.copy-details"
+msgstr ""
+
+#. English: Open log folder
+msgid "log.open-folder"
+msgstr ""
+
+#. English: Refresh
+msgid "log.refresh"
 msgstr ""
 
 msgid "ms"
@@ -922,6 +938,38 @@ msgstr ""
 
 #. English: Pause all animated wallpapers while a Steam game or competing GPU workload is detected.
 msgid "perf.pause-workloads.help"
+msgstr ""
+
+#. English: Add to Screen Saver list
+msgid "saver.add"
+msgstr ""
+
+#. English: Listed in Settings
+msgid "saver.listed"
+msgstr ""
+
+#. English: Preview
+msgid "saver.preview"
+msgstr ""
+
+#. English: Registered
+msgid "saver.registered"
+msgstr ""
+
+#. English: Use as Windows screensaver
+msgid "saver.use"
+msgstr ""
+
+#. English: Browse shader file...
+msgid "shader.browse"
+msgstr ""
+
+#. English: Clear missing wallpaper
+msgid "shader.clear-missing"
+msgstr ""
+
+#. English: ShaderWall settings
+msgid "window.settings"
 msgstr ""
 
 #, c++-format

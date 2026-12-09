@@ -412,15 +412,15 @@ struct Editor {
         frameText.push_back(loc.tr(english) + "###" + id);
         return frameText.back().c_str();
     }
-    // A command label. ImGui shows the text before ### and hashes the rest, so the
-    // semantic id travels with the label without changing what is drawn.
-    const char* tl(const char* english, const char* id) const {
-        frameText.push_back(loc.tr(english) + "###" + id);
+    // A command label whose message ID is also its widget ID. ImGui shows the
+    // text before ### and hashes the rest, so identity survives any language.
+    const char* tl(const char* id, const char* english) const {
+        frameText.push_back(loc.tri(id, english) + "###" + id);
         return frameText.back().c_str();
     }
     // A popup title is its ID. Every open site and the matching BeginPopupModal
     // must build the same label, so they share one helper instead of a literal.
-    const char* errorDetailsLabel() const { return tl("Error details", "dialog.error-details"); }
+    const char* errorDetailsLabel() const { return tl("dialog.error-details", "Error details"); }
     std::string& status = notices.active.text;
     bool& error = notices.active.error;
     Process start;
@@ -1122,13 +1122,13 @@ struct Editor {
                 ImGui::TextWrapped("%s", detailsNotice.detail.c_str());
             }
             ImGui::EndChild();
-            swui::row({swui::button(tl("Copy details", "log.copy-details"), [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button(tl("Close", "dialog.close"), [] { ImGui::CloseCurrentPopup(); })});
+            swui::row({swui::button(tl("log.copy-details", "Copy details"), [&] { ImGui::SetClipboardText((detailsNotice.text + "\n" + detailsNotice.detail).c_str()); }), swui::button(tl("dialog.close", "Close"), [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
     }
     void import_dialog() {
         ImGui::SetNextWindowSize(ImVec2(swui::dp(510), 0), ImGuiCond_Appearing);
-        if (!ImGui::BeginPopupModal(tl("Import wallpaper", "dialog.import-wallpaper"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+        if (!ImGui::BeginPopupModal(tl("dialog.import-wallpaper", "Import wallpaper"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
         if (importCompleted) {
             importCompleted = false;
             ImGui::CloseCurrentPopup();
@@ -1164,7 +1164,7 @@ struct Editor {
         if (importJob.active() || status == "Import cancelled" || importFailed) {
             ImGui::TextWrapped("%s", status.c_str());
             if (importFailed && error && !notices.active.detail.empty()) {
-                if (ImGui::Button(tl("Details", "dialog.details"))) {
+                if (ImGui::Button(tl("dialog.details", "Details"))) {
                     detailsNotice = notices.active;
                     ImGui::OpenPopup(errorDetailsLabel());
                 }
@@ -1173,9 +1173,9 @@ struct Editor {
         }
         auto palette = appearance.colors();
         if (importJob.active()) {
-            swui::row({swui::button(tl("Cancel import", "import.cancel"), [&] {importJob.cancel();importCancelling=true;status = tr("Cancelling import..."); }, !importCancelling, nullptr, tr("Stop the current import without adding the wallpaper."))});
+            swui::row({swui::button(tl("import.cancel", "Cancel import"), [&] {importJob.cancel();importCancelling=true;status = tr("Cancelling import..."); }, !importCancelling, nullptr, tr("Stop the current import without adding the wallpaper."))});
         } else {
-            swui::row({swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Import", "import.start"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tr("Importing wallpaper..."); }, tr("Could not import wallpaper.")); }, validName && validSource, &palette, tr("Add the wallpaper to the Library."))});
+            swui::row({swui::button(tl("import.dismiss", "Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("import.start", "Import"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tr("Importing wallpaper..."); }, tr("Could not import wallpaper.")); }, validName && validSource, &palette, tr("Add the wallpaper to the Library."))});
         }
         ImGui::EndPopup();
     }
@@ -1193,13 +1193,13 @@ struct Editor {
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%s", nformat(thumbnailFailed, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", thumbnailFailed));
         const char* outputModes[] = {tr("All modes"), "SDR", "HDR"};
-        const swgallery::ToolbarText toolbarText{tr("Search wallpapers"), tl("Refresh", "library.refresh"),
-            tr("Rescan and retry missing thumbnails."), tl("Import...", "library.import"), tr("Add an entry.")};
-        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("Import wallpaper", "dialog.import-wallpaper")); }, toolbarText);
+        const swgallery::ToolbarText toolbarText{tr("Search wallpapers"), tl("library.refresh", "Refresh"),
+            tr("Rescan and retry missing thumbnails."), tl("library.import", "Import..."), tr("Add an entry.")};
+        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("dialog.import-wallpaper", "Import wallpaper")); }, toolbarText);
         if (!adoption_candidates().empty()) {
             // Only reachable when a same-titled, byte-identical copy of a still
             // shipped wallpaper exists, which is the upgrade case it repairs.
-            swui::row({swui::button(tl("Adopt updated bundled wallpapers", "library.adopt-bundled"), [&] { adopt_bundled_updates(); }, true, nullptr, tr("Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working."))});
+            swui::row({swui::button(tl("library.adopt-bundled", "Adopt updated bundled wallpapers"), [&] { adopt_bundled_updates(); }, true, nullptr, tr("Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working."))});
         }
         auto indices = swgallery::filtered_entries(library, libraryFilter, static_cast<swgallery::Mode>(galleryMode));
         const auto views = swgallery::views_of(library);
@@ -1252,7 +1252,7 @@ struct Editor {
             }
             ImGui::EndChild();
         }
-        swui::row({swui::button(tl("Refresh", "log.refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("Copy log", "log.copy"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("Open log folder", "log.open-folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
+        swui::row({swui::button(tl("log.refresh", "Refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("log.copy", "Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("log.open-folder", "Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
     }
 
     void diagnostics_panel(int display = -1) {
@@ -1317,7 +1317,7 @@ struct Editor {
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette, loc);
         } else
             ImGui::TextWrapped("%s", tr("No recent measurements available."));
-        if (swui::disclosure(tl("Measurement details", "diag.measurement-details"))) {
+        if (swui::disclosure(tl("diag.measurement-details", "Measurement details"))) {
             ImGui::TextWrapped("%s", tr("Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible."));
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
@@ -1325,7 +1325,7 @@ struct Editor {
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        swui::row({swui::button(tl("Retry update", "diag.retry-update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tr("Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tr("Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("Clear history", "log.clear"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tr("Clear the recorded measurements in this window."))});
+        swui::row({swui::button(tl("diag.retry-update", "Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tr("Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tr("Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("log.clear", "Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tr("Clear the recorded measurements in this window."))});
         if (display < 0) session_log_panel();
     }
 
@@ -1451,9 +1451,9 @@ struct Editor {
         if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             ImGui::OpenPopup("##wallpaper-file");
         if (ImGui::BeginPopup("##wallpaper-file")) {
-            if (ImGui::MenuItem(tl("Browse shader file...", "shader.browse"))) browse(s, saver);
+            if (ImGui::MenuItem(tl("shader.browse", "Browse shader file..."))) browse(s, saver);
             swui::help_tip(tr("Use a shader file outside the Library."));
-            if (missing && ImGui::MenuItem(tl("Clear missing wallpaper", "shader.clear-missing"))) {
+            if (missing && ImGui::MenuItem(tl("shader.clear-missing", "Clear missing wallpaper"))) {
                 // Explicit repair: drops the unresolvable value and its parameters
                 // so the output follows the built-in default again.
                 action([&] {
@@ -1896,7 +1896,7 @@ struct Editor {
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR, saverText)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
-        swui::row({swui::button(tl("Preview", "saver.preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tr("Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("Restore defaults", "appearance.restore"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        swui::row({swui::button(tl("saver.preview", "Preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tr("Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("appearance.restore", "Restore defaults"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
         // Registration is explicit because Windows owns it: the saver only runs
         // when SCRNSAVE.EXE names it, and Screen Saver Settings lists only the
         // copies in System32. A rebuild that replaces the registered file clears
@@ -1905,7 +1905,7 @@ struct Editor {
             const auto saver = dir / L"ShaderWall.scr";
             const bool selected = swsaverreg::is_selected(saver);
             const bool listed = swsaverreg::listed(saver);
-            swui::row({swui::button(selected ? tl("Registered", "saver.registered") : tl("Use as Windows screensaver", "saver.use"), [&] { action([&] { swsaverreg::select(saver); }, tr("Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("Listed in Settings", "saver.listed") : tl("Add to Screen Saver list", "saver.add"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tr("Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
+            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tr("Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tr("Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
             if (!selected)
                 swui::caption(tr("Windows is not launching ShaderWall as the screen saver."));
             else if (!listed)
@@ -1934,8 +1934,8 @@ struct Editor {
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
-        swui::form("appearance", {{fl("Theme", "appearance.theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("Follow Windows", "appearance.follow-windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("Custom accent", "appearance.custom-accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("Accent colour", "appearance.accent"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("Compact layout", "appearance.compact"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("UI scale (%)", "appearance.ui-scale"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
-        swui::row({swui::button(tl("Restore defaults", "appearance.restore"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("Import theme...", "appearance.import"), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("Export theme...", "appearance.export"), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
+        swui::form("appearance", {{fl("Theme", "appearance.theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("Custom accent", "appearance.custom-accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("Accent colour", "appearance.accent"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("Compact layout", "appearance.compact"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("UI scale (%)", "appearance.ui-scale"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
+        swui::row({swui::button(tl("appearance.restore", "Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("appearance.import", "Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("appearance.export", "Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
     }
     // Page order is defined once, in build_pages(). Navigation, the scope map and
     // the export self-test resolve indices through these two helpers rather than
@@ -2037,7 +2037,7 @@ struct Editor {
         auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
-        ImGui::Begin(tl("ShaderWall settings", "window.settings"), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::Begin(tl("window.settings", "ShaderWall settings"), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto palette = appearance.colors();
         // One list is the single source of page order. The dispatch below, the
         // scope mapping and the export self-test read it instead of recomputing
@@ -2082,7 +2082,7 @@ struct Editor {
         std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
         if (!notices.active.detail.empty()) actions.push_back(swui::button(detailsWord.c_str(), [&] { detailsNotice = notices.active; ImGui::OpenPopup(errorDetailsLabel()); }, true, nullptr, nullptr));
         if (footer.controls) {
-            actions.push_back(swui::button(revertWord.c_str(), [&, scope] { discardScope = scope; ImGui::OpenPopup(tl("Discard changes?", "dialog.discard-changes")); }, footer.revert, nullptr, footer.revert ? revertHelp.c_str() : nullptr));
+            actions.push_back(swui::button(revertWord.c_str(), [&, scope] { discardScope = scope; ImGui::OpenPopup(tl("dialog.discard-changes", "Discard changes?")); }, footer.revert, nullptr, footer.revert ? revertHelp.c_str() : nullptr));
             actions.push_back(swui::button(applyWord.c_str(), [&, scope] { if (scope == swscope::Scope::Desktop) save(); else if (scope == swscope::Scope::Screensaver) save_saver(); else save_appearance(); }, footer.apply, &palette, footer.apply ? applyHelp.c_str() : nullptr));
         }
         swui::Chrome chrome;
@@ -2118,28 +2118,28 @@ struct Editor {
                 diagnostics_panel();
             else
                 display_page(display_for_page(tab, static_cast<int>(displays.size()))); }, actions);
-        if (ImGui::BeginPopupModal(tl("Discard changes?", "dialog.discard-changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::BeginPopupModal(tl("dialog.discard-changes", "Discard changes?"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             switch (swscope::discard_kind(discardScope)) {
             case swscope::Discard::Screensaver: ImGui::TextUnformatted(tri("dialog.discard.screensaver", "Discard unsaved screensaver settings?")); break;
             case swscope::Discard::Appearance: ImGui::TextUnformatted(tri("dialog.discard.appearance", "Discard unsaved appearance settings?")); break;
             case swscope::Discard::Desktop: ImGui::TextUnformatted(tri("dialog.discard.desktop", "Discard unsaved desktop wallpaper settings?")); break;
             }
-            swui::row({swui::button(tl("Discard", "dialog.discard"), [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); })});
+            swui::row({swui::button(tl("dialog.discard", "Discard"), [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button(tl("import.dismiss", "Cancel"), [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
         }
         error_details_dialog();
         if (closePrompt) {
             closePrompt = false;
             closeError = false;
-            ImGui::OpenPopup(tl("Unsaved changes", "dialog.unsaved-changes"));
+            ImGui::OpenPopup(tl("dialog.unsaved-changes", "Unsaved changes"));
         }
-        if (ImGui::BeginPopupModal(tl("Unsaved changes", "dialog.unsaved-changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::BeginPopupModal(tl("dialog.unsaved-changes", "Unsaved changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(tri("dialog.unsaved-changes.question", "Save your changes before closing ShaderWall Settings?"));
             if (dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.desktop", "Desktop wallpaper settings"));
             if (saver_dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.screensaver", "Screensaver settings"));
             if (appearance_dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.appearance", "Appearance settings"));
             if (closeError) ImGui::TextWrapped("%s", tri("dialog.unsaved-changes.save-failed", "Could not save all changes."));
-            swui::row({swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Discard", "dialog.discard"), [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button(tl("Save", "dialog.save"), [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
+            swui::row({swui::button(tl("import.dismiss", "Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("dialog.discard", "Discard"), [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button(tl("dialog.save", "Save"), [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
             ImGui::EndPopup();
         }
         ImGui::End();

@@ -24,10 +24,13 @@ inline std::optional<Asset> resolve_asset(std::string_view reference, const fs::
             identity = entry.bundledId.empty() ? std::string(swidentity::libraryPrefix) + key : std::string(swidentity::bundled_prefix) + entry.bundledId;
         } else if (reference.starts_with(swidentity::filePrefix) && swidentity::valid_wallpaper(reference)) {
             payload = swutf8::widen(reference.substr(swidentity::filePrefix.size()));
-        } else return {};
+        } else
+            return {};
         if (payload.empty() || !fs::is_regular_file(payload)) return {};
         return Asset{std::move(identity), fs::absolute(payload).lexically_normal()};
-    } catch (const std::exception&) { return {}; }
+    } catch (const std::exception&) {
+        return {};
+    }
 }
 inline std::string reference_for(const swlibrary::Entry& entry) {
     if (!entry.bundledId.empty()) return std::string(swidentity::bundled_prefix) + entry.bundledId;

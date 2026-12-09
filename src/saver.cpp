@@ -367,7 +367,7 @@ int run(HINSTANCE instance, const swsaver::Invocation& inv, const swsaver::Confi
         if (o->width <= 0 || o->height <= 0) throw std::runtime_error("Invalid screensaver display geometry");
         DWORD style = full ? WS_POPUP : WS_CHILD;
         DWORD ex = WS_EX_NOREDIRECTIONBITMAP | (full ? WS_EX_TOPMOST | WS_EX_TOOLWINDOW : 0);
-        o->window = CreateWindowExW(ex, cls, L"ShaderWall screensaver", style, d.rect.left, d.rect.top, o->width, o->height, parent, nullptr, instance, nullptr);
+        o->window = CreateWindowExW(ex, cls, swnative::text(swnative::IDS_SAVER_CAPTION).c_str(), style, d.rect.left, d.rect.top, o->width, o->height, parent, nullptr, instance, nullptr);
         if (!o->window) throw std::runtime_error("Cannot create screensaver window");
         if (d.primary) primary = o->window;
         if (full) {

@@ -29,12 +29,13 @@
     X(IDS_SAVER_PACKED_HDR, 4025, "Prefer packed 10-bit PQ HDR (FP16 fallback)")                   \
     X(IDS_SAVER_FPS_LABEL, 4026, "FPS (1-60):")                                                    \
     X(IDS_SAVER_SCALE_LABEL, 4027, "Scale (0.1-1):")                                               \
-    X(IDS_SAVER_NOTE, 4028, "All monitors. Trusted HLSL, DXBC or SWP files only. Preview is SDR.") \
+    X(IDS_SAVER_NOTE, 4028, "All monitors. Trusted shader files only. Preview is SDR.")         \
     X(IDS_SAVER_DEFAULTS, 4029, "Defaults")                                                        \
     X(IDS_SAVER_OK, 4030, "OK")                                                                    \
     X(IDS_SAVER_CANCEL, 4031, "Cancel")                                                            \
     X(IDS_SAVER_FILTER_SHADERS, 4032, "ShaderWall shaders (*.hlsl;*.swg)")                  \
-    X(IDS_SAVER_FILTER_ALL, 4033, "All files")
+    X(IDS_SAVER_FILTER_ALL, 4033, "All files")                                                     \
+    X(IDS_PREVIEW_CAPTION, 4041, "ShaderWall (Esc to close preview)")
 
 #define SW_NATIVE_ID(name, value, text) name = value,
 namespace swnative {

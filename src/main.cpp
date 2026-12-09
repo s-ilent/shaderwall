@@ -186,7 +186,7 @@ static HWND wallpaper_window(HINSTANCE instance, const Host& host, const Monitor
         pt = {monitor.area.left + 100, monitor.area.top + 100};
     DWORD style = preview ? WS_POPUP : WS_CHILD;
     DWORD ex = WS_EX_NOREDIRECTIONBITMAP | (preview ? 0 : WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
-    HWND hwnd = CreateWindowExW(ex, L"ShaderWallWindow", L"ShaderWall (Esc to close preview)", style, pt.x, pt.y, outW, outH, host.parent, nullptr, instance, nullptr);
+    HWND hwnd = CreateWindowExW(ex, L"ShaderWallWindow", swnative::text(swnative::IDS_PREVIEW_CAPTION).c_str(), style, pt.x, pt.y, outW, outH, host.parent, nullptr, instance, nullptr);
     if (!hwnd) throw std::runtime_error("Wallpaper window failed");
     if (!preview && (!valid_host(host, hwnd) || (host.raised && !SetWindowPos(hwnd, host.icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)))) {
         DestroyWindow(hwnd);

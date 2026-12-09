@@ -11,6 +11,7 @@
 #include "display_name_win.h"
 #include "resolution_policy.h"
 #include "session_log_win.h"
+#include "native_text_win.h"
 // Included after Renderer and the desktop helpers. All GPU work remains on one thread.
 namespace swmulti_win {
 static_assert(swmulti::maxOutputs == swdiag::maxOutputs, "Profile and diagnostic output limits must agree");
@@ -593,7 +594,7 @@ inline int run(swmulti::Config config, const Options& opts) {
         for (const auto& p : outputs) {
             auto label = p->trayName.empty() ? p->label : p->trayName;
             if (!p->renderer) {
-                label += L" (unavailable)";
+                label += L" " + swnative::text(swnative::IDS_TRAY_UNAVAILABLE);
                 rt.tray->canRetry = true;
             }
             rt.tray->items.push_back({std::move(label), p->manualPause});

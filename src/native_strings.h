@@ -34,7 +34,8 @@
     X(IDS_SAVER_CANCEL, 4031, "saver.cancel", "Cancel")                                               \
     X(IDS_SAVER_FILTER_SHADERS, 4032, "saver.filter-shaders", "ShaderWall shaders (*.hlsl;*.swg)")    \
     X(IDS_SAVER_FILTER_ALL, 4033, "saver.filter-all", "All files")                                    \
-    X(IDS_PREVIEW_CAPTION, 4041, "preview.caption", "ShaderWall (Esc to close preview)")
+    X(IDS_PREVIEW_CAPTION, 4041, "preview.caption", "ShaderWall (Esc to close preview)")              \
+    X(IDS_TRAY_UNAVAILABLE, 4042, "tray.unavailable", "(unavailable)")
 
 #define SW_NATIVE_ID(name, value, msgid, text) name = value,
 namespace swnative {

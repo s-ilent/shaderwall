@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-10 00:09+1030\n"
+"POT-Creation-Date: 2026-12-10 00:16+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -1222,6 +1222,10 @@ msgstr ""
 
 #. English: ShaderWall
 msgid "tray.tooltip"
+msgstr ""
+
+#. English: (unavailable)
+msgid "tray.unavailable"
 msgstr ""
 
 #. English: FPS

@@ -45,6 +45,12 @@ are validated by `msgfmt --check-format` against the `msgid`, so an ID as the
 key would switch that check off. `trn`, `trcn`, `nformat` and `format` stay
 English-keyed unless the checker learns to follow an ID.
 
+For a message that is ID-keyed and carries `std::format` placeholders, `verify`
+compares each translation with the English reference instead: the placeholder
+count must match and an explicit argument number or name must be the same.
+Reordering arguments stays legal, because a translation may need a different
+word order.
+
 ## Candidate gate
 
 The pinned upstream tree was cloned, inspected and tested before adoption.

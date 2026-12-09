@@ -94,6 +94,51 @@ def decode_string(raw):
                    for part in STRING.findall(raw))
 
 
+PLACEHOLDER = re.compile(r'\{([^{}]*)\}')
+
+
+def placeholders(text):
+    """The argument field of each std::format placeholder, in order."""
+    return [match.group(1).split(':', 1)[0] for match in PLACEHOLDER.finditer(text)]
+
+
+def format_problems(english, translated):
+    """Placeholder mismatches between a message and its translation.
+
+    msgfmt --check-format compares a translation with the msgid. Once the key is
+    an ID the msgid has no placeholders, so this compares with the English
+    reference instead and keeps the same protection.
+    """
+    if not english or not translated:
+        return []
+    want, got = placeholders(english), placeholders(translated)
+    if not want:
+        return []
+    if len(want) != len(got):
+        return [f'has {len(got)} placeholder(s), the English has {len(want)}']
+    if {field for field in want if field} != {field for field in got if field}:
+        return ['names or numbers a different placeholder argument than the English']
+    return []
+
+
+def translations(block):
+    """The non-empty msgstr values of one block, by plural index."""
+    found, current = {}, None
+    for line in block.decode('utf-8').splitlines():
+        head = line.split(' ', 1)[0]
+        if head == 'msgstr':
+            current = 0
+            found[current] = line[len(head) + 1:]
+        elif head.startswith('msgstr[') and head.endswith(']'):
+            current = int(head[len('msgstr['):-1])
+            found[current] = line.split(' ', 1)[1] if ' ' in line else ''
+        elif current is not None and line.startswith('"'):
+            found[current] += line
+        else:
+            current = None
+    return {index: decode_string(raw) for index, raw in found.items() if decode_string(raw)}
+
+
 def message_fields(block):
     """Decoded msgctxt, msgid and msgid_plural of one block."""
     fields, current = {}, None
@@ -271,6 +316,14 @@ def source_problems(folder):
             key = message_key(block)[1]
             if ID_SHAPE.match(key) and b'#. English: ' not in block:
                 problems.append(f'{path.name}: message ID {key!r} has no English reference')
+            english = re.search(r'^#\. English: (.*)$', block.decode('utf-8'), re.M)
+            if english:
+                plural_english = message_fields(block).get('msgid_plural', english.group(1))
+                for index, text in translations(block).items():
+                    source = english.group(1) if index == 0 else plural_english
+                    for problem in format_problems(source, text):
+                        suffix = '' if index == 0 else f'[{index}]'
+                        problems.append(f'{path.name}: {key!r}{suffix} {problem}')
         if path.suffix == '.pot':
             match = CREATION_DATE.search(header.decode('utf-8') if header else '')
             expected = pot_header(match.group(1) if match else '')

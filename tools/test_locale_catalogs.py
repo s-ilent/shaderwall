@@ -132,6 +132,14 @@ class CatalogueSourceTests(unittest.TestCase):
         self.write('shaderwall.pot', self.header() + b'#. English: Import...\nmsgid "library.import"\nmsgstr ""\n')
         self.assertEqual(self.run_verify(), 0)
 
+    def test_placeholder_mismatch_fails(self):
+        self.write('shaderwall.pot', self.header() + b'#. English: {} of {}\nmsgid "progress.count"\nmsgstr "{} sur"\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_matching_placeholders_pass(self):
+        self.write('shaderwall.pot', self.header() + b'#. English: {} of {}\nmsgid "progress.count"\nmsgstr "{} sur {}"\n')
+        self.assertEqual(self.run_verify(), 0)
+
     def test_compare_template_reports_stale_and_missing(self):
         committed = self.write('committed.pot', self.header() + b'msgid "A"\nmsgstr ""\n')
         fresh = self.write('fresh.pot', self.header() + b'msgid "B"\nmsgstr ""\n')
@@ -221,6 +229,30 @@ class EnglishReferenceTests(unittest.TestCase):
         path = self.template('msgid ""\nmsgstr ""\n\nmsgid "other"\nmsgstr ""\n')
         with self.assertRaises(SystemExit):
             lc.annotate_english(path, self.root / 'src')
+
+
+class PlaceholderTests(unittest.TestCase):
+    """An ID key has no placeholders, so the English reference is the contract."""
+
+    def test_matching_placeholders_pass(self):
+        self.assertEqual(lc.format_problems('{} of {}', '{} sur {}'), [])
+
+    def test_dropped_placeholder_fails(self):
+        self.assertTrue(lc.format_problems('{} of {}', '{} sur'))
+
+    def test_reordered_arguments_are_allowed(self):
+        # std::format translations may reorder arguments for grammar.
+        self.assertEqual(lc.format_problems('{0} of {1}', '{1} sur {0}'), [])
+
+    def test_a_renamed_argument_fails(self):
+        self.assertTrue(lc.format_problems('{0} of {1}', '{0} sur {2}'))
+
+    def test_plain_text_has_no_contract(self):
+        self.assertEqual(lc.format_problems('Wallpapers', 'Fondos'), [])
+
+    def test_translations_reads_every_plural_form(self):
+        block = b'msgid "x"\nmsgid_plural "xs"\nmsgstr[0] "one"\nmsgstr[1] "many"\n'
+        self.assertEqual(lc.translations(block), {0: 'one', 1: 'many'})
 
 
 if __name__ == '__main__':

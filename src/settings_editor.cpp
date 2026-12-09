@@ -2055,9 +2055,9 @@ struct Editor {
         const bool repairing = (desktop && this->desktop.repair) || (saver && saverRepair) || (theme && appearance.repair);
         // Footer sentences are translated here: the scope adapter carries the
         // rule, the catalogue owner carries the wording.
-        const std::string unsavedWord = loc.tr("Unsaved changes");
-        const std::string restartWord = loc.tr("Unsaved changes · Restart required");
-        const std::string createWord = loc.tr("Apply to create the profile.");
+        const std::string unsavedWord = loc.tri("footer.unsaved", "Unsaved changes");
+        const std::string restartWord = loc.tri("footer.restart", "Unsaved changes · Restart required");
+        const std::string createWord = loc.tri("footer.create", "Apply to create the profile.");
         const std::string repairWord = loc.tr(swscope::repair_text(scope));
         const swui::FooterWords footerWords{unsavedWord.c_str(), restartWord.c_str(), createWord.c_str(), repairWord.c_str()};
         const auto footer = swscope::footer(scope, notices.active, modified, desktop ? loaded : saver ? saverLoaded
@@ -2120,9 +2120,9 @@ struct Editor {
                 display_page(display_for_page(tab, static_cast<int>(displays.size()))); }, actions);
         if (ImGui::BeginPopupModal(tl("Discard changes?", "dialog.discard-changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             switch (swscope::discard_kind(discardScope)) {
-            case swscope::Discard::Screensaver: ImGui::TextUnformatted(tr("Discard unsaved screensaver settings?")); break;
-            case swscope::Discard::Appearance: ImGui::TextUnformatted(tr("Discard unsaved appearance settings?")); break;
-            case swscope::Discard::Desktop: ImGui::TextUnformatted(tr("Discard unsaved desktop wallpaper settings?")); break;
+            case swscope::Discard::Screensaver: ImGui::TextUnformatted(tri("dialog.discard.screensaver", "Discard unsaved screensaver settings?")); break;
+            case swscope::Discard::Appearance: ImGui::TextUnformatted(tri("dialog.discard.appearance", "Discard unsaved appearance settings?")); break;
+            case swscope::Discard::Desktop: ImGui::TextUnformatted(tri("dialog.discard.desktop", "Discard unsaved desktop wallpaper settings?")); break;
             }
             swui::row({swui::button(tl("Discard", "dialog.discard"), [&] {const bool ok=discardScope==swscope::Scope::Desktop?reload():discardScope==swscope::Scope::Screensaver?reload_saver():revert_appearance();if(ok)ImGui::CloseCurrentPopup(); }), swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); })});
             ImGui::EndPopup();
@@ -2134,11 +2134,11 @@ struct Editor {
             ImGui::OpenPopup(tl("Unsaved changes", "dialog.unsaved-changes"));
         }
         if (ImGui::BeginPopupModal(tl("Unsaved changes", "dialog.unsaved-changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted(tr("Save your changes before closing ShaderWall Settings?"));
-            if (dirty()) ImGui::BulletText("%s", tr("Desktop wallpaper settings"));
-            if (saver_dirty()) ImGui::BulletText("%s", tr("Screensaver settings"));
-            if (appearance_dirty()) ImGui::BulletText("%s", tr("Appearance settings"));
-            if (closeError) ImGui::TextWrapped("%s", tr("Could not save all changes."));
+            ImGui::TextUnformatted(tri("dialog.unsaved-changes.question", "Save your changes before closing ShaderWall Settings?"));
+            if (dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.desktop", "Desktop wallpaper settings"));
+            if (saver_dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.screensaver", "Screensaver settings"));
+            if (appearance_dirty()) ImGui::BulletText("%s", tri("dialog.unsaved-changes.appearance", "Appearance settings"));
+            if (closeError) ImGui::TextWrapped("%s", tri("dialog.unsaved-changes.save-failed", "Could not save all changes."));
             swui::row({swui::button(tl("Cancel", "import.dismiss"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("Discard", "dialog.discard"), [&] {closeApproved=true;ImGui::CloseCurrentPopup(); }), swui::button(tl("Save", "dialog.save"), [&] {if(save_all_dirty()){closeApproved=true;ImGui::CloseCurrentPopup();}else closeError=true; }, true, &palette)});
             ImGui::EndPopup();
         }

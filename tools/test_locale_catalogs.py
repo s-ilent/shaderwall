@@ -43,8 +43,8 @@ class CatalogueVerifyTests(unittest.TestCase):
         self.assertNotEqual(self.run_verify('definitely-not-msgfmt'), 0)
 
 
-class LocationCommentTests(unittest.TestCase):
-    """A file:line reference is churn, so the gate must reject one."""
+class CatalogueSourceTests(unittest.TestCase):
+    """A source must be canonical: no locations, sorted, unique, real metadata."""
 
     def setUp(self):
         self.original = lc.ROOT
@@ -60,6 +60,9 @@ class LocationCommentTests(unittest.TestCase):
         path = self.root / 'locales' / name
         path.write_bytes(data)
         return path
+
+    def header(self, date=''):
+        return lc.pot_header(date).encode() + b'\n\n'
 
     def run_verify(self):
         import sys
@@ -78,17 +81,51 @@ class LocationCommentTests(unittest.TestCase):
         lc.strip_locations(path)
         self.assertEqual(path.read_bytes(), b'msgid "A"\r\nmsgstr ""\r\n\r\nmsgid "B"\r\nmsgstr "b"\r\n')
 
-    def test_clean_sources_pass(self):
-        self.write('shaderwall.pot', b'msgid "A"\nmsgstr ""\n')
+    def test_canonical_template_passes(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "A"\nmsgstr ""\n\nmsgid "B"\nmsgstr ""\n')
         self.assertEqual(self.run_verify(), 0)
 
     def test_template_location_fails(self):
-        self.write('shaderwall.pot', b'msgid "A"\nmsgstr ""\n\n#: src/a.cpp:3\nmsgid "B"\nmsgstr ""\n')
+        self.write('shaderwall.pot', self.header() + b'#: src/a.cpp:3\nmsgid "A"\nmsgstr ""\n')
         self.assertNotEqual(self.run_verify(), 0)
 
     def test_catalogue_location_fails(self):
         self.write('de.po', b'#: src/a.cpp:3\nmsgid "A"\nmsgstr "A"\n')
         self.assertNotEqual(self.run_verify(), 0)
+
+    def test_unsorted_messages_fail(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "B"\nmsgstr ""\n\nmsgid "A"\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_duplicate_messages_fail(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "A"\nmsgstr ""\n\nmsgid "A"\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_placeholder_header_fails(self):
+        self.write('shaderwall.pot', b'# SOME DESCRIPTIVE TITLE.\n#, fuzzy\nmsgid ""\nmsgstr ""\n'
+                                     b'"Project-Id-Version: ShaderWall\\n"\n\nmsgid "A"\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_normalise_pot_sorts_dedupes_and_is_idempotent(self):
+        path = self.write('shaderwall.pot', b'#: src/a.cpp:1\nmsgid "B"\nmsgstr ""\n\n'
+                                             b'#: src/a.cpp:2\nmsgid "A"\nmsgstr ""\n\n'
+                                             b'#: src/a.cpp:3\nmsgid "A"\nmsgstr ""\n')
+        lc.normalise_pot(path)
+        first = path.read_bytes()
+        lc.normalise_pot(path)
+        self.assertEqual(first, path.read_bytes())
+        self.assertLess(first.index(b'msgid "A"'), first.index(b'msgid "B"'))
+        self.assertEqual(first.count(b'msgid "A"'), 1)
+        self.assertNotIn(b'#:', first)
+        self.assertEqual(self.run_verify(), 0)
+
+    def test_normalise_po_keeps_obsolete_entries_last(self):
+        path = self.write('de.po', b'msgid "B"\nmsgstr "B"\n\nmsgid "A"\nmsgstr "A"\n\n'
+                                   b'#~ msgid "Gone"\n#~ msgstr "Weg"\n')
+        lc.normalise_po(path)
+        text = path.read_bytes()
+        self.assertLess(text.index(b'msgid "A"'), text.index(b'msgid "B"'))
+        self.assertLess(text.index(b'msgid "B"'), text.index(b'#~ msgid "Gone"'))
 
     def test_entry_point_propagates_the_failure(self):
         # A gate whose script swallows main()'s return value always passes, so

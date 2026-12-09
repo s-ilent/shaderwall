@@ -9,10 +9,12 @@ Usage after copying into the ShaderWall repository:
 Merge writes PO files only when requested explicitly. Compile requires an
 explicit staging directory; generated MO files are not committed.
 
-Catalogue sources carry no '#: file:line' location comments. A location changes
-whenever unrelated code moves, so it turns every edit into template churn and
-makes review diffs unreadable. extract suppresses them and strips any the tool
-still emits, merge strips what it would carry over, and verify rejects them.
+Catalogue sources are canonical: no '#: file:line' location comments, the
+template header is ShaderWall's own metadata rather than xgettext's placeholder
+text, and messages are unique and in gettext key order. A location changes
+whenever unrelated code moves, so it turns every edit into template churn.
+extract and merge rewrite the touched files into that form and verify rejects a
+source that is not in it.
 """
 import argparse
 from pathlib import Path
@@ -31,6 +33,95 @@ KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1'
 FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
 LOCATION = re.compile(rb'^#:')
+CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
+# The template is a project file, not a scratch pad: it names the project, the
+# place to report a bad string and the encoding, and it carries no per-language
+# fields. msginit/msgmerge add Language, Plural-Forms and the translator fields
+# to each .po, so repeating their placeholders here is noise.
+POT_COMMENTS = (
+    '# ShaderWall translation template.',
+    '# Copyright (C) 2026 ShaderWall contributors',
+    '# This file is distributed under the same license as the ShaderWall package.',
+    '#',
+)
+POT_FIELDS = (
+    'Project-Id-Version: ShaderWall',
+    'Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues',
+)
+
+
+def pot_header(date):
+    fields = list(POT_FIELDS)
+    if date:
+        fields.append(f'POT-Creation-Date: {date}')
+    fields += ('MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
+               'Content-Transfer-Encoding: 8bit')
+    return '\n'.join(POT_COMMENTS + ('msgid ""', 'msgstr ""')
+                     + tuple(f'"{field}\\n"' for field in fields))
+
+
+def split_blocks(path):
+    """Return (newline, message blocks) for one PO or POT source."""
+    data = path.read_bytes()
+    newline = b'\r\n' if b'\r\n' in data else b'\n'
+    return newline, [block for block in data.rstrip(b'\r\n').split(newline + newline) if block.strip()]
+
+
+def join_blocks(newline, blocks):
+    return (newline + newline).join(blocks) + newline
+
+
+STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+ESCAPES = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
+
+
+def decode_string(raw):
+    """The text of one PO string field, including its continuation lines."""
+    return ''.join(re.sub(r'\\(.)', lambda match: ESCAPES.get(match.group(1), match.group(1)), part)
+                   for part in STRING.findall(raw))
+
+
+def message_key(block):
+    """(msgctxt, msgid) of one block, decoded."""
+    fields, current = {}, None
+    for line in block.decode('utf-8').splitlines():
+        head = line.split(' ', 1)[0]
+        if head in ('msgctxt', 'msgid'):
+            current = head
+            fields[head] = line[len(head) + 1:]
+        elif current and line.startswith('"'):
+            fields[current] += line
+        else:
+            current = None
+    return decode_string(fields.get('msgctxt', '')), decode_string(fields.get('msgid', ''))
+
+
+def sort_key(block):
+    """gettext's order: by message text, with the context as tie-break."""
+    context, msgid = message_key(block)
+    return msgid, context
+
+
+def is_header(block):
+    return any(line == 'msgid ""' for line in block.decode('utf-8').splitlines())
+
+
+def active_entries(blocks):
+    """(header or None, active blocks, obsolete blocks) in file order."""
+    header = blocks[0] if blocks and is_header(blocks[0]) else None
+    rest = blocks[1:] if header else blocks
+    return (header, [block for block in rest if not block.startswith(b'#~')],
+            [block for block in rest if block.startswith(b'#~')])
+
+
+def unique(blocks):
+    seen, kept = set(), []
+    for block in blocks:
+        key = message_key(block)
+        if key not in seen:
+            seen.add(key)
+            kept.append(block)
+    return kept
 
 
 def strip_locations(path):
@@ -44,27 +135,56 @@ def strip_locations(path):
         path.write_bytes(kept)
 
 
-def location_comments(path):
-    """Return the 1-based line numbers of location comments in one source."""
-    return [number for number, line in enumerate(path.read_bytes().splitlines(), 1)
-            if LOCATION.match(line)]
+def normalise_po(path):
+    """Strip locations, deduplicate and sort one catalogue source in place."""
+    strip_locations(path)
+    newline, blocks = split_blocks(path)
+    header, entries, obsolete = active_entries(blocks)
+    entries.sort(key=sort_key)
+    kept = unique(entries)
+    path.write_bytes(join_blocks(newline, ([header] if header else []) + kept + obsolete))
 
 
-def check_no_locations(folder):
-    """Fail on any location comment in a catalogue source or the template.
+def normalise_pot(path):
+    """Rewrite the template with canonical metadata and ordered unique messages."""
+    strip_locations(path)
+    newline, blocks = split_blocks(path)
+    header, entries, obsolete = active_entries(blocks)
+    text = header.decode('utf-8') if header else ''
+    match = CREATION_DATE.search(text)
+    entries.sort(key=sort_key)
+    body = unique(entries) + obsolete
+    head = pot_header(match.group(1) if match else '').replace('\n', newline.decode()).encode('utf-8')
+    path.write_bytes(head + newline if not body else head + newline + newline + join_blocks(newline, body))
 
-    Locations are churn, not context: the source text and its translator
-    comments already say what a message means, and a line number is stale as
-    soon as anything above it moves.
-    """
-    offenders = []
+
+def source_problems(folder):
+    """Every reason a catalogue source is not canonical, newest state only."""
+    problems = []
     for path in sorted(folder.glob('*.po')) + sorted(folder.glob('*.pot')):
-        lines = location_comments(path)
-        if lines:
-            offenders.append(f'{path.name}:{lines[0]}')
-    if offenders:
-        print('FAIL: location comments are not allowed in catalogue sources ('
-              + ', '.join(offenders) + '); run extract or merge again', file=sys.stderr)
+        _, blocks = split_blocks(path)
+        for number, line in enumerate(path.read_bytes().splitlines(), 1):
+            if LOCATION.match(line):
+                problems.append(f'{path.name}:{number}: location comment')
+                break
+        header, entries, _ = active_entries(blocks)
+        identities = [message_key(block) for block in entries]
+        order = [sort_key(block) for block in entries]
+        duplicates = sorted({key for key in identities if identities.count(key) > 1})
+        if duplicates:
+            problems.append(f'{path.name}: duplicate message {duplicates[0][1]!r}')
+        if order != sorted(order):
+            problems.append(f'{path.name}: messages are not in gettext key order')
+        if path.suffix == '.pot':
+            match = CREATION_DATE.search(header.decode('utf-8') if header else '')
+            expected = pot_header(match.group(1) if match else '')
+            actual = header.decode('utf-8').replace('\r\n', '\n') if header else ''
+            if actual != expected:
+                problems.append(f'{path.name}: header is not the ShaderWall template metadata')
+    if problems:
+        print('FAIL: catalogue sources are not canonical:', file=sys.stderr)
+        for problem in problems:
+            print('  ' + problem, file=sys.stderr)
         return 1
     return 0
 
@@ -110,14 +230,14 @@ def main():
              '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
              '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
             + [f'--flag={f}' for f in FORMAT_FLAGS] + paths)
-        strip_locations(pot)
+        normalise_pot(pot)
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')
         for po in catalogues(folder):
             run([args.msgmerge, '--update', '--backup=none', po, pot])
-            strip_locations(po)
+            normalise_po(po)
     elif args.command == 'verify':
-        if check_no_locations(folder):
+        if source_problems(folder):
             return 1
         # A release that ships translations must not pass this by being unable to
         # check them. Missing gettext with no catalogues is fine. Missing gettext

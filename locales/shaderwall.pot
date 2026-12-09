@@ -1,138 +1,92 @@
-# SOME DESCRIPTIVE TITLE.
-# Copyright (C) YEAR ShaderWall contributors
+# ShaderWall translation template.
+# Copyright (C) 2026 ShaderWall contributors
 # This file is distributed under the same license as the ShaderWall package.
-# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
 "POT-Creation-Date: 2026-12-08 09:31+1030\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-msgid "Frame rate (FPS)"
+msgctxt "display state"
+msgid "(disconnected)"
 msgstr ""
 
-msgid "Render scale (%)"
-msgstr ""
 
-msgid "Wallpaper brightness (EV)"
-msgstr ""
-
-msgid "Allow HDR"
-msgstr ""
-
-msgid "HDR output format"
-msgstr ""
-
-msgid "Cursor interaction"
-msgstr ""
-
-msgid "High-precision SDR"
-msgstr ""
-
-msgid "Pause when covered"
-msgstr ""
-
-msgid "Limit wallpaper GPU time"
-msgstr ""
-
-msgid "GPU time (ms/s)"
+msgid "Accent colour"
 msgstr ""
 
 msgid "Adaptive resolution"
 msgstr ""
 
-msgid "Restore default"
-msgstr ""
-
-msgid "Performance"
-msgstr ""
-
-msgid "Packed PQ (10-bit)"
-msgstr ""
-
-msgid "FP16 scRGB"
-msgstr ""
-
-msgid "Appearance saved"
-msgstr ""
-
-msgid "Could not save appearance settings."
-msgstr ""
-
-msgid "Could not load screensaver settings."
-msgstr ""
-
-msgid "Screensaver settings saved"
-msgstr ""
-
-msgid "Could not save screensaver settings."
-msgstr ""
-
-msgid "Could not load wallpaper settings."
-msgstr ""
-
-msgid "Could not refresh displays."
-msgstr ""
-
-msgid "Could not save wallpaper settings."
-msgstr ""
-
-msgid "Shader selected. Apply to save the change."
-msgstr ""
-
-msgid "Could not preview wallpaper."
-msgstr ""
-
 msgid "Added "
+msgstr ""
+
+msgid "Additional applications"
+msgstr ""
+
+msgid "Adopt updated bundled wallpapers"
 msgstr ""
 
 msgid "Adopted "
 msgstr ""
 
-msgid "Could not adopt bundled wallpapers."
+msgid "All files"
 msgstr ""
 
-msgid "Wallpaper imported"
+
+msgid "All monitors. Trusted HLSL, DXBC or SWP files only. Preview is SDR."
 msgstr ""
 
-msgid "Could not refresh the Library."
+msgid "Allow HDR"
 msgstr ""
 
-msgid "Could not import wallpaper."
+msgid "Allow HDR when Windows HDR is active"
 msgstr ""
 
-msgid "Copy details"
+msgid "Appearance"
 msgstr ""
 
-msgid "Close"
+msgid "Appearance saved"
 msgstr ""
 
-msgid "Shader file"
+msgid "Application"
 msgstr ""
 
-msgid "Name"
+msgid "Apply"
+msgstr ""
+
+msgid "Apply the default profile before enabling start at sign-in."
+msgstr ""
+
+msgid "Apply to create the profile."
 msgstr ""
 
 msgid "Asset map"
 msgstr ""
 
-msgid "Shadertoy imports support local assets only."
+msgid ""
+"Automatically manage every connected display, including newly connected "
+"displays. When disabled, only displays configured in this profile are "
+"managed."
 msgstr ""
 
-msgid "Unsupported shader file."
+msgid "Automatically start ShaderWall when you sign in to Windows."
 msgstr ""
 
-msgid "Details"
+msgid "Background GPU threshold (%)"
+msgstr ""
+
+msgid "Browse shader file..."
+msgstr ""
+
+msgid "Browse..."
+msgstr ""
+
+msgid "Cancel"
 msgstr ""
 
 msgid "Cancel import"
@@ -141,56 +95,18 @@ msgstr ""
 msgid "Cancelling import..."
 msgstr ""
 
-msgid "Cancel"
+msgid ""
+"Choose the language of the settings interface. A language is listed once its "
+"catalogue is installed."
 msgstr ""
 
-msgid "Import"
+msgid "Clear history"
 msgstr ""
 
-msgid "Importing wallpaper..."
+msgid "Clear missing wallpaper"
 msgstr ""
 
-#, c++-format
-msgid "Preparing thumbnails: {} of {}"
-msgstr ""
-
-#, c++-format
-msgid "{} thumbnail failed. Refresh to retry."
-msgid_plural "{} thumbnails failed. Refresh to retry."
-msgstr[0] ""
-msgstr[1] ""
-
-msgid "Adopt updated bundled wallpapers"
-msgstr ""
-
-msgid "Could not read the session log."
-msgstr ""
-
-msgid "Session log"
-msgstr ""
-
-msgid "No session log available."
-msgstr ""
-
-msgid "Showing the most recent log entries."
-msgstr ""
-
-msgid "Refresh"
-msgstr ""
-
-msgid "Copy log"
-msgstr ""
-
-msgid "Log copied."
-msgstr ""
-
-msgid "Open log folder"
-msgstr ""
-
-msgid "Could not open the log folder."
-msgstr ""
-
-msgid "Display"
+msgid "Close"
 msgstr ""
 
 msgid "Collect GPU timing"
@@ -199,7 +115,172 @@ msgstr ""
 msgid "Collection disabled"
 msgstr ""
 
-msgid "No recent measurements available."
+msgid "Compact layout"
+msgstr ""
+
+msgid "Copy details"
+msgstr ""
+
+msgid "Copy log"
+msgstr ""
+
+msgid "Could not add the screensaver to the Windows list."
+msgstr ""
+
+msgid "Could not adopt bundled wallpapers."
+msgstr ""
+
+msgid "Could not export theme."
+msgstr ""
+
+msgid "Could not import theme."
+msgstr ""
+
+msgid "Could not import wallpaper."
+msgstr ""
+
+msgid "Could not load screensaver settings."
+msgstr ""
+
+msgid "Could not load wallpaper settings."
+msgstr ""
+
+msgid "Could not open the log folder."
+msgstr ""
+
+msgid "Could not preview wallpaper."
+msgstr ""
+
+msgid "Could not read shader metadata."
+msgstr ""
+
+msgid "Could not read shader parameters."
+msgstr ""
+
+msgid "Could not read the session log."
+msgstr ""
+
+msgid "Could not refresh displays."
+msgstr ""
+
+msgid "Could not refresh the Library."
+msgstr ""
+
+msgid "Could not register the screensaver."
+msgstr ""
+
+msgid "Could not remove display configuration."
+msgstr ""
+
+msgid "Could not request an update."
+msgstr ""
+
+msgid "Could not save all changes."
+msgstr ""
+
+msgid "Could not save appearance settings."
+msgstr ""
+
+msgid "Could not save screensaver settings."
+msgstr ""
+
+msgid "Could not save wallpaper settings."
+msgstr ""
+
+msgid "Could not update start at sign-in."
+msgstr ""
+
+msgid "Cursor interaction"
+msgstr ""
+
+msgid "Custom accent"
+msgstr ""
+
+msgid "Defaults"
+msgstr ""
+
+msgid "Defaults for new displays"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Detect connected displays again without restarting ShaderWall."
+msgstr ""
+
+msgid "Diagnostics"
+msgstr ""
+
+msgid "Discard"
+msgstr ""
+
+msgid "Discard unsaved changes and restore saved settings."
+msgstr ""
+
+msgid "Display"
+msgstr ""
+
+msgid "Displays"
+msgstr ""
+
+msgid "Exit ShaderWall"
+msgstr ""
+
+msgid "Export theme..."
+msgstr ""
+
+msgid "FP16 scRGB"
+msgstr ""
+
+msgid "FPS (1-60):"
+msgstr ""
+
+msgid "Follow Windows"
+msgstr ""
+
+msgid "Frame rate (FPS)"
+msgstr ""
+
+msgid "GPU time (ms/s)"
+msgstr ""
+
+msgid "GPU time per adapter (ms/s)"
+msgstr ""
+
+msgid "General"
+msgstr ""
+
+msgid "HDR output format"
+msgstr ""
+
+msgid "High-precision SDR"
+msgstr ""
+
+msgid "Import"
+msgstr ""
+
+msgid "Import theme..."
+msgstr ""
+
+msgid "Importing wallpaper..."
+msgstr ""
+
+msgid "Language"
+msgstr ""
+
+msgid "Launch requested. See session.log for engine diagnostics."
+msgstr ""
+
+msgid "Library"
+msgstr ""
+
+msgid "Limit wallpaper GPU time"
+msgstr ""
+
+msgid "Log copied."
+msgstr ""
+
+msgid "Manage all displays"
 msgstr ""
 
 msgid "Measurement details"
@@ -212,135 +293,73 @@ msgid ""
 "stops when Diagnostics is no longer visible."
 msgstr ""
 
-msgid "Retry update"
-msgstr ""
-
-msgid "Could not request an update."
-msgstr ""
-
-msgid "Clear history"
-msgstr ""
-
-msgid "Launch requested. See session.log for engine diagnostics."
-msgstr ""
-
-msgid "Could not update start at sign-in."
-msgstr ""
-
-msgid "Could not read shader parameters."
-msgstr ""
-
-msgid "Shader parameters are unavailable until the wallpaper can be loaded."
-msgstr ""
-
-msgid "Browse shader file..."
-msgstr ""
-
-msgid "Use a shader file outside the Library."
-msgstr ""
-
-msgid "Clear missing wallpaper"
-msgstr ""
-
 msgid "Missing wallpaper cleared. Apply to save the change."
 msgstr ""
 
-msgid "Wallpaper selected. Apply to save the change."
+msgid "Name"
 msgstr ""
 
-msgid "Wallpapers"
+msgid "No recent measurements available."
 msgstr ""
 
-msgid "Rendering"
+msgid "No session log available."
 msgstr ""
 
-msgid "Saved wallpaper brightness is inactive for this shader."
+msgid "OK"
 msgstr ""
 
-msgid "Windows HDR is disabled. Using SDR output."
+msgid "Open log folder"
 msgstr ""
 
-msgid ""
-"Saved wallpaper parameters were adjusted for the installed shader. Apply to "
-"save the change."
+msgid "Packed PQ (10-bit)"
 msgstr ""
 
-msgid "Pause during games and GPU workloads"
+msgid "Pause all wallpapers"
 msgstr ""
 
 msgid "Pause during fullscreen applications"
 msgstr ""
 
-msgid "Additional applications"
+msgid "Pause during games and GPU workloads"
 msgstr ""
 
-msgid "Background GPU threshold (%)"
+msgid "Pause individual display"
 msgstr ""
 
-msgid "GPU time per adapter (ms/s)"
+msgid "Pause when covered"
 msgstr ""
 
-msgid "Application"
+msgid "Performance"
 msgstr ""
 
-msgid "Start at sign-in uses the default profile."
+msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
 msgstr ""
 
-msgid "Windows startup registration could not be read."
+#, c++-format
+msgid "Preparing thumbnails: {} of {}"
 msgstr ""
 
-msgid "Apply the default profile before enabling start at sign-in."
-msgstr ""
-
-msgid "The ShaderWall startup launcher is missing."
-msgstr ""
-
-msgid "Start at sign-in"
-msgstr ""
-
-msgid "Automatically start ShaderWall when you sign in to Windows."
-msgstr ""
-
-msgid "Follow Windows"
-msgstr ""
-
-msgid "Language"
-msgstr ""
-
-msgid ""
-"Choose the language of the settings interface. A language is listed once its "
-"catalogue is installed."
-msgstr ""
-
-msgid "Displays"
-msgstr ""
-
-msgid "Manage all displays"
-msgstr ""
-
-msgid ""
-"Automatically manage every connected display, including newly connected "
-"displays. When disabled, only displays configured in this profile are "
-"managed."
-msgstr ""
-
-msgid "Refresh displays"
-msgstr ""
-
-msgid "Detect connected displays again without restarting ShaderWall."
-msgstr ""
-
-msgid "Defaults for new displays"
-msgstr ""
-
-msgid "Settings inherited by displays without an individual configuration."
+msgid "Preview"
 msgstr ""
 
 msgid "Profile"
 msgstr ""
 
-msgctxt "display state"
-msgid "(disconnected)"
+msgid "Profile loaded."
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Refresh displays"
+msgstr ""
+
+msgid ""
+"Registered and working. Add it to the Screen Saver list to select it from "
+"Windows Settings."
+msgstr ""
+
+msgid "Reload shaders"
 msgstr ""
 
 msgid "Remove"
@@ -349,102 +368,28 @@ msgstr ""
 msgid "Remove this disconnected display's saved configuration."
 msgstr ""
 
-msgid "Could not remove display configuration."
+msgid "Render scale (%)"
 msgstr ""
 
-msgid "Select a wallpaper."
+msgid "Rendering"
 msgstr ""
 
-msgid "Could not read shader metadata."
-msgstr ""
-
-msgid "Preview"
+msgid "Restore default"
 msgstr ""
 
 msgid "Restore defaults"
 msgstr ""
 
-msgid "Could not register the screensaver."
+msgid "Retry unavailable displays"
 msgstr ""
 
-msgid "Could not add the screensaver to the Windows list."
-msgstr ""
-
-msgid "Windows is not launching ShaderWall as the screen saver."
-msgstr ""
-
-msgid ""
-"Registered and working. Add it to the Screen Saver list to select it from "
-"Windows Settings."
-msgstr ""
-
-msgid "Theme"
-msgstr ""
-
-msgid "Custom accent"
-msgstr ""
-
-msgid "Accent colour"
-msgstr ""
-
-msgid "Compact layout"
-msgstr ""
-
-msgid "UI scale (%)"
-msgstr ""
-
-msgid "Import theme..."
-msgstr ""
-
-msgid "Could not import theme."
-msgstr ""
-
-msgid "Export theme..."
-msgstr ""
-
-msgid "Could not export theme."
-msgstr ""
-
-msgid "General"
-msgstr ""
-
-msgid "Library"
-msgstr ""
-
-msgid "Screensaver"
-msgstr ""
-
-msgid "Appearance"
-msgstr ""
-
-msgid "Settings"
-msgstr ""
-
-msgid "Diagnostics"
-msgstr ""
-
-msgid "Utilities"
-msgstr ""
-
-msgid "The bundled wallpaper catalogue could not be read."
-msgstr ""
-
-msgid "Unsaved changes"
-msgstr ""
-
-msgid "Unsaved changes · Restart required"
-msgstr ""
-
-msgid "Apply to create the profile."
+msgid "Retry update"
 msgstr ""
 
 msgid "Revert"
 msgstr ""
 
-msgid "Apply"
-msgstr ""
-
-msgid "Discard unsaved changes and restore saved settings."
+msgid "Save"
 msgstr ""
 
 msgid ""
@@ -458,71 +403,121 @@ msgstr ""
 msgid "Save the current appearance settings."
 msgstr ""
 
-msgid "Discard"
+msgid "Saved wallpaper brightness is inactive for this shader."
 msgstr ""
 
-msgid "Could not save all changes."
-msgstr ""
-
-msgid "Save"
-msgstr ""
-
-msgid "Profile loaded."
-msgstr ""
-
-msgid "ShaderWall"
-msgstr ""
-
-msgid "Pause all wallpapers"
-msgstr ""
-
-msgid "Pause individual display"
-msgstr ""
-
-msgid "Reload shaders"
-msgstr ""
-
-msgid "Retry unavailable displays"
-msgstr ""
-
-msgid "Settings..."
-msgstr ""
-
-msgid "Exit ShaderWall"
-msgstr ""
-
-msgid "ShaderWall screensaver"
-msgstr ""
-
-msgid "Shader (blank = built-in):"
-msgstr ""
-
-msgid "Browse..."
-msgstr ""
-
-msgid "Allow HDR when Windows HDR is active"
-msgstr ""
-
-msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
-msgstr ""
-
-msgid "FPS (1-60):"
+msgid ""
+"Saved wallpaper parameters were adjusted for the installed shader. Apply to "
+"save the change."
 msgstr ""
 
 msgid "Scale (0.1-1):"
 msgstr ""
 
-msgid "All monitors. Trusted HLSL, DXBC or SWP files only. Preview is SDR."
+msgid "Screensaver"
 msgstr ""
 
-msgid "Defaults"
+msgid "Screensaver settings saved"
 msgstr ""
 
-msgid "OK"
+msgid "Select a wallpaper."
+msgstr ""
+
+msgid "Session log"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Settings inherited by displays without an individual configuration."
+msgstr ""
+
+msgid "Settings..."
+msgstr ""
+
+msgid "Shader (blank = built-in):"
+msgstr ""
+
+msgid "Shader file"
+msgstr ""
+
+msgid "Shader parameters are unavailable until the wallpaper can be loaded."
+msgstr ""
+
+msgid "Shader selected. Apply to save the change."
+msgstr ""
+
+msgid "ShaderWall"
+msgstr ""
+
+msgid "ShaderWall screensaver"
 msgstr ""
 
 msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
 msgstr ""
 
-msgid "All files"
+msgid "Shadertoy imports support local assets only."
 msgstr ""
+
+msgid "Showing the most recent log entries."
+msgstr ""
+
+msgid "Start at sign-in"
+msgstr ""
+
+msgid "Start at sign-in uses the default profile."
+msgstr ""
+
+msgid "The ShaderWall startup launcher is missing."
+msgstr ""
+
+msgid "The bundled wallpaper catalogue could not be read."
+msgstr ""
+
+msgid "Theme"
+msgstr ""
+
+msgid "UI scale (%)"
+msgstr ""
+
+msgid "Unsaved changes"
+msgstr ""
+
+msgid "Unsaved changes · Restart required"
+msgstr ""
+
+msgid "Unsupported shader file."
+msgstr ""
+
+msgid "Use a shader file outside the Library."
+msgstr ""
+
+msgid "Utilities"
+msgstr ""
+
+msgid "Wallpaper brightness (EV)"
+msgstr ""
+
+msgid "Wallpaper imported"
+msgstr ""
+
+msgid "Wallpaper selected. Apply to save the change."
+msgstr ""
+
+msgid "Wallpapers"
+msgstr ""
+
+msgid "Windows HDR is disabled. Using SDR output."
+msgstr ""
+
+msgid "Windows is not launching ShaderWall as the screen saver."
+msgstr ""
+
+msgid "Windows startup registration could not be read."
+msgstr ""
+
+#, c++-format
+msgid "{} thumbnail failed. Refresh to retry."
+msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] ""
+msgstr[1] ""

@@ -5,15 +5,15 @@
 namespace swui {
 inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides& values, const swlang::Localisation& loc) {
     if (schema.parameters.empty() && values.empty()) return false;
-    section(loc.tr("Shader parameters").c_str());
+    section(loc.tri("parameters.heading", "Shader parameters").c_str());
     bool changed = false;
     try {
         (void)swparam::pack_overrides(schema, values);
     } catch (const std::exception& e) {
-        caption(loc.tr("Saved parameters are incompatible with this shader.").c_str());
+        caption(loc.tri("parameters.incompatible", "Saved parameters are incompatible with this shader.").c_str());
         help_tip(e.what());
-        const bool reset = ImGui::Button(loc.tr("Restore defaults").c_str());
-        help_tip(loc.tr("Restore the original values of all parameters for this wallpaper.").c_str());
+        const bool reset = ImGui::Button(loc.tri("parameters.restore-all", "Restore defaults").c_str());
+        help_tip(loc.tri("parameters.restore-all.help", "Restore the original values of all parameters for this wallpaper.").c_str());
         if (reset) {
             values.clear();
             return true;
@@ -28,7 +28,7 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
             return true;
         };
         ImGui::PushID("shader-presets");
-        caption(loc.tr("Presets").c_str());
+        caption(loc.tri("parameters.presets", "Presets").c_str());
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         float previousRight = 0;
         for (size_t i = 0; i < schema.presets.size(); ++i) {
@@ -108,11 +108,11 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
                                 case swparam::Kind::Color: edited = ImGui::ColorEdit3("##value", std::get<swparam::Color>(value).data(), ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB); break;
                                 }
                                 if (ImGui::BeginPopupContextItem("##parameter-reset")) {
-                                    if (ImGui::MenuItem(loc.tr("Restore default").c_str(), nullptr, false, !swparam::equals_default(p, value))) {
+                                    if (ImGui::MenuItem(loc.tri("parameters.restore", "Restore default").c_str(), nullptr, false, !swparam::equals_default(p, value))) {
                                         value = p.initial;
                                         edited = true;
                                     }
-                                    help_tip(loc.tr("Restore this parameter's original value.").c_str());
+                                    help_tip(loc.tri("parameters.restore.help", "Restore this parameter's original value.").c_str());
                                     ImGui::EndPopup();
                                 }
                             }}});
@@ -123,8 +123,8 @@ inline bool parameter_controls(const swparam::Schema& schema, swparam::Overrides
         ImGui::PopID();
     }
     if (!values.empty()) {
-        const bool reset = ImGui::Button(loc.tr("Restore defaults").c_str());
-        help_tip(loc.tr("Restore the original values of all parameters for this wallpaper.").c_str());
+        const bool reset = ImGui::Button(loc.tri("parameters.restore-all", "Restore defaults").c_str());
+        help_tip(loc.tri("parameters.restore-all.help", "Restore the original values of all parameters for this wallpaper.").c_str());
         if (reset) {
             values.clear();
             changed = true;

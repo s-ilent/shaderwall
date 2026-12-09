@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:28+1030\n"
+"POT-Creation-Date: 2026-12-09 23:34+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -15,9 +15,6 @@ msgid "Assets"
 msgstr ""
 
 msgid "Automatic"
-msgstr ""
-
-msgid "CPU draw-start interval"
 msgstr ""
 
 msgid "Collection disabled"
@@ -41,13 +38,7 @@ msgstr ""
 msgid "Encoding"
 msgstr ""
 
-msgid "FPS"
-msgstr ""
-
 msgid "Format"
-msgstr ""
-
-msgid "GPU execution time"
 msgstr ""
 
 msgid "Global pause"
@@ -56,16 +47,10 @@ msgstr ""
 msgid "Manual pause"
 msgstr ""
 
-msgid "Measurement unavailable"
-msgstr ""
-
 msgid "Number of embedded texture assets in the shader package."
 msgstr ""
 
 msgid "Number of rendering passes in the shader package."
-msgstr ""
-
-msgid "Number of wallpaper frames presented per second."
 msgstr ""
 
 msgid "Occluded"
@@ -77,19 +62,7 @@ msgstr ""
 msgid "Passes"
 msgstr ""
 
-msgid "Pause history"
-msgstr ""
-
 msgid "Paused"
-msgstr ""
-
-msgid "Peak"
-msgstr ""
-
-msgid "Presentation rate"
-msgstr ""
-
-msgid "Presets"
 msgstr ""
 
 msgid "Recovering/unavailable"
@@ -98,34 +71,10 @@ msgstr ""
 msgid "Rendering"
 msgstr ""
 
-msgid "Rendering and pause states recorded over the last 120 seconds."
-msgstr ""
-
-msgid "Restore default"
-msgstr ""
-
-msgid "Restore defaults"
-msgstr ""
-
-msgid "Restore the original values of all parameters for this wallpaper."
-msgstr ""
-
-msgid "Restore this parameter's original value."
-msgstr ""
-
-msgid "Saved parameters are incompatible with this shader."
-msgstr ""
-
 msgid "Session locked"
 msgstr ""
 
-msgid "Shader parameters"
-msgstr ""
-
 msgid "Static"
-msgstr ""
-
-msgid "Target"
 msgstr ""
 
 msgid "The colour encoding expected from the shader."
@@ -148,22 +97,10 @@ msgid ""
 "settings."
 msgstr ""
 
-msgid ""
-"Time between consecutive wallpaper draw starts. This is not display scanout "
-"timing."
-msgstr ""
-
-msgid ""
-"Time spent executing wallpaper GPU commands, excluding desktop composition."
-msgstr ""
-
 msgid "Unavailable"
 msgstr ""
 
 msgid "Unknown"
-msgstr ""
-
-msgid "Waiting for samples..."
 msgstr ""
 
 msgid "Wallpaper file missing"
@@ -284,12 +221,32 @@ msgstr ""
 msgid "diag.display"
 msgstr ""
 
+#. English: CPU draw-start interval
+msgid "diag.draw-start"
+msgstr ""
+
+#. English: Time between consecutive wallpaper draw starts. This is not display scanout timing.
+msgid "diag.draw-start.help"
+msgstr ""
+
+#. English: GPU execution time
+msgid "diag.gpu-time"
+msgstr ""
+
+#. English: Time spent executing wallpaper GPU commands, excluding desktop composition.
+msgid "diag.gpu-time.help"
+msgstr ""
+
 #. English: Measurement details
 msgid "diag.measurement-details"
 msgstr ""
 
 #. English: Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible.
 msgid "diag.measurement-details.help"
+msgstr ""
+
+#. English: Measurement unavailable
+msgid "diag.measurement-unavailable"
 msgstr ""
 
 #. English: No runtime connection
@@ -308,6 +265,26 @@ msgstr ""
 msgid "diag.not-reported"
 msgstr ""
 
+#. English: Pause history
+msgid "diag.pause-history"
+msgstr ""
+
+#. English: Rendering and pause states recorded over the last 120 seconds.
+msgid "diag.pause-history.help"
+msgstr ""
+
+#. English: Peak
+msgid "diag.peak"
+msgstr ""
+
+#. English: Presentation rate
+msgid "diag.presentation-rate"
+msgstr ""
+
+#. English: Number of wallpaper frames presented per second.
+msgid "diag.presentation-rate.help"
+msgstr ""
+
 #. English: Showing the most recent log entries.
 msgid "diag.recent-log"
 msgstr ""
@@ -322,6 +299,14 @@ msgstr ""
 
 #. English: ShaderWall running
 msgid "diag.running"
+msgstr ""
+
+#. English: Target
+msgid "diag.target"
+msgstr ""
+
+#. English: Waiting for samples...
+msgid "diag.waiting"
 msgstr ""
 
 #. English: Close
@@ -856,12 +841,6 @@ msgstr ""
 msgid "metadata-error"
 msgstr ""
 
-msgid "ms"
-msgstr ""
-
-msgid "ms/frame"
-msgstr ""
-
 #. English: Appearance
 msgid "nav.appearance"
 msgstr ""
@@ -896,6 +875,34 @@ msgstr ""
 
 #. English: Details
 msgid "parameter-error"
+msgstr ""
+
+#. English: Shader parameters
+msgid "parameters.heading"
+msgstr ""
+
+#. English: Saved parameters are incompatible with this shader.
+msgid "parameters.incompatible"
+msgstr ""
+
+#. English: Presets
+msgid "parameters.presets"
+msgstr ""
+
+#. English: Restore default
+msgid "parameters.restore"
+msgstr ""
+
+#. English: Restore defaults
+msgid "parameters.restore-all"
+msgstr ""
+
+#. English: Restore the original values of all parameters for this wallpaper.
+msgid "parameters.restore-all.help"
+msgstr ""
+
+#. English: Restore this parameter's original value.
+msgid "parameters.restore.help"
 msgstr ""
 
 #. English: GPU time per adapter (ms/s)
@@ -1174,6 +1181,18 @@ msgstr ""
 
 #. English: ShaderWall
 msgid "tray.tooltip"
+msgstr ""
+
+#. English: FPS
+msgid "unit.fps"
+msgstr ""
+
+#. English: ms
+msgid "unit.ms"
+msgstr ""
+
+#. English: ms/frame
+msgid "unit.ms-per-frame"
 msgstr ""
 
 #. English: ShaderWall settings

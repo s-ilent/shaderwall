@@ -67,8 +67,8 @@ inline void state_legend(const swtheme::Palette& c, const swlang::Localisation& 
     }
 }
 inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c, const swlang::Localisation& loc) {
-    ImGui::TextUnformatted(loc.tr("Pause history").c_str());
-    swui::help_tip(loc.tr("Rendering and pause states recorded over the last 120 seconds.").c_str());
+    ImGui::TextUnformatted(loc.tri("diag.pause-history", "Pause history").c_str());
+    swui::help_tip(loc.tri("diag.pause-history.help", "Rendering and pause states recorded over the last 120 seconds.").c_str());
     auto pos = ImGui::GetCursorScreenPos();
     float w = std::max(1.f, ImGui::GetContentRegionAvail().x), h = ImGui::GetFontSize() * .85f;
     ImGui::Dummy(ImVec2(w, h));
@@ -102,13 +102,13 @@ inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme
 }
 inline int graphs(const History& history, unsigned slot, uint64_t end, const swtheme::Palette& c, const swlang::Localisation& loc) {
     if (slot >= maxOutputs || history.series[slot].empty()) {
-        ImGui::TextDisabled("%s", loc.tr("Waiting for samples...").c_str());
+        ImGui::TextDisabled("%s", loc.tri("diag.waiting", "Waiting for samples...").c_str());
         return 0;
     }
     const auto& data = history.series[slot];
-    int vertices = swui::plot(loc.tr("Presentation rate").c_str(), loc.tr("FPS").c_str(), loc.tr("Target").c_str(), detail::view(data, detail::fps_of, detail::target_of), end, 1., c, loc.tr("Measurement unavailable").c_str(), loc.tr("Number of wallpaper frames presented per second.").c_str());
-    vertices += swui::plot(loc.tr("GPU execution time").c_str(), loc.tr("ms/frame").c_str(), loc.tr("Peak").c_str(), detail::view(data, detail::gpu_of, detail::gpuMax_of), end, .01, c, loc.tr("Measurement unavailable").c_str(), loc.tr("Time spent executing wallpaper GPU commands, excluding desktop composition.").c_str());
-    vertices += swui::plot(loc.tr("CPU draw-start interval").c_str(), loc.tr("ms").c_str(), loc.tr("Peak").c_str(), detail::view(data, detail::interval_of, detail::intervalMax_of), end, 1., c, loc.tr("Measurement unavailable").c_str(), loc.tr("Time between consecutive wallpaper draw starts. This is not display scanout timing.").c_str());
+    int vertices = swui::plot(loc.tri("diag.presentation-rate", "Presentation rate").c_str(), loc.tri("unit.fps", "FPS").c_str(), loc.tri("diag.target", "Target").c_str(), detail::view(data, detail::fps_of, detail::target_of), end, 1., c, loc.tri("diag.measurement-unavailable", "Measurement unavailable").c_str(), loc.tri("diag.presentation-rate.help", "Number of wallpaper frames presented per second.").c_str());
+    vertices += swui::plot(loc.tri("diag.gpu-time", "GPU execution time").c_str(), loc.tri("unit.ms-per-frame", "ms/frame").c_str(), loc.tri("diag.peak", "Peak").c_str(), detail::view(data, detail::gpu_of, detail::gpuMax_of), end, .01, c, loc.tri("diag.measurement-unavailable", "Measurement unavailable").c_str(), loc.tri("diag.gpu-time.help", "Time spent executing wallpaper GPU commands, excluding desktop composition.").c_str());
+    vertices += swui::plot(loc.tri("diag.draw-start", "CPU draw-start interval").c_str(), loc.tri("unit.ms", "ms").c_str(), loc.tri("diag.peak", "Peak").c_str(), detail::view(data, detail::interval_of, detail::intervalMax_of), end, 1., c, loc.tri("diag.measurement-unavailable", "Measurement unavailable").c_str(), loc.tri("diag.draw-start.help", "Time between consecutive wallpaper draw starts. This is not display scanout timing.").c_str());
     timeline(data, end, c, loc);
     return vertices;
 }

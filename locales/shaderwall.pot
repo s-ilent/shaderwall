@@ -6,22 +6,13 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:00+1030\n"
+"POT-Creation-Date: 2026-12-09 23:04+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
 msgctxt "display state"
 msgid "(disconnected)"
-msgstr ""
-
-msgid "A JSON file mapping Shadertoy texture references to local files."
-msgstr ""
-
-msgid "Add an entry."
-msgstr ""
-
-msgid "Add the wallpaper to the Library."
 msgstr ""
 
 #, c++-format
@@ -35,9 +26,6 @@ msgid "Adopted {} bundled wallpaper from the installed version."
 msgid_plural "Adopted {} bundled wallpapers from the installed version."
 msgstr[0] ""
 msgstr[1] ""
-
-msgid "All modes"
-msgstr ""
 
 msgid "Appearance"
 msgstr ""
@@ -67,9 +55,6 @@ msgid ""
 msgstr ""
 
 msgid "Automatically start ShaderWall when you sign in to Windows."
-msgstr ""
-
-msgid "Browse..."
 msgstr ""
 
 msgid "CPU draw-start interval"
@@ -153,9 +138,6 @@ msgstr ""
 msgid "Global pause"
 msgstr ""
 
-msgid "Import a wallpaper to get started."
-msgstr ""
-
 msgid "Language"
 msgstr ""
 
@@ -176,12 +158,6 @@ msgstr ""
 msgid "Measurement unavailable"
 msgstr ""
 
-msgid "No file selected"
-msgstr ""
-
-msgid "No matching wallpapers."
-msgstr ""
-
 msgid "Number of embedded texture assets in the shader package."
 msgstr ""
 
@@ -195,9 +171,6 @@ msgid "Occluded"
 msgstr ""
 
 msgid "Open the folder containing the session log in File Explorer."
-msgstr ""
-
-msgid "Optional"
 msgstr ""
 
 msgid "Output"
@@ -219,11 +192,6 @@ msgid "Peak"
 msgstr ""
 
 msgid "Performance"
-msgstr ""
-
-msgid ""
-"Point copies of bundled wallpapers at the installed version. The previous "
-"copy is kept beside it so saved profiles keep working."
 msgstr ""
 
 #, c++-format
@@ -258,9 +226,6 @@ msgid "Rendering"
 msgstr ""
 
 msgid "Rendering and pause states recorded over the last 120 seconds."
-msgstr ""
-
-msgid "Rescan and retry missing thumbnails."
 msgstr ""
 
 msgid "Restore default"
@@ -298,13 +263,7 @@ msgstr ""
 msgid "Screensaver"
 msgstr ""
 
-msgid "Search wallpapers"
-msgstr ""
-
 msgid "Select a wallpaper."
-msgstr ""
-
-msgid "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file."
 msgstr ""
 
 msgid "Session locked"
@@ -322,9 +281,6 @@ msgstr ""
 msgid "Shader parameters"
 msgstr ""
 
-msgid "Shadertoy imports support local assets only."
-msgstr ""
-
 msgid "Start at sign-in"
 msgstr ""
 
@@ -332,9 +288,6 @@ msgid "Start at sign-in uses the default profile."
 msgstr ""
 
 msgid "Static"
-msgstr ""
-
-msgid "Stop the current import without adding the wallpaper."
 msgstr ""
 
 msgid "Target"
@@ -347,9 +300,6 @@ msgid "The colour encoding expected from the shader."
 msgstr ""
 
 msgid "The colour primaries used by the shader."
-msgstr ""
-
-msgid "The name displayed in the wallpaper Library."
 msgstr ""
 
 msgid "The saved appearance settings are invalid. Apply to replace them."
@@ -379,9 +329,6 @@ msgid "Unavailable"
 msgstr ""
 
 msgid "Unknown"
-msgstr ""
-
-msgid "Unsupported shader file."
 msgstr ""
 
 msgid "Utilities"
@@ -734,6 +681,10 @@ msgstr ""
 msgid "error.update.startup"
 msgstr ""
 
+#. English: Optional
+msgid "field.optional"
+msgstr ""
+
 #. English: Apply
 msgid "footer.apply"
 msgstr ""
@@ -762,8 +713,24 @@ msgstr ""
 msgid "import.asset-map"
 msgstr ""
 
+#. English: A JSON file mapping Shadertoy texture references to local files.
+msgid "import.asset-map.help"
+msgstr ""
+
+#. English: Shadertoy imports support local assets only.
+msgid "import.asset-map.local-only"
+msgstr ""
+
+#. English: Browse...
+msgid "import.browse"
+msgstr ""
+
 #. English: Cancel import
 msgid "import.cancel"
+msgstr ""
+
+#. English: Stop the current import without adding the wallpaper.
+msgid "import.cancel.help"
 msgstr ""
 
 #. English: Cancel
@@ -774,16 +741,40 @@ msgstr ""
 msgid "import.name"
 msgstr ""
 
+#. English: The name displayed in the wallpaper Library.
+msgid "import.name.help"
+msgstr ""
+
 #. English: Shader file
 msgid "import.shader-file"
+msgstr ""
+
+#. English: No file selected
+msgid "import.source.empty"
+msgstr ""
+
+#. English: Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.
+msgid "import.source.help"
+msgstr ""
+
+#. English: Unsupported shader file.
+msgid "import.source.unsupported"
 msgstr ""
 
 #. English: Import
 msgid "import.start"
 msgstr ""
 
+#. English: Add the wallpaper to the Library.
+msgid "import.start.help"
+msgstr ""
+
 #. English: Adopt updated bundled wallpapers
 msgid "library.adopt-bundled"
+msgstr ""
+
+#. English: Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.
+msgid "library.adopt-bundled.help"
 msgstr ""
 
 #. English: Built-in
@@ -802,6 +793,10 @@ msgstr ""
 msgid "library.bundled"
 msgstr ""
 
+#. English: Import a wallpaper to get started.
+msgid "library.empty"
+msgstr ""
+
 #. English: External
 msgid "library.external"
 msgstr ""
@@ -810,12 +805,24 @@ msgstr ""
 msgid "library.external-shader"
 msgstr ""
 
+#. English: All modes
+msgid "library.filter.all"
+msgstr ""
+
 #. English: Import...
 msgid "library.import"
 msgstr ""
 
+#. English: Add an entry.
+msgid "library.import.help"
+msgstr ""
+
 #. English: Missing
 msgid "library.missing"
+msgstr ""
+
+#. English: No matching wallpapers.
+msgid "library.no-matches"
 msgstr ""
 
 #. English: No thumbnail
@@ -824,6 +831,14 @@ msgstr ""
 
 #. English: Refresh
 msgid "library.refresh"
+msgstr ""
+
+#. English: Rescan and retry missing thumbnails.
+msgid "library.refresh.help"
+msgstr ""
+
+#. English: Search wallpapers
+msgid "library.search.hint"
 msgstr ""
 
 #. English: Use a shader file outside the Library.

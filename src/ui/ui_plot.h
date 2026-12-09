@@ -56,7 +56,7 @@ inline int plot(const char* title, const char* unit, const char* secondaryLabel,
         if (latest >= 0)
             ImGui::Text(std::strcmp(unit, "ms/frame") == 0 ? "%.3f" : "%.2f", latest);
         else
-            ImGui::TextUnformatted("--");
+            ImGui::TextUnformatted("--"); // locale-audit: ignore empty-range placeholder
         ImGui::PopFont();
         ImGui::SameLine();
         ImGui::TextDisabled("%s", unit);

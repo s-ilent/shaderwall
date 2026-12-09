@@ -59,7 +59,7 @@ inline void state_legend(const swtheme::Palette& c) {
     for (int i = 0; i < 4; ++i) {
         if (i) {
             ImGui::SameLine();
-            ImGui::TextDisabled("·");
+            ImGui::TextDisabled("·"); // locale-audit: ignore separator
             ImGui::SameLine();
         }
         ImGui::TextColored(swtheme::color(state_color(classes[i].state, c)), "%s", classes[i].name);

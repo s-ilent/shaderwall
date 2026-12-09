@@ -204,6 +204,13 @@ removed one that still lingers, fails the gate instead of drifting silently.
 Without `xgettext` that one check reports `SKIP`; the rest of the gate still
 runs.
 
+`tools/locale_audit.py` inventories display text that bypasses the helpers,
+because the extractor cannot see a literal handed straight to ImGui. A new
+literal fails the gate against `tools/locale_literals.txt`; a line that is not
+user-facing carries `// locale-audit: ignore` with a reason. The scan reads only
+the first argument of known display calls on one line, so it is a floor for
+regressions, not a proof of coverage.
+
 A location changes whenever unrelated code above it moves, so it converts every
 edit into template churn and buries the real change in a review diff. The
 message text and its `TRANSLATORS:` comment are the context; a line number is
@@ -225,6 +232,7 @@ To try a language locally, put `<tag>.mo` in `locales\` beside
 | `language_model_test` | Preference validation, manifest discovery, resolution, and the keep-on-failure rule. |
 | `tools/locale_fixtures.py check` | A committed `.mo` fixture still matches its `.po` source. |
 | `tools/locale_catalogs.py verify` | Catalogue sources compile and are canonical: no locations, sorted, unique, no copy smells, and the template carries ShaderWall's metadata. |
+| `tools/locale_audit.py --check` | No new display literal bypasses the localisation helpers. |
 
 These run from `validate_locale.cmd`, which the release gate invokes. The
 fixtures are committed `.mo` files, so the gate does not need GNU gettext; the

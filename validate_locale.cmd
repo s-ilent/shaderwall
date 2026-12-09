@@ -45,6 +45,9 @@ if /i not "%~2"=="--discovery-owned" (
   rem The catalogue gate must reject location comments and must not depend on
   rem GNU gettext being installed.
   "%SHADERWALL_PYTHON%" tools\test_locale_catalogs.py || exit /b 1
+  rem Display text that bypasses the localisation helpers must not grow.
+  "%SHADERWALL_PYTHON%" tools\locale_audit.py --check tools\locale_literals.txt || exit /b 1
+  "%SHADERWALL_PYTHON%" tools\test_locale_audit.py || exit /b 1
 )
 rmdir /s /q "%SCRATCH%"
 echo Localisation validation complete. Catalogue identity, English fallback and language preference. This is not a complete product localisation.

@@ -2463,16 +2463,16 @@ struct Gui {
             ImGui::SetNextWindowPos(ImVec2(10, 10));
             ImGui::SetNextWindowSize(ImVec2(440, 480));
             ImGui::Begin("Private validation");
-            ImGui::TextUnformatted("ShaderWall settings");
+            ImGui::TextUnformatted("ShaderWall settings"); // locale-audit: ignore private validation
             // The custom-painted toggle and primary button are gone, so this probe
             // drives their portable replacements, including the disabled state.
             bool enabled = true;
-            swui::form("##validation-toggle", {swui::toggle("Adaptive performance", enabled)});
+            swui::form("##validation-toggle", {swui::toggle("Adaptive performance", enabled)}); // locale-audit: ignore private validation
             ImGui::BeginDisabled();
-            swui::form("##validation-toggle-disabled", {swui::toggle("Disabled option", enabled)});
+            swui::form("##validation-toggle-disabled", {swui::toggle("Disabled option", enabled)}); // locale-audit: ignore private validation
             ImGui::EndDisabled();
             const auto validationPalette = appearance.colors();
-            swui::row({swui::button("Apply", [] {}, true, &validationPalette)});
+            swui::row({swui::button("Apply", [] {}, true, &validationPalette)}); // locale-audit: ignore private validation
             swdiag::History history;
             swdiag::Frame metric;
             metric.pid = 1;

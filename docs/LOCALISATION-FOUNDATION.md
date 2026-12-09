@@ -232,6 +232,11 @@ removed one that still lingers, fails the gate instead of drifting silently.
 Without `xgettext` that one check reports `SKIP`; the rest of the gate still
 runs.
 
+It also checks each `.po` header: `Language` must match the file name, the
+charset must be UTF-8, and `Plural-Forms` and `Content-Transfer-Encoding` must be
+present. A catalogue with an untrustworthy header is a broken language, not a
+style issue.
+
 `tools/locale_audit.py` inventories display text that bypasses the helpers,
 because the extractor cannot see a literal handed straight to ImGui. A new
 literal fails the gate against `tools/locale_literals.txt`; a line that is not

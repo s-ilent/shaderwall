@@ -295,10 +295,31 @@ def annotate_english(pot, folder):
     pot.write_bytes(join_blocks(newline, ([header] if header else []) + rewritten + obsolete))
 
 
+def header_problems(path):
+    """Header fields a catalogue needs before the runtime can trust it."""
+    if path.suffix != '.po':
+        return []
+    _, blocks = split_blocks(path)
+    header = blocks[0].decode('utf-8') if blocks and is_header(blocks[0]) else ''
+    fields = dict(re.findall(r'^"([A-Za-z-]+): ?(.*)\\n"$', header, re.M))
+    problems = []
+    language = fields.get('Language', '')
+    if language != path.stem:
+        problems.append(f'{path.name}: header Language is {language!r}, expected {path.stem!r}')
+    if not fields.get('Plural-Forms'):
+        problems.append(f'{path.name}: header has no Plural-Forms')
+    if 'charset=UTF-8' not in fields.get('Content-Type', ''):
+        problems.append(f'{path.name}: header Content-Type is not UTF-8')
+    if not fields.get('Content-Transfer-Encoding'):
+        problems.append(f'{path.name}: header has no Content-Transfer-Encoding')
+    return problems
+
+
 def source_problems(folder):
     """Every reason a catalogue source is not canonical, newest state only."""
     problems = []
     for path in sorted(folder.glob('*.po')) + sorted(folder.glob('*.pot')):
+        problems.extend(header_problems(path))
         _, blocks = split_blocks(path)
         for number, line in enumerate(path.read_bytes().splitlines(), 1):
             if LOCATION.match(line):

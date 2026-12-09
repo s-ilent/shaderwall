@@ -255,5 +255,41 @@ class PlaceholderTests(unittest.TestCase):
         self.assertEqual(lc.translations(block), {0: 'one', 1: 'many'})
 
 
+class HeaderTests(unittest.TestCase):
+    """A catalogue header the runtime cannot trust is a broken language."""
+
+    GOOD = ('msgid ""\nmsgstr ""\n"Language: de\\n"\n"MIME-Version: 1.0\\n"\n'
+            '"Content-Type: text/plain; charset=UTF-8\\n"\n'
+            '"Content-Transfer-Encoding: 8bit\\n"\n'
+            '"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n')
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def catalogue(self, text, name='de.po'):
+        path = self.root / name
+        path.write_text(text, encoding='utf-8', newline='')
+        return path
+
+    def test_a_complete_header_passes(self):
+        self.assertEqual(lc.header_problems(self.catalogue(self.GOOD)), [])
+
+    def test_a_missing_plural_form_fails(self):
+        path = self.catalogue(self.GOOD.replace('"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n', ''))
+        self.assertTrue(any('Plural-Forms' in problem for problem in lc.header_problems(path)))
+
+    def test_a_language_mismatch_fails(self):
+        path = self.catalogue(self.GOOD, name='fr.po')
+        self.assertTrue(any('Language' in problem for problem in lc.header_problems(path)))
+
+    def test_a_non_utf8_charset_fails(self):
+        path = self.catalogue(self.GOOD.replace('charset=UTF-8', 'charset=ISO-8859-1'))
+        self.assertTrue(any('UTF-8' in problem for problem in lc.header_problems(path)))
+
+
 if __name__ == '__main__':
     unittest.main()

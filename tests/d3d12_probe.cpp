@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3dcompiler.h>
+#include "d3d12_dxil.h"
 #include "d3d12_surface.h"
 #include "native_shader.h"
 #include "shader_container.h"
@@ -89,6 +90,10 @@ static ComPtr<ID3D12RootSignature> root(Device& gpu) {
     return result;
 }
 static ComPtr<ID3D12PipelineState> pipeline(Device& gpu, ID3D12RootSignature* sig, const std::string& vs, const std::string& ps, DXGI_FORMAT fmt) {
+    // Same invariant as the renderer: report a legacy DXBC stage instead of
+    // letting the driver answer with an opaque E_INVALIDARG.
+    require_dxil(vs, "vertex");
+    require_dxil(ps, "pixel");
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature = sig;
     p.VS = {vs.data(), vs.size()};
@@ -320,8 +325,8 @@ int main(int argc, char** argv) {
         }
         if (composition && warp) throw std::runtime_error("Composition probe requires --hardware");
         if (!!vsPath != !!psPath) throw std::runtime_error("Provide both --vs and --ps");
-        const auto vs = vsPath ? read(vsPath) : compile(swnative::vertexSource, "vs_5_0");
-        const auto ps = psPath ? read(psPath) : compile(wrapped, "ps_5_0");
+        const auto vs = vsPath ? read(vsPath) : sw12::compile_stage(swnative::vertexSource, "vs");
+        const auto ps = psPath ? read(psPath) : sw12::compile_stage(wrapped, "ps");
         enableDebugLayer(debug, gpuValidation);
         Device gpu(nullptr, warp, debug);
         describe(gpu);

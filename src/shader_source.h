@@ -11,6 +11,7 @@
 #include "shader_compiler.h"
 #include "shader_formats.h"
 #include "shader_parameters.h"
+#include "shader_toolchain.h"
 #include "static_policy.h"
 #include "exposure_reflection.h"
 // Graph source is compiled by this same header: the resident engine must not
@@ -180,19 +181,37 @@ struct TempFile {
         std::filesystem::remove(path, ec);
     }
 };
-inline std::string translate(const std::string& source, Kind k, HANDLE stop, bool quiet = false) {
+// Translate a GLSL/JSON wallpaper for the renderer that will draw it. Direct3D
+// 12 submits DXIL only, so the translator is asked for HLSL and DXC compiles
+// that; Direct3D 11 keeps the translator's own DXBC output.
+inline std::string translate(const std::string& source, Kind k, HANDLE stop, swshader::Toolchain toolchain, bool quiet = false) {
     if (k != Kind::Glsl && k != Kind::Json) throw std::runtime_error("Not a GLSL input");
     auto python = python_exe();
     auto script = executable_dir() / L"tools" / L"compile_shader.py";
     if (!std::filesystem::is_regular_file(script)) throw std::runtime_error("Missing tools/compile_shader.py next to ShaderWall.exe");
     TempFile input, output;
     write(input.path, source);
+    const bool dxc = toolchain == swshader::Toolchain::Dxc;
     std::wstring command = quote(python.wstring()) + L" -I " + quote(script.wstring()) + L" " + quote(input.path.wstring()) + L" --format " + (k == Kind::Glsl ? L"glsl" : L"json") + L" --output " + quote(output.path.wstring());
+    if (dxc) command += L" --translate-only";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     if (run_compiler_job(python, std::move(command), {}, si, false, quiet ? CREATE_NO_WINDOW : 0, stop) != 0) throw std::runtime_error("GLSL compiler failed; see preceding diagnostics");
     auto bytes = read(output.path, maxSource);
-    if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Compiler did not return DXBC");
+    if (dxc) {
+#ifdef SW_DXC_EXPERIMENT
+        // The translator emits a complete HLSL shader, so it is compiled as-is
+        // rather than wrapped a second time.
+        try {
+            return swdxc::runtime().compile(bytes, "ps_6_0");
+        } catch (const std::exception& e) {
+            throw std::runtime_error(std::string("DXC rejected the translated HLSL: ") + e.what());
+        }
+#else
+        throw std::runtime_error("DXC toolchain requested but this build has no DXC runtime");
+#endif
+    }
+    if (swshader::container(bytes) != swshader::Container::Dxbc) throw std::runtime_error("Compiler did not return DXBC");
     return bytes;
 }
 struct Loaded {
@@ -210,18 +229,19 @@ struct Loaded {
         return type == Kind::Dxbc ? source : bytecode;
     }
 };
-inline Loaded prepare(const Path& path, HANDLE stop, bool quiet = false) {
+inline Loaded prepare(const Path& path, HANDLE stop, swshader::Toolchain toolchain, bool quiet = false) {
     const auto k = kind(path);
     Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
     if (k == Kind::Glsl || k == Kind::Json)
-        s.bytecode = translate(s.source, k, stop, quiet);
+        s.bytecode = translate(s.source, k, stop, toolchain, quiet);
     else if (k == Kind::Graph) {
         check_cancel(stop);
         const auto graph = swg::parse_source(s.source);
         // The cache lives beside the compiler's own state, keyed by the wrapped
-        // pass source, so a bundled graph compiles once and is reused.
+        // pass source and the toolchain, so a bundled graph compiles once per
+        // renderer and is reused.
         const auto stem = swutf8::path(path.stem());
-        s.graphPackage = swgc::compile_cached(graph, std::string(stem.begin(), stem.end()), graph_cache_dir(), true);
+        s.graphPackage = swgc::compile_cached(graph, std::string(stem.begin(), stem.end()), graph_cache_dir(), toolchain, true);
         s.hasGraph = true;
         check_cancel(stop);
     }

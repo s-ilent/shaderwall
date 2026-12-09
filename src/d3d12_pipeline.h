@@ -1,4 +1,5 @@
 #pragma once
+#include "d3d12_dxil.h"
 #include "d3d12_lut.h"
 #include <climits>
 namespace sw12 {
@@ -11,6 +12,8 @@ inline std::string compile_bytes(const std::string& source, const char* target) 
     return {static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()};
 }
 inline ComPtr<ID3D12PipelineState> single_pipeline(Device& gpu, ID3D12RootSignature* root, const std::string& vs, const std::string& ps, DXGI_FORMAT fmt) {
+    require_dxil(vs, "vertex");
+    require_dxil(ps, "pixel");
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature = root;
     p.VS = {vs.data(), vs.size()};

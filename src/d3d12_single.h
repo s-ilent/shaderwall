@@ -14,6 +14,7 @@
 #include <climits>
 #include "d3d12_preview_policy.h"
 #include "d3d12_replay_policy.h"
+#include "animation_clock.h"
 
 namespace sw12 {
 inline ComPtr<IDXGIAdapter1> monitor_adapter(const std::wstring& name) {
@@ -42,7 +43,8 @@ inline ComPtr<ID3D12RootSignature> single_root(Device& gpu, bool useLut, unsigne
         NativeLayout::registers[1] == NativeRootLayout::registers[1] &&
         NativeLayout::registers[2] == NativeRootLayout::registers[2] &&
         NativeLayout::registers[3] == NativeRootLayout::registers[3] &&
-        NativeLayout::registers[4] == NativeRootLayout::registers[4]);
+        NativeLayout::registers[4] == NativeRootLayout::registers[4] &&
+        NativeLayout::registers[5] == NativeRootLayout::registers[5]);
     const NativeRootLayout layout(mask, useLut);
     D3D12_ROOT_PARAMETER p[NativeLayout::Count + 1]{};
     for (UINT i = 0; i < layout.count; ++i) {
@@ -88,7 +90,8 @@ struct AdapterGpu : Device {
         wchar_t value[2]{};
         return GetEnvironmentVariableW(L"SHADERWALL_D3D12_SPECIALIZED_ROOT", value, 2) == 1 && value[0] == L'1';
     }();
-    std::array<ComPtr<ID3D12RootSignature>, 64> specializedRoots;
+    // One slot per NativeRootLayout::key(): six CBV bits plus the LUT bit.
+    std::array<ComPtr<ID3D12RootSignature>, 128> specializedRoots;
     std::string vertex;
     swimmutable::Cache<Pipeline> pipelines;
     LutCache lutCache;
@@ -104,14 +107,16 @@ struct AdapterGpu : Device {
         return adapter;
     }
     static std::string fullscreen_vertex(Device& gpu) {
+        // Direct3D 12 submits DXIL only, so even the fullscreen triangle is
+        // compiled for Shader Model 6 by the pinned DXC.
 #ifdef SW_DXC_EXPERIMENT
         const auto caps = swdxc::capabilities(gpu.device.Get());
-        if (!caps.sm6()) throw std::runtime_error("DXC experiment requires Shader Model 6.0; use ShaderWallD3D12.exe for DXBC");
+        if (!caps.sm6()) throw std::runtime_error("Direct3D 12 requires Shader Model 6.0 for DXIL");
         std::cout << "DXC " << swdxc::release << ": SM=0x" << std::hex << caps.shaderModel << std::dec << " waves=" << caps.waves() << " native16=" << caps.fp16() << '\n';
-        return swdxc::runtime().compile(swnative::vertexSource, "vs_6_0");
+        return compile_stage(swnative::vertexSource, "vs");
 #else
         (void)gpu;
-        return compile_bytes(swnative::vertexSource, "vs_5_0");
+        throw std::runtime_error("Direct3D 12 requires the DXC runtime; this build cannot create DXIL");
 #endif
     }
     explicit AdapterGpu(IDXGIAdapter1* adapter, bool debug = false, bool warp = false)
@@ -242,6 +247,13 @@ struct SingleRenderer {
     swparam::Schema schema;
     std::vector<swparam::Slot> values;
     swparam::Cursor cursor{};
+    // Per-instance animation state, advanced in update_native_constants(): the
+    // integrated phase for iAnimTime and the independent wall clock for
+    // iAnimElapsed. Both stay zero for a shader that did not opt in.
+    swanim::Clock animationClock;
+    swanim::SmoothedCursor smoothedCursor;
+    swanim::OptIn animationOptIn{};
+    swparam::Cursor latestCursor{};
     shader_source::Bindings bindings;
     NativeRootLayout nativeLayout{};
     ID3D12RootSignature* nativeRoot = nullptr; // Owned by shared adapter cache.
@@ -386,6 +398,13 @@ struct SingleRenderer {
         if (!bindings.cursor) return;
         if (next.valid != 1 || !std::isfinite(next.x) || !std::isfinite(next.y) || next.x < 0 || next.y < 0 || next.x >= float(w) || next.y >= float(h)) next = {};
         next.buttons &= 7u;
+        // A shader that asked for smoothing receives the eased position at draw
+        // time, so the approach is time-based rather than a snap.
+        if (animationOptIn.smoothedCursor) {
+            latestCursor = next;
+            cadence.presented = false;
+            return;
+        }
         cursor = next;
     }
     bool set_parameters(const swparam::Overrides& overrides) {
@@ -529,28 +548,29 @@ struct SingleRenderer {
         return changed;
     }
     void install(std::string code, swparam::Schema nextSchema, const swparam::Overrides& overrides, bool native) {
-        const auto kind = swshader::container(code);
         shader_source::Bindings nextBindings;
         bool isStatic = false;
 #ifdef SW_DXC_EXPERIMENT
-        if (kind == swshader::Container::Dxil) {
-            const auto inspected = swdxc::inspect(code, native ? &nextSchema : nullptr);
-            swdxc::require_supported(inspected, dev.Get());
-            const auto& b = inspected.binding;
-            nextBindings = {b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure, inspected.frame};
-            isStatic = inspected.immutable;
-        } else
+        // Direct3D 12 submits DXIL only. A DXBC payload is a legacy asset that
+        // belongs to the Direct3D 11 renderer, so it is reported here rather
+        // than handed to the driver to fail later with an opaque E_INVALIDARG.
+        require_dxil(code, "pixel");
+        const auto inspected = swdxc::inspect(code, native ? &nextSchema : nullptr);
+        swdxc::require_supported(inspected, dev.Get());
+        const auto& b = inspected.binding;
+        nextBindings = {.date = b.date, .display = b.display, .lut = b.lut, .lutSlot = b.lutSlot, .parameters = b.parameters, .cursor = b.cursor, .exposure = b.exposure, .animation = inspected.animation, .frame = inspected.frame};
+        isStatic = inspected.immutable;
+#else
+        // A build without DXC cannot produce DXIL; this is the legacy DXBC path.
+        if (swshader::container(code) != swshader::Container::Dxbc) throw std::runtime_error("D3D12 requires DXBC in a build without DXC");
+        nextBindings = shader_source::inspect_bindings(code, native ? &nextSchema : nullptr);
+        isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
 #endif
-        {
-            if (kind != swshader::Container::Dxbc) throw std::runtime_error("D3D12 single-output experiment requires supported shader bytecode");
-            nextBindings = shader_source::inspect_bindings(code, native ? &nextSchema : nullptr);
-            isStatic = swstatic::is_static(code.data(), code.size(), false, nextBindings.parameters);
-        }
         if (!native && !overrides.empty()) throw std::runtime_error("Shader parameters require native HLSL in this experiment");
         auto nextValues = swparam::pack_overrides(nextSchema, overrides);
         collect_completed();
         const auto nextLayout = native_root_layout(shared->specializeNativeRoot, nextBindings.frame, nextBindings.date,
-            nextBindings.parameters, nextBindings.cursor, nextBindings.display, nextBindings.lut);
+            nextBindings.parameters, nextBindings.cursor, nextBindings.animation, nextBindings.display, nextBindings.lut);
         auto* nextRoot = graphics_root(nextLayout);
         auto nextPipeline = acquire_pipeline(code, target_format(), nextLayout, nextRoot);
         auto nextLut = acquire_lut(displayInfo, nextBindings);
@@ -575,20 +595,23 @@ struct SingleRenderer {
         cursor = {};
         sync_exposure();
         if (!bindings.exposure && exposureEV != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
-        cadence.loaded(isStatic);
-        std::cout << (isStatic ? "Shader cadence: static (render once)\n" : "Shader cadence: continuous\n");
+        // A shader that animates through host timing is never static, even when
+        // its own reflected inputs look immutable: the host advances its phase.
+        const bool hostAnimated = bindings.animation && swanim::declares_time(animationOptIn);
+        cadence.loaded(!hostAnimated && isStatic);
+        std::cout << (!hostAnimated && isStatic ? "Shader cadence: static (render once)\n" : "Shader cadence: continuous\n");
     }
     void load_text(const std::string& source, const swparam::Overrides& overrides = {}) {
         auto metadata = swcolor::authored_metadata(source);
+        animationOptIn = metadata.animation;
+        animationClock = {};
+        smoothedCursor.reset();
+        const auto wrapped = swnative::wrap(source, metadata);
+        wrappedPixel = wrapped;
+        swbench::record("wrapped-4.hlsl", wrapped);
 #ifdef SW_DXC_EXPERIMENT
-        const auto wrapped = swnative::wrap(source, metadata);
-        wrappedPixel = wrapped;
-        swbench::record("wrapped-4.hlsl", wrapped);
-        auto code = swdxc::runtime().compile(wrapped, "ps_6_0");
+        auto code = compile_stage(wrapped, "ps");
 #else
-        const auto wrapped = swnative::wrap(source, metadata);
-        wrappedPixel = wrapped;
-        swbench::record("wrapped-4.hlsl", wrapped);
         auto code = compile_bytes(wrapped, "ps_5_0");
 #endif
         install(std::move(code), std::move(metadata.schema), overrides, true);
@@ -615,7 +638,10 @@ struct SingleRenderer {
             }
             auto next = std::make_shared<Graph12>(gpu, w, h, package, vertex, target_format(), &shared->graphs);
             const auto& b = next->bindings;
-            const shader_source::Bindings nextBindings{b.date, b.display, b.lut, b.lutSlot, b.parameters, b.cursor, b.exposure};
+            // Named fields, not positional: a graph reflects no b0 flag and carries no
+            // host animation block, so those stay false, and a later field cannot be
+            // silently shifted into the wrong member.
+            const shader_source::Bindings nextBindings{.date = b.date, .display = b.display, .lut = b.lut, .lutSlot = b.lutSlot, .parameters = b.parameters, .cursor = b.cursor, .exposure = b.exposure};
             auto nextLut = acquire_lut(displayInfo, nextBindings);
             auto nextBaker = nextBindings.lut ? shared->lutCache.acquire_baker(gpu) : std::shared_ptr<LutBaker>{};
 #ifdef SW_DXC_EXPERIMENT
@@ -635,6 +661,11 @@ struct SingleRenderer {
             nativeLayout = {};
             nativeRoot = nullptr;
             cursor = {};
+            // A graph carries no host animation block, so retire any state the
+            // previous single-pass shader left behind.
+            animationOptIn = {};
+            animationClock = {};
+            smoothedCursor.reset();
             sync_exposure();
             if (!bindings.exposure && exposureEV != 0) std::cerr << "Wallpaper exposure unavailable: recompile or reimport this legacy shader.\n";
             cadence.loaded(isStatic);
@@ -644,9 +675,13 @@ struct SingleRenderer {
 #ifdef SW_DXC_EXPERIMENT
         if (shader.type == shader_source::Kind::Dxil && swshader::container(shader.compiled_bytes()) != swshader::Container::Dxil) throw std::runtime_error("Expected DXIL in .dxil file");
 #endif
+        // Raw bytecode has no authored metadata, so it never carries host timing.
+        animationOptIn = {};
+        animationClock = {};
+        smoothedCursor.reset();
         install(shader.compiled_bytes(), {}, overrides, false);
     }
-    void load(const fs::path& path, const swparam::Overrides& overrides = {}) { load_prepared(shader_source::prepare(path, stopEvent), overrides); }
+    void load(const fs::path& path, const swparam::Overrides& overrides = {}) { load_prepared(shader_source::prepare(path, stopEvent, swshader::Toolchain::Dxc), overrides); }
     // A DXGI reservation alone does not permit allocator/upload reuse. Retain
     // the reservation while waiting for the corresponding backbuffer fence.
     // Nonblocking for the multi-output controller. A fence event is separate
@@ -690,7 +725,33 @@ struct SingleRenderer {
             date[2] = float(t.wDay);
             date[3] = float(t.wHour * 3600 + t.wMinute * 60 + t.wSecond) + float(t.wMilliseconds) * .001f;
         }
-        NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, &displayInfo);
+        // The host owns b5: the integrated phase advances by rate * dt so a rate
+        // edit changes only what happens next, and the wall clock keeps its own
+        // cadence for a secondary animation.
+        if (bindings.animation) animationClock.advance(data.dt, animation_rate());
+        if (animationOptIn.smoothedCursor) {
+            // Feed the eased position, not the raw sample. An invalid sample
+            // means the pointer left the surface, so it eases to centre.
+            smoothedCursor.advance(latestCursor.x, latestCursor.y, data.dt, latestCursor.valid == 1);
+            swparam::Cursor eased{float(smoothedCursor.x), float(smoothedCursor.y), latestCursor.buttons ? 1u : 0u, latestCursor.buttons};
+            if (latestCursor.valid != 1) eased.valid = 0;
+            cursor = eased;
+        }
+        const float animation[4]{float(animationClock.time()), float(animationClock.wall()), 0, 0};
+        NativeLayout::write(mapped, index, &data, date, values.data(), bindings.parameters ? values.size() * sizeof(swparam::Slot) : 0, &cursor, animation, &displayInfo);
+    }
+    // The drift rate the integrated clock accumulates. It is an ordinary declared
+    // parameter, so it keeps its range, presets and profile behaviour.
+    double animation_rate() const {
+        if (!animationOptIn.integratedTime) return 1;
+        for (size_t i = 0; i < schema.parameters.size() && i < values.size(); ++i) {
+            if (schema.parameters[i].key != swanim::rateKey) continue;
+            uint32_t bits = values[i].words[0];
+            float value;
+            std::memcpy(&value, &bits, sizeof value);
+            return swanim::Clock::usable(value) ? double(value) : 0;
+        }
+        return 1;
     }
 #include "d3d12_batch_replay.inl"
     void draw(const Constants& data, int phase = -1, double* submit = nullptr, double* present = nullptr) {

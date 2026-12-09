@@ -65,7 +65,7 @@ void mainImage(out float4 c,float2 p){c=float4(swSample(0,p/iResolution.xy).r*sw
             }
         } cleanup{cache};
         size_t hits = 0, misses = 0;
-        const auto first = swgc::compile_cached(graph, "fixture", cache, true, &hits, &misses);
+        const auto first = swgc::compile_cached(graph, "fixture", cache, swshader::Toolchain::Dxc, true, &hits, &misses);
         if (hits || misses != 2 || first.passes.size() != 2) throw std::runtime_error("DXIL graph cache miss accounting failed");
         for (const auto& pass : first.passes) {
             const auto r = swdxc::inspect(pass.code, &first.schema, &pass);
@@ -74,7 +74,7 @@ void mainImage(out float4 c,float2 p){c=float4(swSample(0,p/iResolution.xy).r*sw
             if (pass.id == 4 && !r.binding.parameters) throw std::runtime_error("DXIL packed metadata missing");
         }
         hits = misses = 0;
-        const auto second = swgc::compile_cached(graph, "fixture", cache, true, &hits, &misses);
+        const auto second = swgc::compile_cached(graph, "fixture", cache, swshader::Toolchain::Dxc, true, &hits, &misses);
         if (hits != 2 || misses || first.passes[0].code != second.passes[0].code || first.passes[1].code != second.passes[1].code) throw std::runtime_error("DXIL graph cache hit failed");
         for (const auto& f : std::filesystem::directory_iterator(cache)) {
             if (f.path().extension() != L".dxil") throw std::runtime_error("DXC cache namespace mismatch");
@@ -85,7 +85,7 @@ void mainImage(out float4 c,float2 p){c=float4(swSample(0,p/iResolution.xy).r*sw
             f << "invalid cache";
         }
         hits = misses = 0;
-        (void)swgc::compile_cached(graph, "fixture", cache, true, &hits, &misses);
+        (void)swgc::compile_cached(graph, "fixture", cache, swshader::Toolchain::Dxc, true, &hits, &misses);
         if (hits != 1 || misses != 1) throw std::runtime_error("DXIL cache corruption recovery failed");
         if (!emit.empty()) {
             auto write = [&](const std::string& suffix, const std::string& bytes) {std::ofstream f(emit+suffix,std::ios::binary);f.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));if(!f)throw std::runtime_error("DXIL export failed"); };

@@ -21,7 +21,9 @@
 #include "gt7_shader.h"
 #include "native_shader.h"
 #include "package.h"
+#include "shader_container.h"
 #include "shader_parameters.h"
+#include "shader_toolchain.h"
 #ifdef SW_DXC_EXPERIMENT
 #include "dxc_runtime.h"
 #endif
@@ -31,8 +33,10 @@ namespace fs = std::filesystem;
 using Microsoft::WRL::ComPtr;
 
 // Bump when the wrapper text or the compilation flags change so stale cached
-// bytecode cannot outlive the ABI it was built against.
-inline constexpr const char* cacheSchema = "swg-cache-1";
+// bytecode cannot outlive the ABI it was built against. Version 2 keys entries
+// by the run-time toolchain, so one cache directory can hold FXC and DXC output
+// without either being mistaken for the other.
+inline constexpr const char* cacheSchema = "swg-cache-2";
 inline constexpr size_t maxBytecode = 8u * 1024u * 1024u;
 
 // Register contract, matching the executor's reflection expectations: b0 frame,
@@ -199,14 +203,21 @@ struct CompileError : std::runtime_error {
     std::string pass;
 };
 
-inline std::string compile_pass(const std::string& source, const std::string& passName) {
+// The toolchain is chosen by the caller from the renderer that will draw the
+// graph, so the same executable can compile DXIL for Direct3D 12 and DXBC for
+// Direct3D 11.
+inline std::string compile_pass(const std::string& source, const std::string& passName, swshader::Toolchain toolchain) {
+    if (toolchain == swshader::Toolchain::Dxc) {
 #ifdef SW_DXC_EXPERIMENT
-    try {
-        return swdxc::runtime().compile(source, "ps_6_0", L"main_ps");
-    } catch (const std::exception& e) {
-        throw CompileError("Graph pass " + passName + " failed to compile: " + e.what(), passName);
-    }
+        try {
+            return swdxc::runtime().compile(source, "ps_6_0", L"main_ps");
+        } catch (const std::exception& e) {
+            throw CompileError("Graph pass " + passName + " failed to compile: " + e.what(), passName);
+        }
 #else
+        throw CompileError("Graph pass " + passName + " needs the DXC runtime, which this build does not contain", passName);
+#endif
+    }
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main_ps", "ps_5_0",
         D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
@@ -216,21 +227,21 @@ inline std::string compile_pass(const std::string& source, const std::string& pa
         throw CompileError("Graph pass " + passName + " failed to compile: " + text, passName);
     }
     std::string bytes(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
-    if (bytes.size() < 32 || bytes.compare(0, 4, "DXBC") != 0) throw std::runtime_error("Graph compiler did not return DXBC");
+    // Both containers start with the DXBC magic, so classify rather than sniff.
+    if (swshader::container(bytes) != swshader::Container::Dxbc) throw std::runtime_error("Graph compiler did not return DXBC");
     if (bytes.size() > maxBytecode) throw std::runtime_error("Graph pass bytecode exceeds 8 MiB");
     return bytes;
-#endif
 }
 
 // Compile every pass and return a package the executor can consume directly.
-inline swp::Package compile(const swg::GraphSource& graph) {
+inline swp::Package compile(const swg::GraphSource& graph, swshader::Toolchain toolchain) {
     auto package = swg::build(graph);
     for (auto& p : package.passes) {
         const auto decl = std::find_if(graph.passes.begin(), graph.passes.end(),
             [&](const swg::PassDecl& d) { return d.id == p.id; });
         const auto text = wrap_pass(graph.schema, *decl, graph.hdr);
         const std::string label = p.id == 4 ? std::string("Image") : std::string(1, static_cast<char>('A' + p.id));
-        p.code = compile_pass(text, label);
+        p.code = compile_pass(text, label, toolchain);
     }
     return package;
 }
@@ -259,18 +270,22 @@ inline std::string hex64(uint64_t v) {
     return s;
 }
 
-inline std::string cache_key(const std::string& wrapped) {
+inline std::string cache_key(const std::string& wrapped, swshader::Toolchain toolchain) {
+    std::string header = std::string(cacheSchema) + "|";
+    if (toolchain == swshader::Toolchain::Dxc) {
 #ifdef SW_DXC_EXPERIMENT
-    const std::string header = std::string(cacheSchema) + "|" + swdxc::cache_identity("ps_6_0", "main_ps");
+        header += swdxc::cache_identity("ps_6_0", "main_ps");
 #else
-    const std::string header = std::string(cacheSchema) + "|ps_5_0|strict|opt3|";
+        throw std::runtime_error("DXC graph cache requested without the DXC runtime");
 #endif
+    } else
+        header += "ps_5_0|strict|opt3|";
     return hex64(fnv1a(header.data(), header.size())) + hex64(fnv1a(wrapped.data(), wrapped.size()));
 }
 
 // A missing, unreadable or truncated entry is a miss rather than an error: the
 // cache is an optimisation, never the source of truth.
-inline bool read_cached(const fs::path& file, std::string& code) {
+inline bool read_cached(const fs::path& file, std::string& code, swshader::Toolchain toolchain) {
     std::error_code ec;
     if (!fs::is_regular_file(file, ec)) return false;
     const auto size = fs::file_size(file, ec);
@@ -278,17 +293,22 @@ inline bool read_cached(const fs::path& file, std::string& code) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return false;
     code.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    // Both containers carry the DXBC magic, so the cached bytes are classified
+    // rather than sniffed, and an entry for the other toolchain is a miss.
+    if (toolchain == swshader::Toolchain::Dxc) {
 #ifdef SW_DXC_EXPERIMENT
-    if (swshader::container(code) != swshader::Container::Dxil) return false;
-    try {
-        swdxc::runtime().validate(code);
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
+        if (swshader::container(code) != swshader::Container::Dxil) return false;
+        try {
+            swdxc::runtime().validate(code);
+            return true;
+        } catch (const std::exception&) {
+            return false;
+        }
 #else
-    return code.size() >= 32 && code.compare(0, 4, "DXBC") == 0;
+        return false;
 #endif
+    }
+    return swshader::container(code) == swshader::Container::Dxbc;
 }
 
 // Replace atomically so a crash mid-write cannot leave a half entry behind.
@@ -317,7 +337,7 @@ inline void write_cached(const fs::path& file, const std::string& code) {
 
 // Compile, consulting and populating the cache. An empty cacheDir disables it.
 inline swp::Package compile_cached(const swg::GraphSource& graph, const std::string& graphId, const fs::path& cacheDir,
-    bool allowCache = true, size_t* hits = nullptr, size_t* misses = nullptr) {
+    swshader::Toolchain toolchain, bool allowCache = true, size_t* hits = nullptr, size_t* misses = nullptr) {
     auto package = swg::build(graph);
     for (auto& p : package.passes) {
         const auto decl = std::find_if(graph.passes.begin(), graph.passes.end(),
@@ -326,17 +346,13 @@ inline swp::Package compile_cached(const swg::GraphSource& graph, const std::str
         const std::string label = p.id == 4 ? std::string("Image") : std::string(1, static_cast<char>('A' + p.id));
         fs::path file;
         if (allowCache && !cacheDir.empty()) {
-#ifdef SW_DXC_EXPERIMENT
-            file = cacheDir / (graphId + "-" + std::to_string(p.id) + "-" + cache_key(text) + ".dxil");
-#else
-            file = cacheDir / (graphId + "-" + std::to_string(p.id) + "-" + cache_key(text) + ".dxbc");
-#endif
-            if (read_cached(file, p.code)) {
+            file = cacheDir / (graphId + "-" + std::to_string(p.id) + "-" + cache_key(text, toolchain) + (toolchain == swshader::Toolchain::Dxc ? ".dxil" : ".dxbc"));
+            if (read_cached(file, p.code, toolchain)) {
                 if (hits) ++*hits;
                 continue;
             }
         }
-        p.code = compile_pass(text, label);
+        p.code = compile_pass(text, label, toolchain);
         if (misses) ++*misses;
         if (!file.empty()) write_cached(file, p.code);
     }

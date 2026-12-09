@@ -184,7 +184,7 @@ struct Output {
         attempt = now + std::chrono::milliseconds(retry.delay_ms());
     }
     void reload() {
-        auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
+        auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, swbackend::multi_toolchain()));
         if (renderer) renderer->load_prepared(*candidate, settings.parameters);
         lastGood = std::move(candidate);
         resolution.blocked = false;
@@ -231,7 +231,7 @@ struct Output {
         const bool resized = swops::has_surface(*renderer) && (width_at(mode.scale) != swops::width(*renderer) || height_at(mode.scale) != swops::height(*renderer));
         const bool surfaceChanged = swops::has_surface(*renderer) && (resized || renderer->presentation_changed(target));
         std::unique_ptr<shader_source::Loaded> candidate;
-        if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent));
+        if (pathChanged || !lastGood) candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(candidatePath, stopEvent, swbackend::multi_toolchain()));
         const bool resetShader = bool(candidate) || (resized && swops::has_graph(*renderer));
         if (surfaceChanged) {
             swops::reconfigure(*renderer, width_at(mode.scale), height_at(mode.scale), static_cast<UINT>(monitor.area.right - monitor.area.left), static_cast<UINT>(monitor.area.bottom - monitor.area.top), target.format(), resetShader ? (candidate ? candidate.get() : lastGood.get()) : nullptr, &values, &target.display);
@@ -333,7 +333,7 @@ struct Output {
         const bool replace = newPath != oldPath || !oldGood;
         try {
             if (replace) {
-                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent));
+                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(newPath, stopEvent, swbackend::multi_toolchain()));
             } else
                 lastGood = std::move(oldGood);
             settings.parameters = requestedValues ? std::move(*requestedValues) : replace ? swparam::Overrides{}

@@ -571,7 +571,7 @@ struct Renderer {
         sync_exposure();
         classify(swstatic::is_static(bytecode.data(), bytecode.size()));
     }
-    void load(const fs::path& path, const swparam::Overrides& values = {}) { load_prepared(shader_source::prepare(path, stopEvent), values); }
+    void load(const fs::path& path, const swparam::Overrides& values = {}) { load_prepared(shader_source::prepare(path, stopEvent, swshader::Toolchain::Fxc), values); }
     void render(const Constants& data, int phase = -1) {
         if (graph) {
             auto* slot = timing && phase >= 0 ? timing->start(ctx.Get(), data.frame, phase) : nullptr;

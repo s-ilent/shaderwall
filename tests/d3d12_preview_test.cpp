@@ -144,10 +144,12 @@ int main(int argc, char** argv) {
             swp::Pass a, image;
             a.id = 0;
             a.width = a.height = 8;
-            a.code = sw12::compile_bytes("float4 main():SV_Target{return float4(1,0,1,1);}", "ps_5_0");
+            // The fixture must use the container the renderer pairs its vertex shader
+            // with: a pipeline state cannot mix DXIL and DXBC.
+            a.code = sw12::compile_stage("float4 main():SV_Target{return float4(1,0,1,1);}", "ps");
             image.id = 4;
             image.channels[0] = {1, 0, 0, 0};
-            image.code = sw12::compile_bytes("Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}", "ps_5_0");
+            image.code = sw12::compile_stage("Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}", "ps");
             graph.graphPackage.passes = {a, image};
             graph.hasGraph = true;
             p.update_exposure(0);

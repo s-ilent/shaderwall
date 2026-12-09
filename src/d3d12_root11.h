@@ -32,10 +32,13 @@ struct WallpaperRoot11 {
         if (src.NumParameters && !src.pParameters) throw std::logic_error("Missing wallpaper root parameters");
         UINT cbvs = 6;
         if (kind == WallpaperRoot::Single) {
-            if (src.NumParameters > 6 || (src.NumStaticSamplers != 0 && src.NumStaticSamplers != 2))
+            // The LUT root carries the four static samplers of the quartic shaper
+            // (s8..s11). A non-LUT root carries none. Any other count is a layout
+            // this converter does not know.
+            if (src.NumParameters > 7 || (src.NumStaticSamplers != 0 && src.NumStaticSamplers != 4))
                 throw std::logic_error("Unexpected single root parameter count");
             const UINT tables = src.NumStaticSamplers ? 1u : 0u;
-            if (src.NumParameters < tables || src.NumParameters - tables > 5)
+            if (src.NumParameters < tables || src.NumParameters - tables > 6)
                 throw std::logic_error("Unexpected single root table count");
             cbvs = src.NumParameters - tables;
         } else if (src.NumParameters != 8) {

@@ -4,6 +4,7 @@
 // is compiled in.
 #include "renderer.h"
 #include "renderer_error.h"
+#include "shader_toolchain.h"
 #include <dxgi1_6.h>
 #include <memory>
 #include <utility>
@@ -17,6 +18,16 @@ enum class Backend { D3D12,
     D3D11 };
 inline const char* backend_label(Backend v) { return v == Backend::D3D12 ? "Direct3D 12" : "Direct3D 11"; }
 inline const char* backend_compiler(Backend v) { return v == Backend::D3D12 ? "DXC" : "FXC"; }
+inline swshader::Toolchain backend_toolchain(Backend v) { return swshader::toolchain_for(v == Backend::D3D12); }
+// The multi-output renderer is a single backend for the whole process, so its
+// toolchain follows whichever renderer this build compiled into it.
+inline swshader::Toolchain multi_toolchain() {
+#ifdef SW_D3D12_EXPERIMENT
+    return swshader::Toolchain::Dxc;
+#else
+    return swshader::Toolchain::Fxc;
+#endif
+}
 #ifdef SW_D3D12_EXPERIMENT
 inline std::unique_ptr<sw12::SingleRenderer> make_d3d12(HWND h, UINT w, UINT ht, UINT ow, UINT oh, bool inst,
     swcolor::SurfaceFormat f, const std::wstring& mon, bool adaptive, bool debug) {

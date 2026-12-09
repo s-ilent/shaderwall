@@ -12,31 +12,33 @@ constexpr UINT side = 8;
 void expect(bool ok, const char* msg) {
     if (!ok) throw std::runtime_error(msg);
 }
-std::string shader(const char* body) {
-    return sw12::compile_bytes(std::string(R"(
+// The Direct3D 12 executor takes DXIL only; the Direct3D 11 reference graph
+// beside it needs DXBC, so the fixture can build either container.
+std::string shader(const char* body, bool dxil = true) {
+    const std::string source = std::string(R"(
 cbuffer Frame : register(b0) { float3 iResolution; float iTime; float dt; uint iFrame; float2 pad; };
 cbuffer Channels : register(b2) { float4 channelTime; float4 resolution[4]; };
 Texture2D<float4> A : register(t3); SamplerState sa : register(s3);
 Texture2D<float4> B : register(t4); SamplerState sb : register(s4);
-)") + body,
-        "ps_5_0");
+)") + body;
+    return dxil ? sw12::compile_stage(source, "ps") : sw12::compile_bytes(source, "ps_5_0");
 }
-swp::Package package() {
+swp::Package package(bool dxil = true) {
     swp::Package p;
     swp::Pass a, b, image;
     a.id = 0;
     a.width = a.height = side;
     a.channels[0] = {1, 0, 0, 0};
     a.channels[1] = {1, 1, 0, 0};
-    a.code = shader("float4 main(float4 p:SV_Position):SV_Target { return A.Load(int3(0,0,0))+B.Load(int3(0,0,0))+1; }");
+    a.code = shader("float4 main(float4 p:SV_Position):SV_Target { return A.Load(int3(0,0,0))+B.Load(int3(0,0,0))+1; }", dxil);
     b.id = 1;
     b.width = b.height = side;
     b.channels[0] = {1, 0, 0, 0};
-    b.code = shader("float4 main(float4 p:SV_Position):SV_Target { return A.Load(int3(0,0,0))*2; }");
+    b.code = shader("float4 main(float4 p:SV_Position):SV_Target { return A.Load(int3(0,0,0))*2; }", dxil);
     image.id = 4;
     image.channels[0] = {1, 0, 2, 0};
     image.channels[1] = {1, 1, 0, 0};
-    image.code = shader("float4 main(float4 p:SV_Position):SV_Target { return float4(A.SampleLevel(sa,float2(.5,.5),2).r,B.Load(int3(0,0,0)).r,channelTime.x,iFrame); }");
+    image.code = shader("float4 main(float4 p:SV_Position):SV_Target { return float4(A.SampleLevel(sa,float2(.5,.5),2).r,B.Load(int3(0,0,0)).r,channelTime.x,iFrame); }", dxil);
     p.passes = {a, b, image};
     return p;
 }
@@ -187,7 +189,9 @@ int main(int argc, char** argv) {
         }
         sw12::Device gpu(nullptr, !hardware, debug && !gbv);
         auto p = package();
-        auto vsCode = sw12::compile_bytes(swnative::vertexSource, "vs_5_0");
+        auto p11 = package(false);
+        auto vsCode = sw12::compile_stage(swnative::vertexSource, "vs");
+        auto vsCode11 = sw12::compile_bytes(swnative::vertexSource, "vs_5_0");
         sw12::Graph12 graph(gpu, side, side, p, vsCode, DXGI_FORMAT_R32G32B32A32_FLOAT);
         sw12::GraphTexture output(gpu, side, side, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, false, false);
         const auto desc = output.texture->GetDesc();
@@ -204,8 +208,8 @@ int main(int argc, char** argv) {
         ComPtr<ID3D11DeviceContext> ctx;
         require(D3D11CreateDevice(hardware ? gpu.adapter.Get() : nullptr, hardware ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "D3D11 graph reference device");
         ComPtr<ID3D11VertexShader> vs;
-        require(dev->CreateVertexShader(vsCode.data(), vsCode.size(), nullptr, &vs), "D3D11 graph vertex shader");
-        swgraph::Graph reference(dev.Get(), ctx.Get(), side, side, p);
+        require(dev->CreateVertexShader(vsCode11.data(), vsCode11.size(), nullptr, &vs), "D3D11 graph vertex shader");
+        swgraph::Graph reference(dev.Get(), ctx.Get(), side, side, p11);
         D3D11_TEXTURE2D_DESC d{};
         d.Width = d.Height = side;
         d.ArraySize = d.MipLevels = 1;

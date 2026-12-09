@@ -1,5 +1,6 @@
 #pragma once
 #include "d3d12_device.h"
+#include "d3d12_dxil.h"
 #include "color_lut_source.h"
 #include "lut_cache_key.h"
 #include "immutable_cache.h"
@@ -102,13 +103,13 @@ struct LutBaker {
         desc.pParameters = p;
         root = make_root(gpu, desc);
         const auto source = swcolor::lut_baker_source();
-        ComPtr<ID3DBlob> code, errors;
-        const auto hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
-        if (errors) std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
-        require(hr, "D3D12 LUT compute compilation");
+        // Direct3D 12 submits DXIL only, so the LUT baker is built for Shader
+        // Model 6 by the pinned DXC instead of FXC's cs_5_0.
+        const auto code = compile_stage(source, "cs");
+        require_dxil(code, "compute");
         D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         ps.pRootSignature = root.Get();
-        ps.CS = {code->GetBufferPointer(), code->GetBufferSize()};
+        ps.CS = {code.data(), static_cast<UINT>(code.size())};
         require(gpu.device->CreateComputePipelineState(&ps, IID_PPV_ARGS(&pipeline)), "D3D12 LUT compute pipeline");
     }
     void record(ID3D12GraphicsCommandList* list, const Lut& lut) const {

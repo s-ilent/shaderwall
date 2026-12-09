@@ -490,6 +490,11 @@ int wmain(int argc, wchar_t** argv) {
             swperf::GamePause gamePause;
             if (!benchmark && !preview) gamePause.set_gpu_threshold(settings.pauseGpuThreshold);
             if (!benchmark && !preview) gamePause.add(settings.pauseFullscreen, settings.pauseApps, settings.pauseGpu);
+            // The renderer that will draw the result decides the shader toolchain, so
+            // the choice follows the effective backend rather than a build flag. It is
+            // re-derived below if Direct3D 12 falls back to Direct3D 11.
+            const auto requestedBackend = settings.backend == "d3d11" ? swbackend::Backend::D3D11 : swbackend::Backend::D3D12;
+            auto toolchain = swshader::toolchain_for(requestedBackend == swbackend::Backend::D3D12);
             auto makeRenderer = [&](double sc) {
                 const auto target = hdrProbe->read_presentation(hdr, settings.highPrecisionSDR, preview, settings.packedHDR);
                 const auto preferred = settings.backend == "d3d11" ? swbackend::Backend::D3D11 : swbackend::Backend::D3D12;
@@ -505,7 +510,7 @@ int wmain(int argc, wchar_t** argv) {
             };
             auto show = [&]() {if(!preview&&!valid_host(host,hwnd))throw std::runtime_error("Desktop host disappeared before show");if(host.raised){if(!SetWindowPos(hwnd,host.icons,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Cannot show below icons");}else ShowWindow(hwnd,preview?SW_SHOW:SW_SHOWNOACTIVATE);if(!preview&&!safe_order(host,hwnd)){if(owned_window(hwnd))ShowWindow(hwnd,SW_HIDE);throw std::runtime_error("Wallpaper is not below desktop icons");} };
             std::unique_ptr<shader_source::Loaded> benchmarkSource;
-            if (benchmark) benchmarkSource = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
+            if (benchmark) benchmarkSource = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, toolchain));
             // Reject stale outputs before the report opens its CSVs: a refused start must not leave
             // empty report files behind that make the prefix unusable on the next attempt.
             fs::path snapshotPath, compiledPath;
@@ -521,10 +526,16 @@ int wmain(int argc, wchar_t** argv) {
             }
             std::unique_ptr<shader_source::Loaded> lastGood;
             auto r = makeRenderer(scale);
+            // A backend fallback changes which bytecode the renderer accepts, so the
+            // already-prepared benchmark source is rebuilt for the effective one.
+            if (swbackend::backend_of(*r) != requestedBackend) {
+                toolchain = swshader::toolchain_for(swbackend::backend_of(*r) == swbackend::Backend::D3D12);
+                if (benchmarkSource) benchmarkSource = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, toolchain));
+            }
             if (benchmark)
                 r->load_prepared(*benchmarkSource, settings.parameters);
             else if (canRecover) {
-                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
+                lastGood = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, toolchain));
                 r->load_prepared(*lastGood, settings.parameters);
             } else
                 r->load(path, settings.parameters);
@@ -816,7 +827,7 @@ int wmain(int argc, wchar_t** argv) {
                         bool wasStatic = !r->needs_frame(continuous);
                         try {
                             if (canRecover) {
-                                auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent));
+                                auto candidate = std::make_unique<shader_source::Loaded>(shader_source::prepare(path, stopEvent, swshader::toolchain_for(swbackend::backend_of(*r) == swbackend::Backend::D3D12)));
                                 r->load_prepared(*candidate, settings.parameters);
                                 lastGood = std::move(candidate);
                             } else

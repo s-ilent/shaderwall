@@ -754,7 +754,7 @@ struct Editor {
         if (!hoverCancel.valid() || !ResetEvent(hoverCancel.h)) throw std::runtime_error("Cannot initialise preview cancellation");
         hoverJobPath = path;
         hoverJob = std::async(std::launch::async, [path, cancel = hoverCancel.h] {
-            auto result = shader_source::prepare(path, cancel, true);
+            auto result = shader_source::prepare(path, cancel, swshader::Toolchain::Fxc, true);
             if (result.type == shader_source::Kind::Hlsl) {
                 const auto metadata = swcolor::authored_metadata(result.source);
                 const auto code = compile(swnative::wrap(result.source, metadata), "ps_5_0");
@@ -974,7 +974,7 @@ struct Editor {
         thumbnailQueue.pop_back();
         try {
             const auto item = swlibrary::entry(folder, shaderCatalog, app_dir());
-            auto loaded = shader_source::prepare(item.payload, stopEvent, true);
+            auto loaded = shader_source::prepare(item.payload, stopEvent, swshader::Toolchain::Fxc, true);
             swpreview::Preview shot(device, context, loaded);
             shot.tick(Clock::now());
             const auto pixels = swlibrary::capture(device, context, shot.image.Get());
@@ -2176,7 +2176,7 @@ void library_self_test(ID3D11Device* d, ID3D11DeviceContext* c, bool offline) {
     if (!stop.h) throw std::runtime_error("Library test event creation failed");
     auto e = swlibrary::import_wallpaper(root / L"library", app_dir(), source, {}, "Test wallpaper", stop.h);
     if (swlibrary::scan(root / L"library").size() != 1) throw std::runtime_error("Library import missing");
-    auto loaded = shader_source::prepare(e.payload, stop.h);
+    auto loaded = shader_source::prepare(e.payload, stop.h, swshader::Toolchain::Fxc);
     swpreview::Preview p(d, c, loaded);
     p.tick(Clock::now());
     auto pixels = swlibrary::capture(d, c, p.image.Get());

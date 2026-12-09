@@ -95,8 +95,8 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,(iCursorValid
                 return y;
             };
             // Prove the optimized path is active, not two full roots.
-            expect(a.nativeLayout.mask == 31 && a.nativeLayout.count == 5, "Reference root is not full");
-            expect(b.nativeLayout.mask == 29 && b.nativeLayout.count == 4, "Animated fixture must bind b0/b3/b4/b7 only");
+            expect(a.nativeLayout.mask == 63 && a.nativeLayout.count == 6, "Reference root is not full");
+            expect(b.nativeLayout.mask == 45 && b.nativeLayout.count == 4, "Animated fixture must bind b0/b3/b4/b7 only");
             auto* animatedRoot = b.nativeRoot;
             auto first = compare(0);
             auto second = compare(1);
@@ -123,23 +123,17 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,(iCursorValid
             a.load_text("void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}");
             b.load_text("void mainImage(out float4 c,float2 p){c=float4(1,0,0,1);}");
             expect(static_cast<unsigned char>(compare(1)[0]) == 255 && !b.needs_frame(), "Static replacement failed");
-            expect(b.nativeLayout.mask == 16 && b.nativeLayout.count == 1, "Wrapped constant should bind only display b7");
+            expect(b.nativeLayout.mask == 32 && b.nativeLayout.count == 1, "Wrapped constant should bind only display b7");
             a.load_text(animated);
             b.load_text(animated);
             expect(compare(1) == second, "Parameter layout reload mismatch");
             expect(b.nativeRoot == animatedRoot, "Layout cache did not reuse root");
-            auto compileRaw = [](const std::string& source) {
-#ifdef SW_DXC_EXPERIMENT
-                return swdxc::runtime().compile(source, "ps_6_0");
-#else
-                return sw12::compile_bytes(source, "ps_5_0");
-#endif
-            };
+            auto compileRaw = [](const std::string& source) { return sw12::compile_stage(source, "ps"); };
             auto raw = [&](const std::string& source, unsigned expectedMask) {
                 auto code = compileRaw(source);
                 a.install(code, {}, {}, false);
                 b.install(code, {}, {}, false);
-                expect(a.nativeLayout.count == 5 && b.nativeLayout.mask == expectedMask && !b.nativeLayout.lut, "Raw compact root mask mismatch");
+                expect(a.nativeLayout.count == 6 && b.nativeLayout.mask == expectedMask && !b.nativeLayout.lut, "Raw compact root mask mismatch");
                 for (uint32_t i = 0; i < 8; ++i) compare(i);
             };
             raw("float4 main():SV_Target{return float4(.25,.5,.75,1);}", 0);
@@ -163,7 +157,7 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,(iCursorValid
             compare(1);
             compare(2);
             expect(a.lutBakes == 1 && b.lutBakes == 1, "Expected one LUT bake per device");
-            expect(b.nativeLayout.lut && (b.nativeLayout.mask & 16), "Missing LUT/display root bindings");
+            expect(b.nativeLayout.lut && (b.nativeLayout.mask & 32), "Missing LUT/display root bindings");
             a.set_exposure(-1);
             b.set_exposure(-1);
             compare(3);
@@ -179,13 +173,8 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,(iCursorValid
             const char* imageSource = "Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}";
             image.id = 4;
             image.channels[0] = {1, 0, 0, 0};
-#ifdef SW_DXC_EXPERIMENT
-            bufferPass.code = swdxc::runtime().compile(bufferSource, "ps_6_0");
-            image.code = swdxc::runtime().compile(imageSource, "ps_6_0");
-#else
-            bufferPass.code = sw12::compile_bytes(bufferSource, "ps_5_0");
-            image.code = sw12::compile_bytes(imageSource, "ps_5_0");
-#endif
+            bufferPass.code = sw12::compile_stage(bufferSource, "ps");
+            image.code = sw12::compile_stage(imageSource, "ps");
             graph.graphPackage.passes = {bufferPass, image};
             graph.hasGraph = true;
             a.load_prepared(graph);

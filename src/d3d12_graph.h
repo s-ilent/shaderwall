@@ -68,23 +68,17 @@ struct GraphMipPipeline {
         root = make_root(gpu, d);
         // SV_Position is at pixel centers. The source level dimensions define
         // the destination extent, including non-power-of-two and 1D tails.
-        const std::string source = R"(
+        // Compiled for Shader Model 6: Direct3D 12 submits DXIL only, and this
+        // pass shares a pipeline state with the vs_6_0 vertex shader.
+        code = compile_stage(R"(
 Texture2DArray<float4> src : register(t0);
 SamplerState linearClamp : register(s0);
 float4 main(float4 p:SV_Position):SV_Target {
     uint w,h,layers; src.GetDimensions(w,h,layers);
     float2 uv=p.xy/float2(max(1u,w/2),max(1u,h/2));
     return src.SampleLevel(linearClamp,float3(uv,0),0);
-})";
-        // This pixel shader shares one pipeline state with the renderer's vertex
-        // shader, and a PSO cannot mix DXIL with DXBC. The DXC build compiles the
-        // vertex shader as vs_6_0, so a D3DCompile'd mip pass would fail PSO
-        // creation with E_INVALIDARG for every graph whose channels ask for mipmaps.
-#ifdef SW_DXC_EXPERIMENT
-        code = swdxc::runtime().compile(source, "ps_6_0");
-#else
-        code = compile_bytes(source, "ps_5_0");
-#endif
+})",
+            "ps");
     }
     void add(Device& gpu, const std::string& vs, DXGI_FORMAT fmt) {
         if (!states.count(fmt)) states.emplace(fmt, single_pipeline(gpu, root.Get(), vs, code, fmt));

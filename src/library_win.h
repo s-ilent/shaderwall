@@ -28,13 +28,11 @@ inline std::string compiler_log(const fs::path& p) {
 inline void check_cancel(HANDLE stop) {
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) throw std::runtime_error("Import cancelled");
 }
-inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs::path& output, const fs::path& assets, HANDLE stop) {
+// One Python tool invocation for the importer: isolated, windowless, with its
+// diagnostics captured to a log that is removed on success.
+inline void run_tool(const fs::path& exeDir, const fs::path& script, const std::wstring& args, const fs::path& log, HANDLE stop) {
     auto python = shader_source::python_exe();
-    auto script = exeDir / L"tools" / L"pack_wallpaper.py";
-    if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslangValidator and SPIRV-Cross; HLSL compiles through the bundled compiler.");
-    auto cmd = shader_source::quote(python.wstring()) + L" -E -s " + shader_source::quote(script.wstring()) + L" " + shader_source::quote(input.wstring()) + L" -o " + shader_source::quote(output.wstring());
-    if (!assets.empty()) cmd += L" --assets " + shader_source::quote(assets.wstring());
-    auto log = output.parent_path() / L"compiler.log";
+    auto cmd = shader_source::quote(python.wstring()) + L" -E -s " + shader_source::quote(script.wstring()) + L" " + args;
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     shader_source::Handle file(CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
     shader_source::Handle nul(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -51,6 +49,22 @@ inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs
     std::error_code ec;
     fs::remove(log, ec);
 }
+inline void run_compiler(const fs::path& exeDir, const fs::path& input, const fs::path& output, const fs::path& assets, HANDLE stop) {
+    auto script = exeDir / L"tools" / L"pack_wallpaper.py";
+    if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslangValidator and SPIRV-Cross; HLSL compiles through the bundled compiler.");
+    auto args = shader_source::quote(input.wstring()) + L" -o " + shader_source::quote(output.wstring());
+    if (!assets.empty()) args += L" --assets " + shader_source::quote(assets.wstring());
+    run_tool(exeDir, script, args, output.parent_path() / L"compiler.log", stop);
+}
+// Translate without compiling. The package holds DXBC, which only Direct3D 11
+// draws, while Direct3D 12 needs DXIL; keeping the HLSL lets either backend
+// build the wallpaper later without the original download and without FXC.
+inline void run_translator(const fs::path& exeDir, const fs::path& input, const fs::path& output, HANDLE stop) {
+    auto script = exeDir / L"tools" / L"compile_shader.py";
+    if (!ordinary(script)) throw std::runtime_error("Import tools missing. Install the with-import-tools distribution and configure Python, glslangValidator and SPIRV-Cross.");
+    const auto args = shader_source::quote(input.wstring()) + L" --output " + shader_source::quote(output.wstring()) + L" --translate-only";
+    run_tool(exeDir, script, args, output.parent_path() / L"translator.log", stop);
+}
 inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, const fs::path& input, const fs::path& assets, const std::string& title, HANDLE stop) {
     validate_title(title);
     auto ext = extension(input), outExt = output_extension(input);
@@ -64,7 +78,15 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
         auto snapshot = stage.path / ("input" + ext);
         write(snapshot, source);
         run_compiler(exeDir, snapshot, out, assets, stop);
-        fs::remove(snapshot);
+        // Keep the authoring source and its HLSL translation inside the entry.
+        // The package is DXBC, so a Direct3D 12 import of the same wallpaper
+        // needs this material; discarding it would tie the import to FXC and to
+        // the original file forever. A subdirectory keeps the entry's payload
+        // discovery unchanged.
+        auto kept = stage.path / "source";
+        fs::create_directories(kept);
+        fs::rename(snapshot, kept / ("input" + ext));
+        run_translator(exeDir, kept / ("input" + ext), kept / "translated.hlsl", stop);
     } else {
         if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);

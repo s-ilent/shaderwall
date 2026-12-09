@@ -158,8 +158,8 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,p.x/iResoluti
             pass.code = swdxc::runtime().compile(bufferSource, "ps_6_0");
             image.code = swdxc::runtime().compile(imageSource, "ps_6_0");
 #else
-            pass.code = sw12::compile_bytes(bufferSource, "ps_5_0");
-            image.code = sw12::compile_bytes(imageSource, "ps_5_0");
+            pass.code = sw12::compile_stage(bufferSource, "ps");
+            image.code = sw12::compile_stage(imageSource, "ps");
 #endif
             graph.graphPackage.passes = {pass, image};
             graph.hasGraph = true;
@@ -183,7 +183,7 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,p.x/iResoluti
 #ifdef SW_DXC_EXPERIMENT
             graph.graphPackage.passes[0].code = swdxc::runtime().compile(feedback, "ps_6_0");
 #else
-            graph.graphPackage.passes[0].code = sw12::compile_bytes(feedback, "ps_5_0");
+            graph.graphPackage.passes[0].code = sw12::compile_stage(feedback, "ps");
 #endif
             a.load_prepared(graph);
             b.load_prepared(graph);

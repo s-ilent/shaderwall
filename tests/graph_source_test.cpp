@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
 
             // Compile every pass. Throws with the pass name and HLSL diagnostics
             // if a body does not compile, which is the failure worth reporting.
-            const auto package = swgc::compile(graph);
+            const auto package = swgc::compile(graph, swshader::Toolchain::Fxc);
             if (package.passes.size() != graph.passes.size()) {
                 std::string detail = "pass count changed during compilation: " + path.string() + " parsed " +
                     std::to_string(graph.passes.size()) + ", built " + std::to_string(package.passes.size()) + ":";

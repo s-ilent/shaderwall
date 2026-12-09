@@ -145,13 +145,8 @@ void mainImage(out float4 c,float2 p){c=float4(swParam_level,iTime,(iCursorValid
             const char* imageSource = "Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}";
             image.id = 4;
             image.channels[0] = {1, 0, 0, 0};
-#ifdef SW_DXC_EXPERIMENT
-            bufferPass.code = swdxc::runtime().compile(bufferSource, "ps_6_0");
-            image.code = swdxc::runtime().compile(imageSource, "ps_6_0");
-#else
-            bufferPass.code = sw12::compile_bytes(bufferSource, "ps_5_0");
-            image.code = sw12::compile_bytes(imageSource, "ps_5_0");
-#endif
+            bufferPass.code = sw12::compile_stage(bufferSource, "ps");
+            image.code = sw12::compile_stage(imageSource, "ps");
             graph.graphPackage.passes = {bufferPass, image};
             graph.hasGraph = true;
             a.load_prepared(graph);

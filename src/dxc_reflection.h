@@ -10,7 +10,8 @@ struct Inspection {
     bool immutable = true;
     unsigned model = 0;
     UINT64 requiredFlags = 0;
-    bool frame = false; // Reflected b0, including graph callers.
+    bool animation = false; // Reflected b5, the host animation timing block.
+    bool frame = false;     // Reflected b0, including graph callers.
 };
 inline void require_supported(const Inspection& r, ID3D12Device* device) {
     const auto caps = capabilities(device);
@@ -121,6 +122,13 @@ inline Inspection inspect(std::string_view code, const swparam::Schema* schema =
             validate_input(cb, desc, slot, schema, pass != nullptr);
             b.parameters |= parameter;
             b.cursor |= slot == 4;
+        } else if (slot == 5) {
+            // The host animation block: two floats and padding, written by the
+            // renderer. Like the DXBC inspector, accept it by size only; the
+            // artwork never supplies its own layout. It is host-owned, so the
+            // immutable-range policy already treats its fields as static.
+            if (desc.Size % 16 || desc.Size > 16u) throw std::runtime_error("DXIL animation block ABI mismatch");
+            result.animation = true;
         } else {
             if ((slot > 1 && slot != 7 && (!pass || slot != 2)) || desc.Size > (slot == 1 ? 16u : slot == 2 ? 80u
                                                                                                             : 32u)) throw std::runtime_error("DXIL CB ABI mismatch");

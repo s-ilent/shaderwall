@@ -496,6 +496,11 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         files = list(catalogues(folder))
         if not files: parser.error('No product translations found (test fixtures are separate)')
+        # The build stages these now, so a missing compiler is a build failure
+        # with a readable reason rather than a traceback from the first spawn.
+        if not shutil.which(args.msgfmt):
+            print(f'FAIL: {len(files)} catalogue source(s) present but msgfmt is not installed', file=sys.stderr)
+            return 1
         for po in files:
             run([args.msgfmt, '--check', '--check-format', '-o', out / (po.stem + '.mo'), po])
 

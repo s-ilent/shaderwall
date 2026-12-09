@@ -12,11 +12,13 @@ install. This is what keeps the release gate from writing to the real install.
 import os
 import pathlib
 import shutil
+import subprocess
 import time
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build' / 'bin'
+CATALOGUES = ROOT / 'locales'
 
 
 def default_target():
@@ -44,10 +46,35 @@ def clear_superseded():
             pass
 
 
+def compile_catalogues():
+    """Compile the shipped catalogues into the staged products.
+
+    The editor offers exactly the languages it finds in <exeDir>/locales, so a
+    staged tree without them runs in English however the preference is set. That
+    blind spot is what let an ID-keyed label render as its catalogue key: the
+    developer install never loaded a catalogue at all.
+
+    LINGUAS still decides what ships. A language removed from it must also leave
+    the staged tree, or the previous build's catalogue keeps being offered.
+    """
+    staged = BUILD / 'locales'
+    for stale in staged.glob('*.mo'):
+        stale.unlink()
+    if not any(CATALOGUES.glob('*.po')):
+        return
+    result = subprocess.run(
+        [sys.executable, str(ROOT / 'tools' / 'locale_catalogs.py'), 'compile', '--out', str(staged)],
+        check=False,
+    )
+    if result.returncode != 0:
+        raise SystemExit('install: the shipped catalogues did not compile; see the failure above')
+
+
 def main():
     if not (BUILD / 'ShaderWall.exe').is_file():
         print('install: no build products in build\\bin; run build.cmd first')
         return 1
+    compile_catalogues()
     TARGET.mkdir(parents=True, exist_ok=True)
     clear_superseded()
 

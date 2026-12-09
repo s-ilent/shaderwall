@@ -8,6 +8,7 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 - Zig 0.17.1 on `PATH`. The build needs no Visual Studio or Windows SDK.
 - Visual Studio 2022 and LLVM 23.1.5 only for the full verification stages.
 - Python 3.11 or later for the verification pipeline and shader import tools.
+- GNU gettext (`msgfmt`) for the build: `build.cmd` compiles the catalogues `locales/LINGUAS` lists and stages them beside the products. An install without them can only run in English.
 - Git only if you want the settings editor, whose pinned Dear ImGui dependency is fetched through Git.
 
 ## Build
@@ -16,7 +17,7 @@ ShaderWall draws animated shader wallpapers on the Windows desktop. This page is
 2. Optional: `python tools\imgui_dependency.py fetch` to prepare the settings editor build.
 3. `build.cmd`.
 
-The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe`. `build.cmd` installs `shaders` and `fixtures` beside them, so `build\bin` runs directly.
+The build writes into `build\bin`: `ShaderWall.exe`, `ShaderWallStartup.exe`, `ShaderWall.scr` and, with the dependency present, `ShaderWallSettings.exe`. `build.cmd` installs `shaders`, `fixtures` and the compiled `locales` beside them, so `build\bin` runs directly.
 
 Stage a portable tree with `python tools\stage.py --variant runtime`. This writes `dist\ShaderWall-<version>-win-x64\`.
 

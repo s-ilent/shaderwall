@@ -244,16 +244,39 @@ struct Appearance {
         const auto dir = fs::path(win) / L"Fonts";
         return {swui::request("body", {swutf8::path(dir / L"segoeui.ttf")}),
             swui::request("semibold", {swutf8::path(dir / L"seguisb.ttf")}),
-            swui::request("mono", {swutf8::path(dir / L"consola.ttf")})};
+            swui::request("mono", {swutf8::path(dir / L"consola.ttf")}),
+            // Translated text and profile names reach glyphs the Latin faces lack.
+            // Yu Gothic sits closest to Segoe UI; Meiryo and MS Gothic cover installs
+            // that omit it. With none of the three the atlas stays Latin-only.
+            swui::request("fallback", {swutf8::path(dir / L"YuGothR.ttc"), swutf8::path(dir / L"meiryo.ttc"), swutf8::path(dir / L"msgothic.ttc")})};
+    }
+    // Merges a glyph fallback into the face just added. ImGui merges into the most
+    // recently added font, so this has to follow the call that created it, before
+    // the next role is added. The dynamic atlas bakes only glyphs actually drawn.
+    static bool merge_fallback(const std::vector<std::string>& candidates) {
+        auto& io = ImGui::GetIO();
+        for (const auto& candidate : candidates) {
+            if (candidate.empty()) continue;
+            std::error_code ec;
+            if (!fs::is_regular_file(fs::path(swutf8::widen(candidate)), ec)) continue;
+            ImFontConfig config;
+            config.MergeMode = true;
+            if (io.Fonts->AddFontFromFileTTF(candidate.c_str(), 0.0f, &config)) return true;
+        }
+        return false;
     }
     // Loads the first available candidate for each role. A role with no usable
     // face leaves its handle null and the caller falls back.
     void fonts(const std::vector<swui::FaceRequest>& faces = windows_faces()) {
         auto& io = ImGui::GetIO();
+        const std::vector<std::string>* fallback = nullptr;
+        for (const auto& face : faces)
+            if (face.role == "fallback") fallback = &face.candidates;
         // The atlas is dynamic (RendererHasTextures), so glyphs bake at the size
         // actually drawn and the size argument is not a bake size. It only seeds
         // LegacySize for the one-argument PushFont, which this editor never uses.
         for (const auto& face : faces) {
+            if (face.role == "fallback") continue;
             ImFont* loaded = nullptr;
             for (const auto& candidate : face.candidates) {
                 if (candidate.empty()) continue;
@@ -262,6 +285,7 @@ struct Appearance {
                 loaded = io.Fonts->AddFontFromFileTTF(candidate.c_str());
                 if (loaded) break;
             }
+            if (loaded && fallback) merge_fallback(*fallback);
             if (loaded && face.role == "body") io.FontDefault = loaded;
             if (loaded && face.role == "semibold") semibold = loaded;
             if (loaded && face.role == "mono") mono = loaded;

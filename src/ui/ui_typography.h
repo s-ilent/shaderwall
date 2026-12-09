@@ -8,7 +8,10 @@ namespace swui {
 // A face the interface would like to have. The order of a list is the fallback
 // order, so the first available entry wins.
 struct FaceRequest {
-    std::string role;                    // "body", "semibold" or "mono"; the host's vocabulary
+    // "body", "semibold", "mono", or "fallback". A fallback face is not selected
+    // like the others: it is merged into every face that did load, so translated
+    // text and Unicode names can draw glyphs the Latin faces lack.
+    std::string role;
     std::vector<std::string> candidates; // absolute paths, most preferred first
 };
 inline FaceRequest request(const char* role, std::vector<std::string> candidates) { return {role, std::move(candidates)}; }

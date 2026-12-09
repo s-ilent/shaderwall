@@ -295,11 +295,13 @@ format-bearing or plural entries keep the English key, as described under
 Message identity; lifting that needs an extractor that follows an ID, or a
 replacement format checker.
 
-1. Add CJK fallback faces and test real translated text, including clipping, DPI
-   and missing glyphs. Do not claim RTL support before shaping and layout work
-   exists.
-2. Ship product catalogues once the authoring workflow has produced reviewed
-   `.po` files, list them in `LINGUAS`, and extend the release process to
-   validate them.
+1. The editor merges Yu Gothic, Meiryo or MS Gothic into each face it loads, and
+   Japanese and French render through the shipped catalogues. Clipping of longer
+   translations, other scripts and non-default DPI still need a visual pass, and
+   an install with none of those three faces stays Latin-only. Do not claim RTL
+   support before shaping and layout work exists.
+2. Catalogue shipping is automated: the build compiles what `LINGUAS` lists into
+   the staged tree, so a new language needs a reviewed `.po` and a line in
+   `LINGUAS`. Extend the release process to validate the catalogues it ships.
 3. Re-evaluate the plural depth limit if catalogue distribution becomes
    user-driven.

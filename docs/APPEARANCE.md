@@ -30,7 +30,7 @@ custom_accent = false
 accent = '76aaa5'
 ```
 
-Installed Segoe UI and Consolas are used when present; otherwise the editor uses ImGui's default font. No fonts are bundled. Unicode profile names are preserved, but the chosen fonts may not contain every glyph.
+Installed Segoe UI and Consolas are used when present; otherwise the editor uses ImGui's default font. No fonts are bundled. Yu Gothic, Meiryo or MS Gothic is merged into each loaded face as a glyph fallback, so translated text and Unicode profile names draw even though the Latin faces lack those glyphs. An install with none of the three keeps a Latin-only atlas.
 
 ## Validation
 

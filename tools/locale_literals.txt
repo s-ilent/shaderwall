@@ -1,7 +1,3 @@
 # Display literals that still bypass the localisation helpers.
 # Regenerate with: python tools/locale_audit.py --write tools/locale_literals.txt
 # Format: path|literal
-src/diagnostic_imgui.h|Pause history
-src/diagnostic_imgui.h|Rendering and pause states recorded over the last 120 seconds.
-src/diagnostic_imgui.h|Waiting for samples...
-src/ui/ui_plot.h|Measurement unavailable

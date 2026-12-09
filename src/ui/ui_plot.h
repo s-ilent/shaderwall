@@ -40,7 +40,7 @@ inline void right_caption(const char* text) {
 // A single high sample decides the visible range, so the scale does not move on
 // every frame.
 inline int plot(const char* title, const char* unit, const char* secondaryLabel, const SeriesView& s, std::uint64_t end,
-    double floorValue, const swtheme::Palette& c, const char* help = nullptr) {
+    double floorValue, const swtheme::Palette& c, const char* unavailable, const char* help = nullptr) {
     int vertices = 0;
     if (s.count == 0 || !s.tick || !s.primary) return 0;
     const auto tint = [](swtheme::RGB v) { return ImGui::GetColorU32(swtheme::color(v)); };
@@ -138,7 +138,7 @@ inline int plot(const char* title, const char* unit, const char* secondaryLabel,
                 if (v >= 0)
                     ImGui::Text("Measured %.4g %s", v, unit);
                 else
-                    ImGui::TextUnformatted("Measurement unavailable");
+                    ImGui::TextUnformatted(unavailable);
                 if (b >= 0 && secondaryLabel) ImGui::Text("%s %.4g %s", secondaryLabel, b, unit);
                 ImGui::EndTooltip();
             }

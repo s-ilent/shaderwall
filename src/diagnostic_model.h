@@ -7,6 +7,7 @@
 #include <cstring>
 #include <deque>
 #include <type_traits>
+#include "message_marker.h"
 namespace swdiag {
 constexpr unsigned maxOutputs = 16;
 constexpr uint64_t historyMs = 120000, leaseMs = 3500, freshnessMs = 5000;
@@ -22,17 +23,17 @@ enum class State : uint32_t { Rendering,
     Recovering };
 inline const char* state_name(State s) {
     switch (s) {
-    case State::Rendering: return "Rendering";
-    case State::Static: return "Static";
-    case State::Occluded: return "Occluded";
-    case State::GlobalPause: return "Global pause";
-    case State::ManualPause: return "Manual pause";
-    case State::Locked: return "Session locked";
-    case State::DisplayOff: return "Display off";
-    case State::Disconnected: return "Disconnected";
-    case State::Recovering: return "Recovering/unavailable";
+    case State::Rendering: return N_("Rendering");
+    case State::Static: return N_("Static");
+    case State::Occluded: return N_("Occluded");
+    case State::GlobalPause: return N_("Global pause");
+    case State::ManualPause: return N_("Manual pause");
+    case State::Locked: return N_("Session locked");
+    case State::DisplayOff: return N_("Display off");
+    case State::Disconnected: return N_("Disconnected");
+    case State::Recovering: return N_("Recovering/unavailable");
     }
-    return "Unknown";
+    return N_("Unknown");
 }
 struct Row {
     uint32_t slot = 0;

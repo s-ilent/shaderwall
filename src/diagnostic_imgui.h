@@ -3,6 +3,7 @@
 // portable plot, and keeps the wording, units and state vocabulary here.
 #include "diagnostic_model.h"
 #include "editor_layout.h"
+#include "language_model.h"
 #include "ui/ui_imgui.h"
 #include "ui/ui_plot.h"
 #include "ui/theme_imgui.h"
@@ -50,24 +51,24 @@ inline swui::SeriesView view(const Samples& data, double (*a)(const void*, std::
 // in their own colours. Naming a palette slot would be wrong: the accent is the
 // user's choice, so "accent: static" would literally describe a colour that does
 // not appear.
-inline void state_legend(const swtheme::Palette& c) {
+inline void state_legend(const swtheme::Palette& c, const swlang::Localisation& loc) {
     struct Entry {
         State state;
         const char* name;
     };
-    static constexpr Entry classes[] = {{State::Rendering, "Rendering"}, {State::Static, "Static"}, {State::GlobalPause, "Paused"}, {State::Disconnected, "Unavailable"}};
+    static constexpr Entry classes[] = {{State::Rendering, N_("Rendering")}, {State::Static, N_("Static")}, {State::GlobalPause, N_("Paused")}, {State::Disconnected, N_("Unavailable")}};
     for (int i = 0; i < 4; ++i) {
         if (i) {
             ImGui::SameLine();
             ImGui::TextDisabled("·"); // locale-audit: ignore separator
             ImGui::SameLine();
         }
-        ImGui::TextColored(swtheme::color(state_color(classes[i].state, c)), "%s", classes[i].name);
+        ImGui::TextColored(swtheme::color(state_color(classes[i].state, c)), "%s", loc.tr(classes[i].name).c_str());
     }
 }
-inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c) {
-    ImGui::TextUnformatted("Pause history");
-    swui::help_tip("Rendering and pause states recorded over the last 120 seconds.");
+inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme::Palette& c, const swlang::Localisation& loc) {
+    ImGui::TextUnformatted(loc.tr("Pause history").c_str());
+    swui::help_tip(loc.tr("Rendering and pause states recorded over the last 120 seconds.").c_str());
     auto pos = ImGui::GetCursorScreenPos();
     float w = std::max(1.f, ImGui::GetContentRegionAvail().x), h = ImGui::GetFontSize() * .85f;
     ImGui::Dummy(ImVec2(w, h));
@@ -89,26 +90,26 @@ inline void timeline(const std::deque<Sample>& data, uint64_t end, const swtheme
         for (auto it = data.rbegin(); it != data.rend(); ++it) {
             if (it->tick <= tick && tick - it->tick <= 2500) {
                 ImGui::BeginTooltip();
-                ImGui::TextUnformatted(state_name(it->row.state));
+                ImGui::TextUnformatted(loc.tr(state_name(it->row.state)).c_str());
                 if (it->reasons) ImGui::Text("Global:%s%s%s%s%s%s", it->reasons & 1 ? " fullscreen" : "", it->reasons & 2 ? " application" : "", it->reasons & 4 ? " GPU workload" : "", it->reasons & 8 ? " GPU warmup" : "", it->reasons & 16 ? " screensaver" : "", it->reasons & 32 ? " Steam game" : "");
                 ImGui::EndTooltip();
                 break;
             }
         }
     }
-    ImGui::TextColored(swtheme::color(state_color(data.back().row.state, c)), "%s", state_name(data.back().row.state));
-    state_legend(c);
+    ImGui::TextColored(swtheme::color(state_color(data.back().row.state, c)), "%s", loc.tr(state_name(data.back().row.state)).c_str());
+    state_legend(c, loc);
 }
-inline int graphs(const History& history, unsigned slot, uint64_t end, const swtheme::Palette& c) {
+inline int graphs(const History& history, unsigned slot, uint64_t end, const swtheme::Palette& c, const swlang::Localisation& loc) {
     if (slot >= maxOutputs || history.series[slot].empty()) {
-        ImGui::TextDisabled("Waiting for samples...");
+        ImGui::TextDisabled("%s", loc.tr("Waiting for samples...").c_str());
         return 0;
     }
     const auto& data = history.series[slot];
-    int vertices = swui::plot("Presentation rate", "FPS", "Target", detail::view(data, detail::fps_of, detail::target_of), end, 1., c, "Number of wallpaper frames presented per second.");
-    vertices += swui::plot("GPU execution time", "ms/frame", "Peak", detail::view(data, detail::gpu_of, detail::gpuMax_of), end, .01, c, "Time spent executing wallpaper GPU commands, excluding desktop composition.");
-    vertices += swui::plot("CPU draw-start interval", "ms", "Peak", detail::view(data, detail::interval_of, detail::intervalMax_of), end, 1., c, "Time between consecutive wallpaper draw starts. This is not display scanout timing.");
-    timeline(data, end, c);
+    int vertices = swui::plot(loc.tr("Presentation rate").c_str(), loc.tr("FPS").c_str(), loc.tr("Target").c_str(), detail::view(data, detail::fps_of, detail::target_of), end, 1., c, loc.tr("Measurement unavailable").c_str(), loc.tr("Number of wallpaper frames presented per second.").c_str());
+    vertices += swui::plot(loc.tr("GPU execution time").c_str(), loc.tr("ms/frame").c_str(), loc.tr("Peak").c_str(), detail::view(data, detail::gpu_of, detail::gpuMax_of), end, .01, c, loc.tr("Measurement unavailable").c_str(), loc.tr("Time spent executing wallpaper GPU commands, excluding desktop composition.").c_str());
+    vertices += swui::plot(loc.tr("CPU draw-start interval").c_str(), loc.tr("ms").c_str(), loc.tr("Peak").c_str(), detail::view(data, detail::interval_of, detail::intervalMax_of), end, 1., c, loc.tr("Measurement unavailable").c_str(), loc.tr("Time between consecutive wallpaper draw starts. This is not display scanout timing.").c_str());
+    timeline(data, end, c, loc);
     return vertices;
 }
 }

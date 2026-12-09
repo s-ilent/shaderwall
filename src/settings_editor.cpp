@@ -1308,7 +1308,7 @@ struct Editor {
         if (connected) {
             ImGui::TextDisabled("%s", tr(!diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
                                                                                                             : "Waiting for samples..."));
-            if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette);
+            if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette, loc);
         } else
             ImGui::TextWrapped("%s", tr("No recent measurements available."));
         if (swui::disclosure(tl("Measurement details", "diag.measurement-details"))) {
@@ -1591,7 +1591,7 @@ struct Editor {
     }
     const char* runtime_state(int di) const {
         auto slot = diagnostic_for_display(di);
-        return slot ? swdiag::state_name(diagnosticHistory.series[*slot].back().row.state) : "Not reported";
+        return slot ? tr(swdiag::state_name(diagnosticHistory.series[*slot].back().row.state)) : tr("Not reported");
     }
 
     void display_page(int di) {
@@ -2491,7 +2491,9 @@ struct Gui {
             metric.rows[0].state = swdiag::State::Static;
             history.ingest(metric);
             if (ImGui::BeginChild("##test-charts", ImVec2(0, 230), ImGuiChildFlags_None)) {
-                if (swdiag::graphs(history, 0, 2000, appearance.colors()) <= 0) throw std::runtime_error("Hidden GUI generated no chart geometry");
+                // The check is geometry only, so the built-in English text is enough.
+                const swlang::Localisation english;
+                if (swdiag::graphs(history, 0, 2000, appearance.colors(), english) <= 0) throw std::runtime_error("Hidden GUI generated no chart geometry");
             }
             ImGui::EndChild();
             fixtureGallery.begin_frame();

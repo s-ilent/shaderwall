@@ -1,9 +1,10 @@
 # Localisation
 
 Status: L1 pilot. The localisation foundation and the language selector are
-implemented and verified. ShaderWall is **not** fully translated, and no product
-translation catalogues are shipped yet. English is the source language and the
-fallback.
+implemented and verified. Japanese and French catalogues are in the tree and
+listed in `LINGUAS`; every other language falls back to English. Neither
+translation has had a native review, so the English text stays the reference.
+English is the source language and the fallback.
 
 ## Runtime
 

@@ -1,0 +1,1240 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: ShaderWall\n"
+"Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
+"PO-Revision-Date: 2026-12-10 05:00+1030\n"
+"Last-Translator: \n"
+"Language-Team: Japanese\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "All files"
+msgstr "すべてのファイル"
+
+msgid "Automatic"
+msgstr "自動"
+
+msgid "Direct3D 11"
+msgstr "Direct3D 11"
+
+msgid "Direct3D 12"
+msgstr "Direct3D 12"
+
+msgid "Disconnected"
+msgstr "未接続"
+
+msgid "Display off"
+msgstr "ディスプレイオフ"
+
+msgid "Global pause"
+msgstr "全体一時停止"
+
+msgid "Local asset map"
+msgstr "ローカルアセットマップ"
+
+msgid "Manual pause"
+msgstr "手動一時停止"
+
+msgid "Occluded"
+msgstr "遮蔽中"
+
+msgid "Paused"
+msgstr "一時停止中"
+
+msgid "Recovering/unavailable"
+msgstr "復旧中/利用不可"
+
+msgid "Rendering"
+msgstr "描画中"
+
+msgid "Session locked"
+msgstr "セッションロック中"
+
+msgid "ShaderWall appearance"
+msgstr "ShaderWall の外観"
+
+msgid "ShaderWall shaders"
+msgstr "ShaderWall のシェーダー"
+
+msgid "Static"
+msgstr "静止"
+
+msgid "The saved appearance settings are invalid. Apply to replace them."
+msgstr "保存された外観設定は無効です。「適用」で置き換えます。"
+
+msgid "The saved screensaver settings are invalid. Apply to replace them."
+msgstr "保存されたスクリーンセーバー設定は無効です。「適用」で置き換えます。"
+
+msgid "The saved wallpaper settings are invalid. Apply to replace them."
+msgstr "保存された壁紙設定は無効です。「適用」で置き換えます。"
+
+msgid "Unavailable"
+msgstr "利用不可"
+
+msgid "Unknown"
+msgstr "不明"
+
+msgid "Wallpaper file missing"
+msgstr "壁紙ファイルが見つかりません"
+
+msgid "Wallpaper no longer bundled"
+msgstr "壁紙は同梱されなくなりました"
+
+msgid "Wallpaper payload missing"
+msgstr "壁紙のデータが見つかりません"
+
+msgid "Wallpaper source"
+msgstr "壁紙のソース"
+
+#. English: Start at sign-in
+msgid "app.start-at-signin"
+msgstr "サインイン時に開始"
+
+#. English: Automatically start ShaderWall when you sign in to Windows.
+msgid "app.start-at-signin.help"
+msgstr "Windows にサインインしたときに ShaderWall を自動的に開始します。"
+
+#. English: Apply the default profile before enabling start at sign-in.
+msgid "app.startup.apply-first"
+msgstr "サインイン時の開始を有効にする前に、既定のプロファイルを適用してください。"
+
+#. English: Start at sign-in uses the default profile.
+msgid "app.startup.default-profile"
+msgstr "サインイン時の開始は既定のプロファイルを使用します。"
+
+#. English: The ShaderWall startup launcher is missing.
+msgid "app.startup.launcher-missing"
+msgstr "ShaderWall の起動ランチャーが見つかりません。"
+
+#. English: Windows startup registration could not be read.
+msgid "app.startup.unreadable"
+msgstr "Windows のスタートアップ登録を読み取れませんでした。"
+
+#. English: Accent colour
+msgid "appearance.accent"
+msgstr "アクセントカラー"
+
+#. English: Enable Custom accent to change this colour.
+msgid "appearance.accent.disabled"
+msgstr "この色を変更するには「カスタムアクセント」を有効にしてください。"
+
+#. English: Colour used for selections, focus and primary controls.
+msgid "appearance.accent.help"
+msgstr "選択、フォーカス、主要なコントロールに使用する色です。"
+
+#. English: Compact layout
+msgid "appearance.compact"
+msgstr "コンパクト表示"
+
+#. English: Reduce spacing and control heights.
+msgid "appearance.compact.help"
+msgstr "間隔とコントロールの高さを詰めます。"
+
+#. English: Custom accent
+msgid "appearance.custom-accent"
+msgstr "カスタムアクセント"
+
+#. English: Override the theme's accent colour.
+msgid "appearance.custom-accent.help"
+msgstr "テーマのアクセントカラーを上書きします。"
+
+#. English: Export theme...
+msgid "appearance.export"
+msgstr "テーマをエクスポート..."
+
+#. English: Save the current appearance settings to a file.
+msgid "appearance.export.help"
+msgstr "現在の外観設定をファイルに保存します。"
+
+#. English: Follow Windows
+msgid "appearance.follow-windows"
+msgstr "Windows に合わせる"
+
+#. English: Import theme...
+msgid "appearance.import"
+msgstr "テーマをインポート..."
+
+#. English: Load appearance settings from a file.
+msgid "appearance.import.help"
+msgstr "外観設定をファイルから読み込みます。"
+
+#. English: Restore defaults
+msgid "appearance.restore"
+msgstr "既定に戻す"
+
+#. English: Restore ShaderWall's default appearance.
+msgid "appearance.restore.help"
+msgstr "ShaderWall の既定の外観に戻します。"
+
+#. English: Theme
+msgid "appearance.theme"
+msgstr "テーマ"
+
+#. English: Choose the appearance of the settings interface.
+msgid "appearance.theme.help"
+msgstr "設定画面の外観を選択します。"
+
+#. English: UI scale (%)
+msgid "appearance.ui-scale"
+msgstr "UI スケール (%)"
+
+#. English: Adjust the size of text and controls independently of Windows display scaling.
+msgid "appearance.ui-scale.help"
+msgstr "Windows の表示スケールとは別に、テキストとコントロールのサイズを調整します。"
+
+#. English: Collect GPU timing
+msgid "diag.collect-timing"
+msgstr "GPU タイミングを収集"
+
+#. English: Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead.
+msgid "diag.collect-timing.help"
+msgstr "診断を開いている間、詳細な GPU 実行時間を収集します。計測に多少の負荷がかかる場合があります。"
+
+#. English: Collecting
+msgid "diag.collecting"
+msgstr "収集中"
+
+#. English: Collection disabled
+msgid "diag.collection-disabled"
+msgstr "収集は無効です"
+
+#. English: Display
+#. TRANSLATORS: A monitor or screen, not the verb.
+msgid "diag.display"
+msgstr "ディスプレイ"
+
+#. English: CPU draw-start interval
+msgid "diag.draw-start"
+msgstr "CPU 描画開始間隔"
+
+#. English: Time between consecutive wallpaper draw starts. This is not display scanout timing.
+msgid "diag.draw-start.help"
+msgstr "連続する壁紙の描画開始の間隔です。ディスプレイの走査時間ではありません。"
+
+#. English: GPU execution time
+msgid "diag.gpu-time"
+msgstr "GPU 実行時間"
+
+#. English: Time spent executing wallpaper GPU commands, excluding desktop composition.
+msgid "diag.gpu-time.help"
+msgstr "壁紙の GPU コマンド実行に要した時間です。デスクトップ合成は含みません。"
+
+#. English: Measurement details
+msgid "diag.measurement-details"
+msgstr "計測の詳細"
+
+#. English: Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible.
+msgid "diag.measurement-details.help"
+msgstr "サンプルは 1 秒ごとに収集されます。途切れはサンプルの欠落を意味します。GPU 時間にはデスクトップ合成は含まれません。CPU 描画開始時間はディスプレイの走査を測るものではありません。診断を表示していない間は追加の GPU 計測を停止します。"
+
+#. English: Measurement unavailable
+msgid "diag.measurement-unavailable"
+msgstr "計測できません"
+
+#. English: ShaderWall is not running.
+msgid "diag.no-connection"
+msgstr "ShaderWall は実行されていません。"
+
+#. English: No recent measurements available.
+msgid "diag.no-measurements"
+msgstr "最近の計測値はありません。"
+
+#. English: No session log available.
+msgid "diag.no-session-log"
+msgstr "セッションログはありません。"
+
+#. English: Not reported
+msgid "diag.not-reported"
+msgstr "未報告"
+
+#. English: Pause history
+msgid "diag.pause-history"
+msgstr "一時停止の履歴"
+
+#. English: Rendering and pause states recorded over the last 120 seconds.
+msgid "diag.pause-history.help"
+msgstr "直近 120 秒間の描画と一時停止の状態を記録します。"
+
+#. English: Peak
+msgid "diag.peak"
+msgstr "ピーク"
+
+#. English: Presentation rate
+msgid "diag.presentation-rate"
+msgstr "表示レート"
+
+#. English: Number of wallpaper frames presented per second.
+msgid "diag.presentation-rate.help"
+msgstr "1 秒間に表示した壁紙のフレーム数です。"
+
+#. English: Showing the most recent log entries.
+msgid "diag.recent-log"
+msgstr "最新のログのみ表示しています。"
+
+#. English: Retry update
+msgid "diag.retry-update"
+msgstr "更新を再試行"
+
+#. English: Ask the running ShaderWall instance to reload the saved profile.
+msgid "diag.retry-update.help"
+msgstr "実行中の ShaderWall に保存済みプロファイルの再読み込みを要求します。"
+
+#. English: ShaderWall running
+msgid "diag.running"
+msgstr "ShaderWall 実行中"
+
+#. English: Target
+msgid "diag.target"
+msgstr "目標"
+
+#. English: Waiting for samples...
+msgid "diag.waiting"
+msgstr "サンプルを待機中..."
+
+#. English: Close
+msgid "dialog.close"
+msgstr "閉じる"
+
+#. English: Details
+msgid "dialog.details"
+msgstr "詳細"
+
+#. English: Discard
+msgid "dialog.discard"
+msgstr "破棄"
+
+#. English: Discard changes?
+msgid "dialog.discard-changes"
+msgstr "変更を破棄しますか？"
+
+#. English: Discard unsaved appearance settings?
+msgid "dialog.discard.appearance"
+msgstr "保存されていない外観設定を破棄しますか？"
+
+#. English: Discard unsaved desktop wallpaper settings?
+msgid "dialog.discard.desktop"
+msgstr "保存されていないデスクトップ壁紙設定を破棄しますか？"
+
+#. English: Discard unsaved screensaver settings?
+msgid "dialog.discard.screensaver"
+msgstr "保存されていないスクリーンセーバー設定を破棄しますか？"
+
+#. English: Error details
+msgid "dialog.error-details"
+msgstr "エラーの詳細"
+
+#. English: Import wallpaper
+msgid "dialog.import-wallpaper"
+msgstr "壁紙をインポート"
+
+#. English: Save
+msgid "dialog.save"
+msgstr "保存"
+
+#. English: Unsaved changes
+msgid "dialog.unsaved-changes"
+msgstr "未保存の変更"
+
+#. English: Appearance settings
+msgid "dialog.unsaved-changes.appearance"
+msgstr "外観設定"
+
+#. English: Desktop wallpaper settings
+msgid "dialog.unsaved-changes.desktop"
+msgstr "デスクトップ壁紙の設定"
+
+#. English: Save your changes before closing ShaderWall Settings?
+msgid "dialog.unsaved-changes.question"
+msgstr "ShaderWall の設定を閉じる前に変更を保存しますか？"
+
+#. English: Could not save all changes.
+msgid "dialog.unsaved-changes.save-failed"
+msgstr "すべての変更を保存できませんでした。"
+
+#. English: Screensaver settings
+msgid "dialog.unsaved-changes.screensaver"
+msgstr "スクリーンセーバー設定"
+
+#. English: Adaptive resolution
+msgid "display.adaptive"
+msgstr "適応解像度"
+
+#. English: Allow HDR
+msgid "display.allow-hdr"
+msgstr "HDR を許可"
+
+#. English: Wallpaper brightness (EV)
+msgid "display.brightness"
+msgstr "壁紙の明るさ (EV)"
+
+#. English: Saved wallpaper brightness is inactive for this shader.
+msgid "display.brightness.inactive"
+msgstr "保存された壁紙の明るさは、このシェーダーでは無効です。"
+
+#. English: Cursor interaction
+msgid "display.cursor"
+msgstr "カーソル操作"
+
+#. English: FP16 scRGB
+msgid "display.fp16-scrgb"
+msgstr "FP16 scRGB"
+
+#. English: Frame rate (FPS)
+msgid "display.frame-rate"
+msgstr "フレームレート (FPS)"
+
+#. English: GPU time (ms/s)
+msgid "display.gpu-budget"
+msgstr "GPU 時間 (ms/秒)"
+
+#. English: HDR output format
+msgid "display.hdr-format"
+msgstr "HDR 出力形式"
+
+#. English: Windows HDR is disabled. Using SDR output.
+msgid "display.hdr.disabled"
+msgstr "Windows の HDR が無効です。SDR で出力します。"
+
+#. English: High-precision SDR
+msgid "display.high-precision"
+msgstr "高精度 SDR"
+
+#. English: Limit wallpaper GPU time
+msgid "display.limit-gpu"
+msgstr "壁紙の GPU 時間を制限"
+
+#. English: Packed PQ (10-bit)
+msgid "display.packed-pq"
+msgstr "パック PQ (10 ビット)"
+
+#. English: Pause when covered
+msgid "display.pause-covered"
+msgstr "隠れている間は一時停止"
+
+#. English: Performance
+msgid "display.performance"
+msgstr "パフォーマンス"
+
+#. English: Render scale (%)
+msgid "display.render-scale"
+msgstr "レンダースケール (%)"
+
+#. English: Rendering
+msgid "display.rendering"
+msgstr "描画中"
+
+#. English: Restore default
+#. TRANSLATORS: Resets this setting to its built-in value.
+msgid "display.restore-default"
+msgstr "既定に戻す"
+
+#. English: (disconnected)
+msgid "display.state.disconnected"
+msgstr "(未接続)"
+
+#. English: Defaults for new displays
+msgid "displays.defaults"
+msgstr "新しいディスプレイの既定値"
+
+#. English: Settings inherited by displays without an individual configuration.
+msgid "displays.defaults.help"
+msgstr "個別の設定がないディスプレイが引き継ぐ設定です。"
+
+#. English: Manage all displays
+msgid "displays.manage-all"
+msgstr "すべてのディスプレイを管理"
+
+#. English: Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.
+msgid "displays.manage-all.help"
+msgstr "新しく接続されたディスプレイを含め、接続されているすべてのディスプレイを自動的に管理します。無効にすると、このプロファイルで設定されたディスプレイのみを管理します。"
+
+#. English: Refresh displays
+msgid "displays.refresh"
+msgstr "ディスプレイを更新"
+
+#. English: Detect connected displays again without restarting ShaderWall.
+msgid "displays.refresh.help"
+msgstr "ShaderWall を再起動せずに、接続されているディスプレイを再検出します。"
+
+#. English: Could not add the screen saver to the Windows list.
+msgid "error.add.screensaver"
+msgstr "スクリーンセーバーを Windows の一覧に追加できませんでした。"
+
+#. English: Could not adopt bundled wallpapers.
+msgid "error.adopt.bundled"
+msgstr "同梱壁紙を引き継げませんでした。"
+
+#. English: Could not export theme.
+msgid "error.export.theme"
+msgstr "テーマをエクスポートできませんでした。"
+
+#. English: Could not import theme.
+msgid "error.import.theme"
+msgstr "テーマをインポートできませんでした。"
+
+#. English: Could not import wallpaper.
+msgid "error.import.wallpaper"
+msgstr "壁紙をインポートできませんでした。"
+
+#. English: Could not load screensaver settings.
+msgid "error.load.screensaver"
+msgstr "スクリーンセーバー設定を読み込めませんでした。"
+
+#. English: Could not load wallpaper settings.
+msgid "error.load.wallpaper"
+msgstr "壁紙設定を読み込めませんでした。"
+
+#. English: Could not open the log folder.
+msgid "error.open.log-folder"
+msgstr "ログフォルダーを開けませんでした。"
+
+#. English: Could not preview wallpaper.
+msgid "error.preview.wallpaper"
+msgstr "壁紙をプレビューできませんでした。"
+
+#. English: The bundled wallpapers could not be read.
+msgid "error.read.bundled-catalogue"
+msgstr "同梱壁紙を読み取れませんでした。"
+
+#. English: Could not read the session log.
+msgid "error.read.session-log"
+msgstr "セッションログを読み取れませんでした。"
+
+#. English: Could not read shader metadata.
+msgid "error.read.shader-metadata"
+msgstr "シェーダーのメタデータを読み取れませんでした。"
+
+#. English: Could not read shader parameters.
+msgid "error.read.shader-parameters"
+msgstr "シェーダーのパラメーターを読み取れませんでした。"
+
+#. English: Could not refresh displays.
+msgid "error.refresh.displays"
+msgstr "ディスプレイを更新できませんでした。"
+
+#. English: Could not refresh the Library.
+msgid "error.refresh.library"
+msgstr "ライブラリを更新できませんでした。"
+
+#. English: Could not register the screen saver.
+msgid "error.register.screensaver"
+msgstr "スクリーンセーバーを登録できませんでした。"
+
+#. English: Could not remove display configuration.
+msgid "error.remove.display-config"
+msgstr "ディスプレイ設定を削除できませんでした。"
+
+#. English: Could not request an update.
+msgid "error.request.update"
+msgstr "更新を要求できませんでした。"
+
+#. English: Could not save appearance settings.
+msgid "error.save.appearance"
+msgstr "外観設定を保存できませんでした。"
+
+#. English: Could not save screensaver settings.
+msgid "error.save.screensaver"
+msgstr "スクリーンセーバー設定を保存できませんでした。"
+
+#. English: Could not save wallpaper settings.
+msgid "error.save.wallpaper"
+msgstr "壁紙設定を保存できませんでした。"
+
+#. English: Could not update start at sign-in.
+msgid "error.update.startup"
+msgstr "サインイン時の開始を更新できませんでした。"
+
+#. English: Optional
+msgid "field.optional"
+msgstr "任意"
+
+#. English: Apply
+msgid "footer.apply"
+msgstr "適用"
+
+#. English: Save the current appearance settings.
+msgid "footer.apply.appearance.help"
+msgstr "現在の外観設定を保存します。"
+
+#. English: Save all desktop wallpaper settings, including changes made on other display pages.
+msgid "footer.apply.desktop.help"
+msgstr "他のディスプレイページで行った変更を含め、デスクトップ壁紙の設定をすべて保存します。"
+
+#. English: Save settings for the next time the screensaver starts.
+msgid "footer.apply.screensaver.help"
+msgstr "次回スクリーンセーバーが起動したときに使う設定を保存します。"
+
+#. English: Apply to create the profile.
+msgid "footer.create"
+msgstr "適用してプロファイルを作成します。"
+
+#. English: Details
+msgid "footer.details"
+msgstr "詳細"
+
+#. English: Unsaved changes · Restart required
+msgid "footer.restart"
+msgstr "未保存の変更 · 再起動が必要"
+
+#. English: Revert
+msgid "footer.revert"
+msgstr "元に戻す"
+
+#. English: Discard unsaved changes and restore saved settings.
+msgid "footer.revert.help"
+msgstr "未保存の変更を破棄し、保存済みの設定に戻します。"
+
+#. English: Unsaved changes
+msgid "footer.unsaved"
+msgstr "未保存の変更"
+
+#. English: Asset map
+msgid "import.asset-map"
+msgstr "アセットマップ"
+
+#. English: A JSON file mapping Shadertoy texture references to local files.
+msgid "import.asset-map.help"
+msgstr "Shadertoy のテクスチャ参照をローカルファイルに対応づける JSON ファイルです。"
+
+#. English: Shadertoy imports support local assets only.
+msgid "import.asset-map.local-only"
+msgstr "Shadertoy のインポートではローカルのアセットのみ使用できます。"
+
+#. English: Browse...
+msgid "import.browse"
+msgstr "参照..."
+
+#. English: Cancel import
+msgid "import.cancel"
+msgstr "インポートを中止"
+
+#. English: Stop the current import without adding the wallpaper.
+msgid "import.cancel.help"
+msgstr "壁紙を追加せずに現在のインポートを中止します。"
+
+#. English: Cancel
+msgid "import.dismiss"
+msgstr "キャンセル"
+
+#. English: Name
+msgid "import.name"
+msgstr "名前"
+
+#. English: The name displayed in the wallpaper Library.
+msgid "import.name.help"
+msgstr "壁紙ライブラリに表示される名前です。"
+
+#. English: Shader file
+msgid "import.shader-file"
+msgstr "シェーダーファイル"
+
+#. English: No file selected
+msgid "import.source.empty"
+msgstr "ファイルが選択されていません"
+
+#. English: Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.
+msgid "import.source.help"
+msgstr "HLSL、GLSL、Shadertoy JSON、DXBC、または ShaderWall パッケージのファイルを選択してください。"
+
+#. English: Unsupported shader file.
+msgid "import.source.unsupported"
+msgstr "サポートされていないシェーダーファイルです。"
+
+#. English: Import
+msgid "import.start"
+msgstr "インポート"
+
+#. English: Add the wallpaper to the Library.
+msgid "import.start.help"
+msgstr "壁紙をライブラリに追加します。"
+
+#. English: Follow Windows
+msgid "language.follow-system"
+msgstr "Windows に合わせる"
+
+#. English: Choose the language of the settings interface. A language appears once its translation is installed.
+msgid "language.help"
+msgstr "設定画面の言語を選択します。翻訳がインストールされた言語のみ表示されます。"
+
+#. English: Language
+msgid "language.label"
+msgstr "言語"
+
+#. English: Added {} bundled wallpaper to the Library.
+#, c++-format
+msgid "library.added"
+msgid_plural "Added {} bundled wallpapers to the Library."
+msgstr[0] "同梱壁紙を {} 個ライブラリに追加しました。"
+
+#. English: Adopt updated bundled wallpapers
+msgid "library.adopt-bundled"
+msgstr "更新された同梱壁紙を引き継ぐ"
+
+#. English: Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.
+msgid "library.adopt-bundled.help"
+msgstr "同梱壁紙のコピーをインストール済みのバージョンに向けます。保存済みのプロファイルが引き続き機能するよう、以前のコピーは隣に残されます。"
+
+#. English: Adopted {} bundled wallpaper from the installed version.
+#, c++-format
+msgid "library.adopted"
+msgid_plural "Adopted {} bundled wallpapers from the installed version."
+msgstr[0] "同梱壁紙を {} 個インストール済みバージョンから引き継ぎました。"
+
+#. English: {} matched a previous release.
+#, c++-format
+msgid "library.adopted.historical"
+msgid_plural "{} matched previous releases."
+msgstr[0] "{} 件は以前のリリースと一致しました。"
+
+#. English: Built-in
+msgid "library.built-in"
+msgstr "内蔵"
+
+#. English: Built-in dim animation
+msgid "library.built-in-dim-animation"
+msgstr "内蔵の暗転アニメーション"
+
+#. English: Built-in shader
+msgid "library.built-in-shader"
+msgstr "内蔵シェーダー"
+
+#. English: Bundled
+msgid "library.bundled"
+msgstr "同梱"
+
+#. English: Import a wallpaper to get started.
+msgid "library.empty"
+msgstr "まず壁紙をインポートしてください。"
+
+#. English: External
+msgid "library.external"
+msgstr "外部"
+
+#. English: External shader file
+msgid "library.external-shader"
+msgstr "外部シェーダーファイル"
+
+#. English: All modes
+msgid "library.filter.all"
+msgstr "すべてのモード"
+
+#. English: Import...
+msgid "library.import"
+msgstr "インポート..."
+
+#. English: Add an entry.
+msgid "library.import.help"
+msgstr "項目を追加します。"
+
+#. English: Missing
+msgid "library.missing"
+msgstr "見つかりません"
+
+#. English: No matching wallpapers.
+msgid "library.no-matches"
+msgstr "一致する壁紙はありません。"
+
+#. English: No thumbnail
+msgid "library.no-thumbnail"
+msgstr "サムネイルなし"
+
+#. English: Nothing to choose from.
+msgid "library.picker.empty"
+msgstr "選択肢がありません。"
+
+#. English: No matches.
+msgid "library.picker.no-matches"
+msgstr "一致する項目はありません。"
+
+#. English: Search
+msgid "library.picker.search"
+msgstr "検索"
+
+#. English: Preparing thumbnails: {} of {}
+msgid "library.preparing-thumbnails"
+msgstr "サムネイルを準備中: {} / {}"
+
+#. English: Refresh
+msgid "library.refresh"
+msgstr "更新"
+
+#. English: Rescan and retry missing thumbnails.
+msgid "library.refresh.help"
+msgstr "再スキャンして、欠落したサムネイルを再試行します。"
+
+#. English: Search wallpapers
+msgid "library.search.hint"
+msgstr "壁紙を検索"
+
+#. English: Select a wallpaper.
+msgid "library.select-wallpaper"
+msgstr "壁紙を選択してください。"
+
+#. English: {} thumbnail failed. Refresh to retry.
+#, c++-format
+msgid "library.thumbnail-failed"
+msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] "{} 枚のサムネイルを作成できませんでした。更新して再試行してください。"
+
+#. English: Use a shader file outside the Library.
+msgid "library.use-external-shader"
+msgstr "ライブラリ外のシェーダーファイルを使用します。"
+
+#. English: {} wallpaper
+#, c++-format
+msgid "library.wallpaper-count"
+msgid_plural "{} wallpapers"
+msgstr[0] "壁紙 {} 枚"
+
+#. English: Clear history
+msgid "log.clear"
+msgstr "履歴を消去"
+
+#. English: Clear the recorded measurements in this window.
+msgid "log.clear.help"
+msgstr "このウィンドウに記録された計測値を消去します。"
+
+#. English: Log copied.
+msgid "log.copied"
+msgstr "ログをコピーしました。"
+
+#. English: Copy log
+msgid "log.copy"
+msgstr "ログをコピー"
+
+#. English: Copy details
+msgid "log.copy-details"
+msgstr "詳細をコピー"
+
+#. English: Copy the displayed log entries to the clipboard.
+msgid "log.copy.help"
+msgstr "表示中のログをクリップボードにコピーします。"
+
+#. English: Open log folder
+msgid "log.open-folder"
+msgstr "ログフォルダーを開く"
+
+#. English: Open the folder containing the session log in File Explorer.
+msgid "log.open-folder.help"
+msgstr "セッションログがあるフォルダーをエクスプローラーで開きます。"
+
+#. English: Refresh
+msgid "log.refresh"
+msgstr "更新"
+
+#. English: Read the latest session log entries.
+msgid "log.refresh.help"
+msgstr "最新のセッションログを読み込みます。"
+
+#. English: Details
+msgid "metadata-error"
+msgstr "詳細"
+
+#. English: Assets
+msgid "metadata.assets"
+msgstr "アセット"
+
+#. English: Number of embedded texture assets in the shader package.
+msgid "metadata.assets.help"
+msgstr "シェーダーパッケージに埋め込まれたテクスチャアセットの数です。"
+
+#. English: Colour gamut
+msgid "metadata.colour-gamut"
+msgstr "色域"
+
+#. English: The colour primaries used by the shader.
+msgid "metadata.colour-gamut.help"
+msgstr "シェーダーが使用する色の原色です。"
+
+#. English: Encoding
+msgid "metadata.encoding"
+msgstr "エンコード"
+
+#. English: The colour encoding expected from the shader.
+msgid "metadata.encoding.help"
+msgstr "シェーダーが想定する色のエンコード方式です。"
+
+#. English: Format
+msgid "metadata.format"
+msgstr "形式"
+
+#. English: Output
+msgid "metadata.output"
+msgstr "出力"
+
+#. English: The wallpaper's authored output range, independent of the display's HDR settings.
+msgid "metadata.output.help"
+msgstr "壁紙が意図した出力レンジです。ディスプレイの HDR 設定とは独立しています。"
+
+#. English: Passes
+msgid "metadata.passes"
+msgstr "パス数"
+
+#. English: Number of rendering passes in the shader package.
+msgid "metadata.passes.help"
+msgstr "シェーダーパッケージの描画パス数です。"
+
+#. English: Appearance
+msgid "nav.appearance"
+msgstr "外観"
+
+#. English: Diagnostics
+msgid "nav.diagnostics"
+msgstr "診断"
+
+#. English: Displays
+msgid "nav.displays"
+msgstr "ディスプレイ"
+
+#. English: General
+msgid "nav.general"
+msgstr "一般"
+
+#. English: Library
+msgid "nav.library"
+msgstr "ライブラリ"
+
+#. English: Screensaver
+msgid "nav.screensaver"
+msgstr "スクリーンセーバー"
+
+#. English: Settings
+msgid "nav.settings"
+msgstr "設定"
+
+#. English: Utilities
+msgid "nav.utilities"
+msgstr "ユーティリティ"
+
+#. English: Details
+msgid "parameter-error"
+msgstr "詳細"
+
+#. English: Shader parameters
+msgid "parameters.heading"
+msgstr "シェーダーのパラメーター"
+
+#. English: Saved parameters are incompatible with this shader.
+msgid "parameters.incompatible"
+msgstr "保存されたパラメーターはこのシェーダーと互換性がありません。"
+
+#. English: Presets
+msgid "parameters.presets"
+msgstr "プリセット"
+
+#. English: Restore default
+msgid "parameters.restore"
+msgstr "既定に戻す"
+
+#. English: Restore defaults
+msgid "parameters.restore-all"
+msgstr "既定に戻す"
+
+#. English: Restore the original values of all parameters for this wallpaper.
+msgid "parameters.restore-all.help"
+msgstr "この壁紙のすべてのパラメーターを元の値に戻します。"
+
+#. English: Restore this parameter's original value.
+msgid "parameters.restore.help"
+msgstr "このパラメーターを元の値に戻します。"
+
+#. English: GPU time per adapter (ms/s)
+msgid "perf.adapter-budget"
+msgstr "アダプターごとの GPU 時間 (ms/秒)"
+
+#. English: Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.
+msgid "perf.adapter-budget.help"
+msgstr "1 秒あたりの目標 GPU 実行時間です。ShaderWall は可能な範囲で壁紙のフレームレートを下げてこの目標を満たします。たとえば 50 ms/秒は 1 秒の 5% に相当します。"
+
+#. English: Background GPU threshold (%)
+msgid "perf.gpu-threshold"
+msgstr "バックグラウンド GPU しきい値 (%)"
+
+#. English: Enable Pause during games and GPU workloads to use this setting.
+msgid "perf.gpu-threshold.disabled"
+msgstr "この設定を使うには「ゲームおよび GPU 負荷中は一時停止」を有効にしてください。"
+
+#. English: Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.
+msgid "perf.gpu-threshold.help"
+msgstr "バックグラウンドのアプリケーションがグラフィックスまたはコンピュートエンジンでこの使用率に達したら壁紙を一時停止します。フォアグラウンドのアプリケーションには別のしきい値 3% が適用されます。"
+
+#. English: Limit wallpaper GPU time
+msgid "perf.limit-gpu-time"
+msgstr "壁紙の GPU 時間を制限"
+
+#. English: Share a GPU execution-time budget between active animated wallpapers on each graphics card.
+msgid "perf.limit-gpu-time.help"
+msgstr "各グラフィックスカードで、動作中のアニメーション壁紙の間で GPU 実行時間の予算を共有します。"
+
+#. English: Additional applications
+msgid "perf.pause-apps"
+msgstr "追加のアプリケーション"
+
+#. English: Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.
+msgid "perf.pause-apps.help"
+msgstr "これらのアプリケーションの実行中は常に壁紙を一時停止します。実行ファイル名はセミコロンで区切ります (例: game.exe;editor.exe)。"
+
+#. English: Pause during fullscreen applications
+msgid "perf.pause-fullscreen"
+msgstr "全画面アプリケーション中は一時停止"
+
+#. English: Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.
+msgid "perf.pause-fullscreen.help"
+msgstr "全画面アプリケーションやプレゼンテーションの間は、GPU 使用率が低くても壁紙を一時停止します。"
+
+#. English: Pause during games and GPU workloads
+msgid "perf.pause-workloads"
+msgstr "ゲームおよび GPU 負荷中は一時停止"
+
+#. English: Pause all animated wallpapers while a Steam game or competing GPU workload is detected.
+msgid "perf.pause-workloads.help"
+msgstr "Steam のゲームや競合する GPU 負荷を検出した間、すべてのアニメーション壁紙を一時停止します。"
+
+#. English: Renderer
+#. TRANSLATORS: The graphics backend that draws the wallpaper.
+msgid "perf.renderer"
+msgstr "レンダラー"
+
+#. English: ShaderWall (Esc to close preview)
+msgid "preview.caption"
+msgstr "ShaderWall (Esc でプレビューを閉じる)"
+
+#. English: Remove
+msgid "profile.remove"
+msgstr "削除"
+
+#. English: Remove this disconnected display's saved configuration.
+msgid "profile.remove.help"
+msgstr "この未接続ディスプレイの保存済み設定を削除します。"
+
+#. English: Add to Screen Saver list
+msgid "saver.add"
+msgstr "スクリーンセーバーの一覧に追加"
+
+#. English: Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation.
+msgid "saver.add.help"
+msgstr "スクリーンセーバーの設定に表示されるよう、System32 にコピーします。Windows が管理者権限を求めます。"
+
+#. English: Allow HDR when Windows HDR is active
+msgid "saver.allow-hdr"
+msgstr "Windows の HDR が有効なときに HDR を許可"
+
+#. English: Browse...
+msgid "saver.browse"
+msgstr "参照..."
+
+#. English: Cancel
+msgid "saver.cancel"
+msgstr "キャンセル"
+
+#. English: ShaderWall screensaver
+msgid "saver.caption"
+msgstr "ShaderWall スクリーンセーバー"
+
+#. English: Defaults
+msgid "saver.defaults"
+msgstr "既定値"
+
+#. English: All files
+msgid "saver.filter-all"
+msgstr "すべてのファイル"
+
+#. English: ShaderWall shaders (*.hlsl;*.swg)
+msgid "saver.filter-shaders"
+msgstr "ShaderWall のシェーダー (*.hlsl;*.swg)"
+
+#. English: FPS (1-60):
+msgid "saver.fps-label"
+msgstr "FPS (1〜60):"
+
+#. English: Listed in Settings
+msgid "saver.listed"
+msgstr "設定に表示済み"
+
+#. English: Windows is not launching ShaderWall as the screen saver.
+msgid "saver.not-selected"
+msgstr "Windows は ShaderWall をスクリーンセーバーとして起動していません。"
+
+#. English: All displays. Trusted shader files only. Preview is SDR.
+msgid "saver.note"
+msgstr "すべてのディスプレイ。信頼されたシェーダーファイルのみ。プレビューは SDR です。"
+
+#. English: OK
+msgid "saver.ok"
+msgstr "OK"
+
+#. English: Prefer packed 10-bit PQ HDR (FP16 fallback)
+msgid "saver.packed-hdr"
+msgstr "パック 10 ビット PQ HDR を優先 (FP16 にフォールバック)"
+
+#. English: Preview
+msgid "saver.preview"
+msgstr "プレビュー"
+
+#. English: Registered
+msgid "saver.registered"
+msgstr "登録済み"
+
+#. English: Rendering
+msgid "saver.rendering"
+msgstr "描画中"
+
+#. English: Scale (0.1-1):
+msgid "saver.scale-label"
+msgstr "スケール (0.1〜1):"
+
+#. English: Shader (blank = built-in):
+msgid "saver.shader-label"
+msgstr "シェーダー (空欄 = 内蔵):"
+
+#. English: Registered and working. Add it to the Screen Saver list to select it from Windows Settings.
+msgid "saver.status.registered"
+msgstr "登録済みで動作しています。Windows の設定から選択するには、スクリーンセーバーの一覧に追加してください。"
+
+#. English: Use as Windows screensaver
+msgid "saver.use"
+msgstr "Windows のスクリーンセーバーとして使用"
+
+#. English: Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.
+msgid "saver.use.help"
+msgstr "アイドル時に Windows が起動するスクリーンセーバーを ShaderWall にします。管理者権限は不要です。"
+
+#. English: Application
+msgid "section.application"
+msgstr "アプリケーション"
+
+#. English: Displays
+msgid "section.displays"
+msgstr "ディスプレイ"
+
+#. English: Performance
+msgid "section.performance"
+msgstr "パフォーマンス"
+
+#. English: Profile
+#. TRANSLATORS: A saved set of settings, not a user account.
+msgid "section.profile"
+msgstr "プロファイル"
+
+#. English: Session log
+msgid "section.session-log"
+msgstr "セッションログ"
+
+#. English: Wallpapers
+msgid "section.wallpapers"
+msgstr "壁紙"
+
+#. English: Browse shader file...
+msgid "shader.browse"
+msgstr "シェーダーファイルを参照..."
+
+#. English: Clear missing wallpaper
+msgid "shader.clear-missing"
+msgstr "見つからない壁紙を解除"
+
+#. English: Shader parameters are unavailable until the wallpaper can be loaded.
+msgid "shader.parameters.unavailable"
+msgstr "壁紙を読み込めるまで、シェーダーのパラメーターは利用できません。"
+
+#. English: Appearance saved
+msgid "status.appearance.saved"
+msgstr "外観を保存しました"
+
+#. English: Cancelling import...
+msgid "status.import.cancelling"
+msgstr "インポートを中止しています..."
+
+#. English: Importing wallpaper...
+msgid "status.import.running"
+msgstr "壁紙をインポートしています..."
+
+#. English: Launch requested. Check the session log if ShaderWall does not appear.
+msgid "status.launch.requested"
+msgstr "起動を要求しました。ShaderWall が表示されない場合はセッションログを確認してください。"
+
+#. English: Profile loaded.
+msgid "status.profile.loaded"
+msgstr "プロファイルを読み込みました。"
+
+#. English: Screensaver settings saved
+msgid "status.screensaver.saved"
+msgstr "スクリーンセーバー設定を保存しました"
+
+#. English: Shader selected. Apply to save the change.
+msgid "status.shader.selected"
+msgstr "シェーダーを選択しました。変更を保存するには「適用」を押してください。"
+
+#. English: Saved · Update requested
+msgid "status.update.requested"
+msgstr "保存済み · 更新を要求しました"
+
+#. English: Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.
+msgid "status.wallpaper.adjusted"
+msgstr "保存された壁紙のパラメーターを、インストール済みのシェーダーに合わせて調整しました。変更を保存するには「適用」を押してください。"
+
+#. English: Missing wallpaper cleared. Apply to save the change.
+msgid "status.wallpaper.cleared"
+msgstr "見つからない壁紙を解除しました。変更を保存するには「適用」を押してください。"
+
+#. English: Wallpaper imported
+msgid "status.wallpaper.imported"
+msgstr "壁紙をインポートしました"
+
+#. English: Wallpaper selected. Apply to save the change.
+msgid "status.wallpaper.selected"
+msgstr "壁紙を選択しました。変更を保存するには「適用」を押してください。"
+
+#. English: Exit ShaderWall
+msgid "tray.exit"
+msgstr "ShaderWall を終了"
+
+#. English: Pause all wallpapers
+msgid "tray.pause-all"
+msgstr "すべての壁紙を一時停止"
+
+#. English: Pause individual display
+msgid "tray.pause-display"
+msgstr "ディスプレイごとに一時停止"
+
+#. English: Reload shaders
+msgid "tray.reload"
+msgstr "シェーダーを再読み込み"
+
+#. English: Retry unavailable displays
+msgid "tray.retry"
+msgstr "利用できないディスプレイを再試行"
+
+#. English: Settings...
+msgid "tray.settings"
+msgstr "設定..."
+
+#. English: Start at sign-in
+msgid "tray.startup"
+msgstr "サインイン時に開始"
+
+#. English: ShaderWall
+msgid "tray.tooltip"
+msgstr "ShaderWall"
+
+#. English: (unavailable)
+msgid "tray.unavailable"
+msgstr "(利用不可)"
+
+#. English: FPS
+msgid "unit.fps"
+msgstr "FPS"
+
+#. English: ms
+msgid "unit.ms"
+msgstr "ms"
+
+#. English: ms/frame
+msgid "unit.ms-per-frame"
+msgstr "ms/フレーム"
+
+#. English: ShaderWall settings
+msgid "window.settings"
+msgstr "ShaderWall の設定"

@@ -1,3 +1,5 @@
 # Languages shipped in the release, one BCP 47 tag per line.
 # compile and verify read only these; a .po that is not listed here is not
 # shipped. Add a tag once its translation is ready.
+ja
+fr

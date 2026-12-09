@@ -1,0 +1,1245 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: ShaderWall\n"
+"Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
+"PO-Revision-Date: 2026-12-10 05:00+1030\n"
+"Last-Translator: \n"
+"Language-Team: French\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "All files"
+msgstr "Tous les fichiers"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "Direct3D 11"
+msgstr "Direct3D 11"
+
+msgid "Direct3D 12"
+msgstr "Direct3D 12"
+
+msgid "Disconnected"
+msgstr "Déconnecté"
+
+msgid "Display off"
+msgstr "Écran éteint"
+
+msgid "Global pause"
+msgstr "Pause globale"
+
+msgid "Local asset map"
+msgstr "Table d'assets locale"
+
+msgid "Manual pause"
+msgstr "Pause manuelle"
+
+msgid "Occluded"
+msgstr "Masqué"
+
+msgid "Paused"
+msgstr "En pause"
+
+msgid "Recovering/unavailable"
+msgstr "Récupération/indisponible"
+
+msgid "Rendering"
+msgstr "Rendu"
+
+msgid "Session locked"
+msgstr "Session verrouillée"
+
+msgid "ShaderWall appearance"
+msgstr "Apparence de ShaderWall"
+
+msgid "ShaderWall shaders"
+msgstr "Shaders ShaderWall"
+
+msgid "Static"
+msgstr "Statique"
+
+msgid "The saved appearance settings are invalid. Apply to replace them."
+msgstr "Les paramètres d'apparence enregistrés sont invalides. Appliquez pour les remplacer."
+
+msgid "The saved screensaver settings are invalid. Apply to replace them."
+msgstr "Les paramètres de l'économiseur d'écran enregistrés sont invalides. Appliquez pour les remplacer."
+
+msgid "The saved wallpaper settings are invalid. Apply to replace them."
+msgstr "Les paramètres du fond d'écran enregistrés sont invalides. Appliquez pour les remplacer."
+
+msgid "Unavailable"
+msgstr "Indisponible"
+
+msgid "Unknown"
+msgstr "Inconnu"
+
+msgid "Wallpaper file missing"
+msgstr "Fichier du fond d'écran introuvable"
+
+msgid "Wallpaper no longer bundled"
+msgstr "Fond d'écran plus fourni avec l'application"
+
+msgid "Wallpaper payload missing"
+msgstr "Données du fond d'écran introuvables"
+
+msgid "Wallpaper source"
+msgstr "Source du fond d'écran"
+
+#. English: Start at sign-in
+msgid "app.start-at-signin"
+msgstr "Démarrer à la connexion"
+
+#. English: Automatically start ShaderWall when you sign in to Windows.
+msgid "app.start-at-signin.help"
+msgstr "Démarre automatiquement ShaderWall à votre connexion à Windows."
+
+#. English: Apply the default profile before enabling start at sign-in.
+msgid "app.startup.apply-first"
+msgstr "Appliquez le profil par défaut avant d'activer le démarrage à la connexion."
+
+#. English: Start at sign-in uses the default profile.
+msgid "app.startup.default-profile"
+msgstr "Le démarrage à la connexion utilise le profil par défaut."
+
+#. English: The ShaderWall startup launcher is missing.
+msgid "app.startup.launcher-missing"
+msgstr "Le lanceur de démarrage de ShaderWall est introuvable."
+
+#. English: Windows startup registration could not be read.
+msgid "app.startup.unreadable"
+msgstr "Impossible de lire l'inscription au démarrage de Windows."
+
+#. English: Accent colour
+msgid "appearance.accent"
+msgstr "Couleur d'accent"
+
+#. English: Enable Custom accent to change this colour.
+msgid "appearance.accent.disabled"
+msgstr "Activez « Accent personnalisé » pour changer cette couleur."
+
+#. English: Colour used for selections, focus and primary controls.
+msgid "appearance.accent.help"
+msgstr "Couleur des sélections, du focus et des contrôles principaux."
+
+#. English: Compact layout
+msgid "appearance.compact"
+msgstr "Affichage compact"
+
+#. English: Reduce spacing and control heights.
+msgid "appearance.compact.help"
+msgstr "Réduit les espacements et la hauteur des contrôles."
+
+#. English: Custom accent
+msgid "appearance.custom-accent"
+msgstr "Accent personnalisé"
+
+#. English: Override the theme's accent colour.
+msgid "appearance.custom-accent.help"
+msgstr "Remplace la couleur d'accent du thème."
+
+#. English: Export theme...
+msgid "appearance.export"
+msgstr "Exporter le thème..."
+
+#. English: Save the current appearance settings to a file.
+msgid "appearance.export.help"
+msgstr "Enregistre les paramètres d'apparence actuels dans un fichier."
+
+#. English: Follow Windows
+msgid "appearance.follow-windows"
+msgstr "Suivre Windows"
+
+#. English: Import theme...
+msgid "appearance.import"
+msgstr "Importer un thème..."
+
+#. English: Load appearance settings from a file.
+msgid "appearance.import.help"
+msgstr "Charge les paramètres d'apparence depuis un fichier."
+
+#. English: Restore defaults
+msgid "appearance.restore"
+msgstr "Rétablir les valeurs par défaut"
+
+#. English: Restore ShaderWall's default appearance.
+msgid "appearance.restore.help"
+msgstr "Rétablit l'apparence par défaut de ShaderWall."
+
+#. English: Theme
+msgid "appearance.theme"
+msgstr "Thème"
+
+#. English: Choose the appearance of the settings interface.
+msgid "appearance.theme.help"
+msgstr "Choisissez l'apparence de l'interface des paramètres."
+
+#. English: UI scale (%)
+msgid "appearance.ui-scale"
+msgstr "Échelle de l'interface (%)"
+
+#. English: Adjust the size of text and controls independently of Windows display scaling.
+msgid "appearance.ui-scale.help"
+msgstr "Ajuste la taille du texte et des contrôles indépendamment de la mise à l'échelle de Windows."
+
+#. English: Collect GPU timing
+msgid "diag.collect-timing"
+msgstr "Collecter les temps GPU"
+
+#. English: Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead.
+msgid "diag.collect-timing.help"
+msgstr "Collecte des mesures détaillées d'exécution GPU tant que le Diagnostic est ouvert. Cela peut ajouter une légère surcharge de mesure."
+
+#. English: Collecting
+msgid "diag.collecting"
+msgstr "Collecte en cours"
+
+#. English: Collection disabled
+msgid "diag.collection-disabled"
+msgstr "Collecte désactivée"
+
+#. English: Display
+#. TRANSLATORS: A monitor or screen, not the verb.
+msgid "diag.display"
+msgstr "Écran"
+
+#. English: CPU draw-start interval
+msgid "diag.draw-start"
+msgstr "Intervalle de début de dessin CPU"
+
+#. English: Time between consecutive wallpaper draw starts. This is not display scanout timing.
+msgid "diag.draw-start.help"
+msgstr "Intervalle entre deux débuts de dessin consécutifs du fond d'écran. Ce n'est pas le temps de balayage de l'écran."
+
+#. English: GPU execution time
+msgid "diag.gpu-time"
+msgstr "Temps d'exécution GPU"
+
+#. English: Time spent executing wallpaper GPU commands, excluding desktop composition.
+msgid "diag.gpu-time.help"
+msgstr "Temps passé à exécuter les commandes GPU du fond d'écran, hors composition du bureau."
+
+#. English: Measurement details
+msgid "diag.measurement-details"
+msgstr "Détails des mesures"
+
+#. English: Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible.
+msgid "diag.measurement-details.help"
+msgstr "Un échantillon par seconde. Une interruption signifie des échantillons manqués. Le temps GPU exclut la composition du bureau. Le temps de début de dessin CPU ne mesure pas le balayage de l'écran. La collecte GPU supplémentaire s'arrête quand le Diagnostic n'est plus visible."
+
+#. English: Measurement unavailable
+msgid "diag.measurement-unavailable"
+msgstr "Mesure indisponible"
+
+#. English: ShaderWall is not running.
+msgid "diag.no-connection"
+msgstr "ShaderWall n'est pas en cours d'exécution."
+
+#. English: No recent measurements available.
+msgid "diag.no-measurements"
+msgstr "Aucune mesure récente."
+
+#. English: No session log available.
+msgid "diag.no-session-log"
+msgstr "Aucun journal de session."
+
+#. English: Not reported
+msgid "diag.not-reported"
+msgstr "Non transmis"
+
+#. English: Pause history
+msgid "diag.pause-history"
+msgstr "Historique des pauses"
+
+#. English: Rendering and pause states recorded over the last 120 seconds.
+msgid "diag.pause-history.help"
+msgstr "États de rendu et de pause enregistrés sur les 120 dernières secondes."
+
+#. English: Peak
+msgid "diag.peak"
+msgstr "Pic"
+
+#. English: Presentation rate
+msgid "diag.presentation-rate"
+msgstr "Taux de présentation"
+
+#. English: Number of wallpaper frames presented per second.
+msgid "diag.presentation-rate.help"
+msgstr "Nombre d'images du fond d'écran présentées par seconde."
+
+#. English: Showing the most recent log entries.
+msgid "diag.recent-log"
+msgstr "Affiche les entrées les plus récentes du journal."
+
+#. English: Retry update
+msgid "diag.retry-update"
+msgstr "Réessayer la mise à jour"
+
+#. English: Ask the running ShaderWall instance to reload the saved profile.
+msgid "diag.retry-update.help"
+msgstr "Demande à l'instance ShaderWall en cours de recharger le profil enregistré."
+
+#. English: ShaderWall running
+msgid "diag.running"
+msgstr "ShaderWall en cours d'exécution"
+
+#. English: Target
+msgid "diag.target"
+msgstr "Cible"
+
+#. English: Waiting for samples...
+msgid "diag.waiting"
+msgstr "En attente d'échantillons..."
+
+#. English: Close
+msgid "dialog.close"
+msgstr "Fermer"
+
+#. English: Details
+msgid "dialog.details"
+msgstr "Détails"
+
+#. English: Discard
+msgid "dialog.discard"
+msgstr "Abandonner"
+
+#. English: Discard changes?
+msgid "dialog.discard-changes"
+msgstr "Abandonner les modifications ?"
+
+#. English: Discard unsaved appearance settings?
+msgid "dialog.discard.appearance"
+msgstr "Abandonner les paramètres d'apparence non enregistrés ?"
+
+#. English: Discard unsaved desktop wallpaper settings?
+msgid "dialog.discard.desktop"
+msgstr "Abandonner les paramètres de fond d'écran non enregistrés ?"
+
+#. English: Discard unsaved screensaver settings?
+msgid "dialog.discard.screensaver"
+msgstr "Abandonner les paramètres de l'économiseur d'écran non enregistrés ?"
+
+#. English: Error details
+msgid "dialog.error-details"
+msgstr "Détails de l'erreur"
+
+#. English: Import wallpaper
+msgid "dialog.import-wallpaper"
+msgstr "Importer un fond d'écran"
+
+#. English: Save
+msgid "dialog.save"
+msgstr "Enregistrer"
+
+#. English: Unsaved changes
+msgid "dialog.unsaved-changes"
+msgstr "Modifications non enregistrées"
+
+#. English: Appearance settings
+msgid "dialog.unsaved-changes.appearance"
+msgstr "Paramètres d'apparence"
+
+#. English: Desktop wallpaper settings
+msgid "dialog.unsaved-changes.desktop"
+msgstr "Paramètres du fond d'écran"
+
+#. English: Save your changes before closing ShaderWall Settings?
+msgid "dialog.unsaved-changes.question"
+msgstr "Enregistrer vos modifications avant de fermer les paramètres de ShaderWall ?"
+
+#. English: Could not save all changes.
+msgid "dialog.unsaved-changes.save-failed"
+msgstr "Impossible d'enregistrer toutes les modifications."
+
+#. English: Screensaver settings
+msgid "dialog.unsaved-changes.screensaver"
+msgstr "Paramètres de l'économiseur d'écran"
+
+#. English: Adaptive resolution
+msgid "display.adaptive"
+msgstr "Résolution adaptative"
+
+#. English: Allow HDR
+msgid "display.allow-hdr"
+msgstr "Autoriser HDR"
+
+#. English: Wallpaper brightness (EV)
+msgid "display.brightness"
+msgstr "Luminosité du fond d'écran (EV)"
+
+#. English: Saved wallpaper brightness is inactive for this shader.
+msgid "display.brightness.inactive"
+msgstr "La luminosité enregistrée du fond d'écran est inactive pour ce shader."
+
+#. English: Cursor interaction
+msgid "display.cursor"
+msgstr "Interaction du curseur"
+
+#. English: FP16 scRGB
+msgid "display.fp16-scrgb"
+msgstr "FP16 scRGB"
+
+#. English: Frame rate (FPS)
+msgid "display.frame-rate"
+msgstr "Fréquence d'images (FPS)"
+
+#. English: GPU time (ms/s)
+msgid "display.gpu-budget"
+msgstr "Temps GPU (ms/s)"
+
+#. English: HDR output format
+msgid "display.hdr-format"
+msgstr "Format de sortie HDR"
+
+#. English: Windows HDR is disabled. Using SDR output.
+msgid "display.hdr.disabled"
+msgstr "HDR de Windows est désactivé. Sortie SDR."
+
+#. English: High-precision SDR
+msgid "display.high-precision"
+msgstr "SDR haute précision"
+
+#. English: Limit wallpaper GPU time
+msgid "display.limit-gpu"
+msgstr "Limiter le temps GPU du fond d'écran"
+
+#. English: Packed PQ (10-bit)
+msgid "display.packed-pq"
+msgstr "PQ compacté (10 bits)"
+
+#. English: Pause when covered
+msgid "display.pause-covered"
+msgstr "Pause si masqué"
+
+#. English: Performance
+msgid "display.performance"
+msgstr "Performances"
+
+#. English: Render scale (%)
+msgid "display.render-scale"
+msgstr "Échelle de rendu (%)"
+
+#. English: Rendering
+msgid "display.rendering"
+msgstr "Rendu"
+
+#. English: Restore default
+#. TRANSLATORS: Resets this setting to its built-in value.
+msgid "display.restore-default"
+msgstr "Rétablir la valeur par défaut"
+
+#. English: (disconnected)
+msgid "display.state.disconnected"
+msgstr "(déconnecté)"
+
+#. English: Defaults for new displays
+msgid "displays.defaults"
+msgstr "Valeurs par défaut des nouveaux écrans"
+
+#. English: Settings inherited by displays without an individual configuration.
+msgid "displays.defaults.help"
+msgstr "Paramètres hérités par les écrans sans configuration individuelle."
+
+#. English: Manage all displays
+msgid "displays.manage-all"
+msgstr "Gérer tous les écrans"
+
+#. English: Automatically manage every connected display, including newly connected displays. When disabled, only displays configured in this profile are managed.
+msgid "displays.manage-all.help"
+msgstr "Gère automatiquement tous les écrans connectés, y compris les nouveaux. Désactivé, seuls les écrans configurés dans ce profil sont gérés."
+
+#. English: Refresh displays
+msgid "displays.refresh"
+msgstr "Actualiser les écrans"
+
+#. English: Detect connected displays again without restarting ShaderWall.
+msgid "displays.refresh.help"
+msgstr "Détecte à nouveau les écrans connectés sans redémarrer ShaderWall."
+
+#. English: Could not add the screen saver to the Windows list.
+msgid "error.add.screensaver"
+msgstr "Impossible d'ajouter l'économiseur d'écran à la liste de Windows."
+
+#. English: Could not adopt bundled wallpapers.
+msgid "error.adopt.bundled"
+msgstr "Impossible de reprendre les fonds d'écran fournis."
+
+#. English: Could not export theme.
+msgid "error.export.theme"
+msgstr "Impossible d'exporter le thème."
+
+#. English: Could not import theme.
+msgid "error.import.theme"
+msgstr "Impossible d'importer le thème."
+
+#. English: Could not import wallpaper.
+msgid "error.import.wallpaper"
+msgstr "Impossible d'importer le fond d'écran."
+
+#. English: Could not load screensaver settings.
+msgid "error.load.screensaver"
+msgstr "Impossible de charger les paramètres de l'économiseur d'écran."
+
+#. English: Could not load wallpaper settings.
+msgid "error.load.wallpaper"
+msgstr "Impossible de charger les paramètres du fond d'écran."
+
+#. English: Could not open the log folder.
+msgid "error.open.log-folder"
+msgstr "Impossible d'ouvrir le dossier des journaux."
+
+#. English: Could not preview wallpaper.
+msgid "error.preview.wallpaper"
+msgstr "Impossible de prévisualiser le fond d'écran."
+
+#. English: The bundled wallpapers could not be read.
+msgid "error.read.bundled-catalogue"
+msgstr "Impossible de lire les fonds d'écran fournis."
+
+#. English: Could not read the session log.
+msgid "error.read.session-log"
+msgstr "Impossible de lire le journal de session."
+
+#. English: Could not read shader metadata.
+msgid "error.read.shader-metadata"
+msgstr "Impossible de lire les métadonnées du shader."
+
+#. English: Could not read shader parameters.
+msgid "error.read.shader-parameters"
+msgstr "Impossible de lire les paramètres du shader."
+
+#. English: Could not refresh displays.
+msgid "error.refresh.displays"
+msgstr "Impossible d'actualiser les écrans."
+
+#. English: Could not refresh the Library.
+msgid "error.refresh.library"
+msgstr "Impossible d'actualiser la bibliothèque."
+
+#. English: Could not register the screen saver.
+msgid "error.register.screensaver"
+msgstr "Impossible d'enregistrer l'économiseur d'écran."
+
+#. English: Could not remove display configuration.
+msgid "error.remove.display-config"
+msgstr "Impossible de supprimer la configuration de l'écran."
+
+#. English: Could not request an update.
+msgid "error.request.update"
+msgstr "Impossible de demander une mise à jour."
+
+#. English: Could not save appearance settings.
+msgid "error.save.appearance"
+msgstr "Impossible d'enregistrer les paramètres d'apparence."
+
+#. English: Could not save screensaver settings.
+msgid "error.save.screensaver"
+msgstr "Impossible d'enregistrer les paramètres de l'économiseur d'écran."
+
+#. English: Could not save wallpaper settings.
+msgid "error.save.wallpaper"
+msgstr "Impossible d'enregistrer les paramètres du fond d'écran."
+
+#. English: Could not update start at sign-in.
+msgid "error.update.startup"
+msgstr "Impossible de mettre à jour le démarrage à la connexion."
+
+#. English: Optional
+msgid "field.optional"
+msgstr "Facultatif"
+
+#. English: Apply
+msgid "footer.apply"
+msgstr "Appliquer"
+
+#. English: Save the current appearance settings.
+msgid "footer.apply.appearance.help"
+msgstr "Enregistre les paramètres d'apparence actuels."
+
+#. English: Save all desktop wallpaper settings, including changes made on other display pages.
+msgid "footer.apply.desktop.help"
+msgstr "Enregistre tous les paramètres du fond d'écran, y compris les modifications faites sur d'autres pages d'écran."
+
+#. English: Save settings for the next time the screensaver starts.
+msgid "footer.apply.screensaver.help"
+msgstr "Enregistre les paramètres pour le prochain démarrage de l'économiseur d'écran."
+
+#. English: Apply to create the profile.
+msgid "footer.create"
+msgstr "Appliquez pour créer le profil."
+
+#. English: Details
+msgid "footer.details"
+msgstr "Détails"
+
+#. English: Unsaved changes · Restart required
+msgid "footer.restart"
+msgstr "Modifications non enregistrées · Redémarrage requis"
+
+#. English: Revert
+msgid "footer.revert"
+msgstr "Rétablir"
+
+#. English: Discard unsaved changes and restore saved settings.
+msgid "footer.revert.help"
+msgstr "Abandonne les modifications non enregistrées et rétablit les paramètres enregistrés."
+
+#. English: Unsaved changes
+msgid "footer.unsaved"
+msgstr "Modifications non enregistrées"
+
+#. English: Asset map
+msgid "import.asset-map"
+msgstr "Table d'assets"
+
+#. English: A JSON file mapping Shadertoy texture references to local files.
+msgid "import.asset-map.help"
+msgstr "Fichier JSON associant les références de textures Shadertoy à des fichiers locaux."
+
+#. English: Shadertoy imports support local assets only.
+msgid "import.asset-map.local-only"
+msgstr "L'import Shadertoy ne prend en charge que les assets locaux."
+
+#. English: Browse...
+msgid "import.browse"
+msgstr "Parcourir..."
+
+#. English: Cancel import
+msgid "import.cancel"
+msgstr "Annuler l'import"
+
+#. English: Stop the current import without adding the wallpaper.
+msgid "import.cancel.help"
+msgstr "Arrête l'import en cours sans ajouter le fond d'écran."
+
+#. English: Cancel
+msgid "import.dismiss"
+msgstr "Annuler"
+
+#. English: Name
+msgid "import.name"
+msgstr "Nom"
+
+#. English: The name displayed in the wallpaper Library.
+msgid "import.name.help"
+msgstr "Nom affiché dans la bibliothèque de fonds d'écran."
+
+#. English: Shader file
+msgid "import.shader-file"
+msgstr "Fichier shader"
+
+#. English: No file selected
+msgid "import.source.empty"
+msgstr "Aucun fichier sélectionné"
+
+#. English: Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.
+msgid "import.source.help"
+msgstr "Sélectionnez un fichier HLSL, GLSL, JSON Shadertoy, DXBC ou un paquet ShaderWall."
+
+#. English: Unsupported shader file.
+msgid "import.source.unsupported"
+msgstr "Fichier shader non pris en charge."
+
+#. English: Import
+msgid "import.start"
+msgstr "Importer"
+
+#. English: Add the wallpaper to the Library.
+msgid "import.start.help"
+msgstr "Ajoute le fond d'écran à la bibliothèque."
+
+#. English: Follow Windows
+msgid "language.follow-system"
+msgstr "Suivre Windows"
+
+#. English: Choose the language of the settings interface. A language appears once its translation is installed.
+msgid "language.help"
+msgstr "Choisissez la langue de l'interface des paramètres. Une langue apparaît une fois sa traduction installée."
+
+#. English: Language
+msgid "language.label"
+msgstr "Langue"
+
+#. English: Added {} bundled wallpaper to the Library.
+#, c++-format
+msgid "library.added"
+msgid_plural "Added {} bundled wallpapers to the Library."
+msgstr[0] "{} fond d'écran fourni ajouté à la bibliothèque."
+msgstr[1] "{} fonds d'écran fournis ajoutés à la bibliothèque."
+
+#. English: Adopt updated bundled wallpapers
+msgid "library.adopt-bundled"
+msgstr "Reprendre les fonds d'écran fournis mis à jour"
+
+#. English: Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.
+msgid "library.adopt-bundled.help"
+msgstr "Fait pointer les copies des fonds d'écran fournis vers la version installée. La copie précédente est conservée à côté pour que les profils enregistrés continuent de fonctionner."
+
+#. English: Adopted {} bundled wallpaper from the installed version.
+#, c++-format
+msgid "library.adopted"
+msgid_plural "Adopted {} bundled wallpapers from the installed version."
+msgstr[0] "{} fond d'écran fourni repris de la version installée."
+msgstr[1] "{} fonds d'écran fournis repris de la version installée."
+
+#. English: {} matched a previous release.
+#, c++-format
+msgid "library.adopted.historical"
+msgid_plural "{} matched previous releases."
+msgstr[0] "{} correspond à une version précédente."
+msgstr[1] "{} correspondent à des versions précédentes."
+
+#. English: Built-in
+msgid "library.built-in"
+msgstr "Intégré"
+
+#. English: Built-in dim animation
+msgid "library.built-in-dim-animation"
+msgstr "Animation d'assombrissement intégrée"
+
+#. English: Built-in shader
+msgid "library.built-in-shader"
+msgstr "Shader intégré"
+
+#. English: Bundled
+msgid "library.bundled"
+msgstr "Fourni"
+
+#. English: Import a wallpaper to get started.
+msgid "library.empty"
+msgstr "Importez un fond d'écran pour commencer."
+
+#. English: External
+msgid "library.external"
+msgstr "Externe"
+
+#. English: External shader file
+msgid "library.external-shader"
+msgstr "Fichier shader externe"
+
+#. English: All modes
+msgid "library.filter.all"
+msgstr "Tous les modes"
+
+#. English: Import...
+msgid "library.import"
+msgstr "Importer..."
+
+#. English: Add an entry.
+msgid "library.import.help"
+msgstr "Ajoute une entrée."
+
+#. English: Missing
+msgid "library.missing"
+msgstr "Manquant"
+
+#. English: No matching wallpapers.
+msgid "library.no-matches"
+msgstr "Aucun fond d'écran correspondant."
+
+#. English: No thumbnail
+msgid "library.no-thumbnail"
+msgstr "Pas de vignette"
+
+#. English: Nothing to choose from.
+msgid "library.picker.empty"
+msgstr "Aucun choix disponible."
+
+#. English: No matches.
+msgid "library.picker.no-matches"
+msgstr "Aucun résultat."
+
+#. English: Search
+msgid "library.picker.search"
+msgstr "Rechercher"
+
+#. English: Preparing thumbnails: {} of {}
+msgid "library.preparing-thumbnails"
+msgstr "Préparation des vignettes : {} sur {}"
+
+#. English: Refresh
+msgid "library.refresh"
+msgstr "Actualiser"
+
+#. English: Rescan and retry missing thumbnails.
+msgid "library.refresh.help"
+msgstr "Rescanne et réessaie les vignettes manquantes."
+
+#. English: Search wallpapers
+msgid "library.search.hint"
+msgstr "Rechercher des fonds d'écran"
+
+#. English: Select a wallpaper.
+msgid "library.select-wallpaper"
+msgstr "Sélectionnez un fond d'écran."
+
+#. English: {} thumbnail failed. Refresh to retry.
+#, c++-format
+msgid "library.thumbnail-failed"
+msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] "Échec de {} vignette. Actualisez pour réessayer."
+msgstr[1] "Échec de {} vignettes. Actualisez pour réessayer."
+
+#. English: Use a shader file outside the Library.
+msgid "library.use-external-shader"
+msgstr "Utilise un fichier shader hors de la bibliothèque."
+
+#. English: {} wallpaper
+#, c++-format
+msgid "library.wallpaper-count"
+msgid_plural "{} wallpapers"
+msgstr[0] "{} fond d'écran"
+msgstr[1] "{} fonds d'écran"
+
+#. English: Clear history
+msgid "log.clear"
+msgstr "Effacer l'historique"
+
+#. English: Clear the recorded measurements in this window.
+msgid "log.clear.help"
+msgstr "Efface les mesures enregistrées dans cette fenêtre."
+
+#. English: Log copied.
+msgid "log.copied"
+msgstr "Journal copié."
+
+#. English: Copy log
+msgid "log.copy"
+msgstr "Copier le journal"
+
+#. English: Copy details
+msgid "log.copy-details"
+msgstr "Copier les détails"
+
+#. English: Copy the displayed log entries to the clipboard.
+msgid "log.copy.help"
+msgstr "Copie les entrées affichées du journal dans le presse-papiers."
+
+#. English: Open log folder
+msgid "log.open-folder"
+msgstr "Ouvrir le dossier des journaux"
+
+#. English: Open the folder containing the session log in File Explorer.
+msgid "log.open-folder.help"
+msgstr "Ouvre dans l'Explorateur le dossier contenant le journal de session."
+
+#. English: Refresh
+msgid "log.refresh"
+msgstr "Actualiser"
+
+#. English: Read the latest session log entries.
+msgid "log.refresh.help"
+msgstr "Lit les dernières entrées du journal de session."
+
+#. English: Details
+msgid "metadata-error"
+msgstr "Détails"
+
+#. English: Assets
+msgid "metadata.assets"
+msgstr "Assets"
+
+#. English: Number of embedded texture assets in the shader package.
+msgid "metadata.assets.help"
+msgstr "Nombre d'assets de texture intégrés au paquet du shader."
+
+#. English: Colour gamut
+msgid "metadata.colour-gamut"
+msgstr "Gamut de couleurs"
+
+#. English: The colour primaries used by the shader.
+msgid "metadata.colour-gamut.help"
+msgstr "Primaires de couleur utilisées par le shader."
+
+#. English: Encoding
+msgid "metadata.encoding"
+msgstr "Encodage"
+
+#. English: The colour encoding expected from the shader.
+msgid "metadata.encoding.help"
+msgstr "Encodage de couleur attendu du shader."
+
+#. English: Format
+msgid "metadata.format"
+msgstr "Format"
+
+#. English: Output
+msgid "metadata.output"
+msgstr "Sortie"
+
+#. English: The wallpaper's authored output range, independent of the display's HDR settings.
+msgid "metadata.output.help"
+msgstr "Plage de sortie définie par le fond d'écran, indépendante des réglages HDR de l'écran."
+
+#. English: Passes
+msgid "metadata.passes"
+msgstr "Passes"
+
+#. English: Number of rendering passes in the shader package.
+msgid "metadata.passes.help"
+msgstr "Nombre de passes de rendu du paquet du shader."
+
+#. English: Appearance
+msgid "nav.appearance"
+msgstr "Apparence"
+
+#. English: Diagnostics
+msgid "nav.diagnostics"
+msgstr "Diagnostic"
+
+#. English: Displays
+msgid "nav.displays"
+msgstr "Écrans"
+
+#. English: General
+msgid "nav.general"
+msgstr "Général"
+
+#. English: Library
+msgid "nav.library"
+msgstr "Bibliothèque"
+
+#. English: Screensaver
+msgid "nav.screensaver"
+msgstr "Économiseur d'écran"
+
+#. English: Settings
+msgid "nav.settings"
+msgstr "Paramètres"
+
+#. English: Utilities
+msgid "nav.utilities"
+msgstr "Utilitaires"
+
+#. English: Details
+msgid "parameter-error"
+msgstr "Détails"
+
+#. English: Shader parameters
+msgid "parameters.heading"
+msgstr "Paramètres du shader"
+
+#. English: Saved parameters are incompatible with this shader.
+msgid "parameters.incompatible"
+msgstr "Les paramètres enregistrés sont incompatibles avec ce shader."
+
+#. English: Presets
+msgid "parameters.presets"
+msgstr "Préréglages"
+
+#. English: Restore default
+msgid "parameters.restore"
+msgstr "Rétablir la valeur par défaut"
+
+#. English: Restore defaults
+msgid "parameters.restore-all"
+msgstr "Rétablir les valeurs par défaut"
+
+#. English: Restore the original values of all parameters for this wallpaper.
+msgid "parameters.restore-all.help"
+msgstr "Rétablit les valeurs d'origine de tous les paramètres de ce fond d'écran."
+
+#. English: Restore this parameter's original value.
+msgid "parameters.restore.help"
+msgstr "Rétablit la valeur d'origine de ce paramètre."
+
+#. English: GPU time per adapter (ms/s)
+msgid "perf.adapter-budget"
+msgstr "Temps GPU par adaptateur (ms/s)"
+
+#. English: Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.
+msgid "perf.adapter-budget.help"
+msgstr "Temps d'exécution GPU cible par seconde. ShaderWall réduit la fréquence d'images du fond d'écran pour l'atteindre quand c'est possible. Par exemple, 50 ms/s correspondent à 5 % d'une seconde."
+
+#. English: Background GPU threshold (%)
+msgid "perf.gpu-threshold"
+msgstr "Seuil GPU en arrière-plan (%)"
+
+#. English: Enable Pause during games and GPU workloads to use this setting.
+msgid "perf.gpu-threshold.disabled"
+msgstr "Activez « Pause pendant les jeux et les charges GPU » pour utiliser ce réglage."
+
+#. English: Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.
+msgid "perf.gpu-threshold.help"
+msgstr "Met le fond d'écran en pause quand une application en arrière-plan atteint cette utilisation sur un moteur graphique ou de calcul. Les applications au premier plan utilisent un seuil distinct de 3 %."
+
+#. English: Limit wallpaper GPU time
+msgid "perf.limit-gpu-time"
+msgstr "Limiter le temps GPU du fond d'écran"
+
+#. English: Share a GPU execution-time budget between active animated wallpapers on each graphics card.
+msgid "perf.limit-gpu-time.help"
+msgstr "Partage un budget de temps d'exécution GPU entre les fonds d'écran animés actifs de chaque carte graphique."
+
+#. English: Additional applications
+msgid "perf.pause-apps"
+msgstr "Applications supplémentaires"
+
+#. English: Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.
+msgid "perf.pause-apps.help"
+msgstr "Met toujours le fond d'écran en pause pendant l'exécution de ces applications. Séparez les noms d'exécutables par des points-virgules, par exemple game.exe;editor.exe."
+
+#. English: Pause during fullscreen applications
+msgid "perf.pause-fullscreen"
+msgstr "Pause pendant les applications en plein écran"
+
+#. English: Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.
+msgid "perf.pause-fullscreen.help"
+msgstr "Met le fond d'écran en pause pendant les applications en plein écran et les présentations, même si l'usage GPU est faible."
+
+#. English: Pause during games and GPU workloads
+msgid "perf.pause-workloads"
+msgstr "Pause pendant les jeux et les charges GPU"
+
+#. English: Pause all animated wallpapers while a Steam game or competing GPU workload is detected.
+msgid "perf.pause-workloads.help"
+msgstr "Met tous les fonds d'écran animés en pause pendant un jeu Steam ou une charge GPU concurrente."
+
+#. English: Renderer
+#. TRANSLATORS: The graphics backend that draws the wallpaper.
+msgid "perf.renderer"
+msgstr "Moteur de rendu"
+
+#. English: ShaderWall (Esc to close preview)
+msgid "preview.caption"
+msgstr "ShaderWall (Échap pour fermer l'aperçu)"
+
+#. English: Remove
+msgid "profile.remove"
+msgstr "Supprimer"
+
+#. English: Remove this disconnected display's saved configuration.
+msgid "profile.remove.help"
+msgstr "Supprime la configuration enregistrée de cet écran déconnecté."
+
+#. English: Add to Screen Saver list
+msgid "saver.add"
+msgstr "Ajouter à la liste des économiseurs d'écran"
+
+#. English: Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation.
+msgid "saver.add.help"
+msgstr "Copie l'économiseur dans System32 pour qu'il apparaisse dans les paramètres. Windows demandera une élévation."
+
+#. English: Allow HDR when Windows HDR is active
+msgid "saver.allow-hdr"
+msgstr "Autoriser HDR quand HDR de Windows est actif"
+
+#. English: Browse...
+msgid "saver.browse"
+msgstr "Parcourir..."
+
+#. English: Cancel
+msgid "saver.cancel"
+msgstr "Annuler"
+
+#. English: ShaderWall screensaver
+msgid "saver.caption"
+msgstr "Économiseur d'écran ShaderWall"
+
+#. English: Defaults
+msgid "saver.defaults"
+msgstr "Valeurs par défaut"
+
+#. English: All files
+msgid "saver.filter-all"
+msgstr "Tous les fichiers"
+
+#. English: ShaderWall shaders (*.hlsl;*.swg)
+msgid "saver.filter-shaders"
+msgstr "Shaders ShaderWall (*.hlsl;*.swg)"
+
+#. English: FPS (1-60):
+msgid "saver.fps-label"
+msgstr "FPS (1-60) :"
+
+#. English: Listed in Settings
+msgid "saver.listed"
+msgstr "Présent dans les paramètres"
+
+#. English: Windows is not launching ShaderWall as the screen saver.
+msgid "saver.not-selected"
+msgstr "Windows ne lance pas ShaderWall comme économiseur d'écran."
+
+#. English: All displays. Trusted shader files only. Preview is SDR.
+msgid "saver.note"
+msgstr "Tous les écrans. Fichiers shader de confiance uniquement. Aperçu en SDR."
+
+#. English: OK
+msgid "saver.ok"
+msgstr "OK"
+
+#. English: Prefer packed 10-bit PQ HDR (FP16 fallback)
+msgid "saver.packed-hdr"
+msgstr "Préférer HDR PQ 10 bits compacté (repli FP16)"
+
+#. English: Preview
+msgid "saver.preview"
+msgstr "Aperçu"
+
+#. English: Registered
+msgid "saver.registered"
+msgstr "Enregistré"
+
+#. English: Rendering
+msgid "saver.rendering"
+msgstr "Rendu"
+
+#. English: Scale (0.1-1):
+msgid "saver.scale-label"
+msgstr "Échelle (0,1-1) :"
+
+#. English: Shader (blank = built-in):
+msgid "saver.shader-label"
+msgstr "Shader (vide = intégré) :"
+
+#. English: Registered and working. Add it to the Screen Saver list to select it from Windows Settings.
+msgid "saver.status.registered"
+msgstr "Enregistré et fonctionnel. Ajoutez-le à la liste des économiseurs d'écran pour le choisir dans les paramètres de Windows."
+
+#. English: Use as Windows screensaver
+msgid "saver.use"
+msgstr "Utiliser comme économiseur d'écran Windows"
+
+#. English: Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.
+msgid "saver.use.help"
+msgstr "Fait de ShaderWall l'économiseur d'écran lancé par Windows en cas d'inactivité. Aucune élévation requise."
+
+#. English: Application
+msgid "section.application"
+msgstr "Application"
+
+#. English: Displays
+msgid "section.displays"
+msgstr "Écrans"
+
+#. English: Performance
+msgid "section.performance"
+msgstr "Performances"
+
+#. English: Profile
+#. TRANSLATORS: A saved set of settings, not a user account.
+msgid "section.profile"
+msgstr "Profil"
+
+#. English: Session log
+msgid "section.session-log"
+msgstr "Journal de session"
+
+#. English: Wallpapers
+msgid "section.wallpapers"
+msgstr "Fonds d'écran"
+
+#. English: Browse shader file...
+msgid "shader.browse"
+msgstr "Parcourir un fichier shader..."
+
+#. English: Clear missing wallpaper
+msgid "shader.clear-missing"
+msgstr "Effacer le fond d'écran manquant"
+
+#. English: Shader parameters are unavailable until the wallpaper can be loaded.
+msgid "shader.parameters.unavailable"
+msgstr "Les paramètres du shader sont indisponibles tant que le fond d'écran ne peut pas être chargé."
+
+#. English: Appearance saved
+msgid "status.appearance.saved"
+msgstr "Apparence enregistrée"
+
+#. English: Cancelling import...
+msgid "status.import.cancelling"
+msgstr "Annulation de l'import..."
+
+#. English: Importing wallpaper...
+msgid "status.import.running"
+msgstr "Import du fond d'écran..."
+
+#. English: Launch requested. Check the session log if ShaderWall does not appear.
+msgid "status.launch.requested"
+msgstr "Lancement demandé. Consultez le journal de session si ShaderWall n'apparaît pas."
+
+#. English: Profile loaded.
+msgid "status.profile.loaded"
+msgstr "Profil chargé."
+
+#. English: Screensaver settings saved
+msgid "status.screensaver.saved"
+msgstr "Paramètres de l'économiseur d'écran enregistrés"
+
+#. English: Shader selected. Apply to save the change.
+msgid "status.shader.selected"
+msgstr "Shader sélectionné. Appliquez pour enregistrer."
+
+#. English: Saved · Update requested
+msgid "status.update.requested"
+msgstr "Enregistré · Mise à jour demandée"
+
+#. English: Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.
+msgid "status.wallpaper.adjusted"
+msgstr "Les paramètres enregistrés du fond d'écran ont été ajustés au shader installé. Appliquez pour enregistrer."
+
+#. English: Missing wallpaper cleared. Apply to save the change.
+msgid "status.wallpaper.cleared"
+msgstr "Fond d'écran manquant effacé. Appliquez pour enregistrer."
+
+#. English: Wallpaper imported
+msgid "status.wallpaper.imported"
+msgstr "Fond d'écran importé"
+
+#. English: Wallpaper selected. Apply to save the change.
+msgid "status.wallpaper.selected"
+msgstr "Fond d'écran sélectionné. Appliquez pour enregistrer."
+
+#. English: Exit ShaderWall
+msgid "tray.exit"
+msgstr "Quitter ShaderWall"
+
+#. English: Pause all wallpapers
+msgid "tray.pause-all"
+msgstr "Mettre tous les fonds d'écran en pause"
+
+#. English: Pause individual display
+msgid "tray.pause-display"
+msgstr "Mettre un écran en pause"
+
+#. English: Reload shaders
+msgid "tray.reload"
+msgstr "Recharger les shaders"
+
+#. English: Retry unavailable displays
+msgid "tray.retry"
+msgstr "Réessayer les écrans indisponibles"
+
+#. English: Settings...
+msgid "tray.settings"
+msgstr "Paramètres..."
+
+#. English: Start at sign-in
+msgid "tray.startup"
+msgstr "Démarrer à la connexion"
+
+#. English: ShaderWall
+msgid "tray.tooltip"
+msgstr "ShaderWall"
+
+#. English: (unavailable)
+msgid "tray.unavailable"
+msgstr "(indisponible)"
+
+#. English: FPS
+msgid "unit.fps"
+msgstr "FPS"
+
+#. English: ms
+msgid "unit.ms"
+msgstr "ms"
+
+#. English: ms/frame
+msgid "unit.ms-per-frame"
+msgstr "ms/image"
+
+#. English: ShaderWall settings
+msgid "window.settings"
+msgstr "Paramètres de ShaderWall"

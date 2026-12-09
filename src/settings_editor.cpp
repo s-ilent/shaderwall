@@ -1284,7 +1284,7 @@ struct Editor {
             diagnosticLeaseActive = false;
         }
         auto current = [&](unsigned i) {const auto& h=diagnosticHistory.series[i];return !h.empty()&&h.back().tick==diagnosticHistory.last; };
-        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", tri("diag.no-connection", "No runtime connection"));
+        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", tri("diag.no-connection", "ShaderWall is not running."));
         if (connected && display >= 0) {
             auto slot = diagnostic_for_display(display);
             if (slot)
@@ -2036,7 +2036,7 @@ struct Editor {
             // A rejected catalogue falls back to the built-in default; say so in
             // the scope that owns the bundled entries rather than only on stderr.
             if (!shaderCatalogWarning.empty() && status.empty()) {
-                status = tri("error.read.bundled-catalogue", "The bundled wallpaper catalogue could not be read.");
+                status = tri("error.read.bundled-catalogue", "The bundled wallpapers could not be read.");
                 notices.active.detail = shaderCatalogWarning;
                 error = true;
                 shaderCatalogWarning.clear();

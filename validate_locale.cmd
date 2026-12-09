@@ -48,6 +48,9 @@ if /i not "%~2"=="--discovery-owned" (
   rem Display text that bypasses the localisation helpers must not grow.
   "%SHADERWALL_PYTHON%" tools\locale_audit.py --check tools\locale_literals.txt || exit /b 1
   "%SHADERWALL_PYTHON%" tools\test_locale_audit.py || exit /b 1
+  rem The whole extract, merge, verify and compile pipeline. It skips itself
+  rem when GNU gettext is not installed.
+  "%SHADERWALL_PYTHON%" tools\test_locale_pipeline.py || exit /b 1
 )
 rmdir /s /q "%SCRATCH%"
 echo Localisation validation complete. Catalogue identity, English fallback and language preference. This is not a complete product localisation.

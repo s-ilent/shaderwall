@@ -140,6 +140,19 @@ class CatalogueSourceTests(unittest.TestCase):
         self.write('shaderwall.pot', self.header() + b'#. English: {} of {}\nmsgid "progress.count"\nmsgstr "{} sur {}"\n')
         self.assertEqual(self.run_verify(), 0)
 
+    def test_linguas_limits_the_shipped_catalogues(self):
+        folder = self.root / 'locales'
+        (folder / 'LINGUAS').write_text('de\n# fr is not ready\n', encoding='utf-8')
+        (folder / 'de.po').write_text('', encoding='utf-8')
+        (folder / 'fr.po').write_text('', encoding='utf-8')
+        self.assertEqual([po.name for po in lc.catalogues(self.root / 'locales')], ['de.po'])
+
+    def test_without_linguas_every_catalogue_is_shipped(self):
+        folder = self.root / 'locales'
+        (folder / 'de.po').write_text('', encoding='utf-8')
+        (folder / 'fr.po').write_text('', encoding='utf-8')
+        self.assertEqual([po.name for po in lc.catalogues(folder)], ['de.po', 'fr.po'])
+
     def test_compare_template_reports_stale_and_missing(self):
         committed = self.write('committed.pot', self.header() + b'msgid "A"\nmsgstr ""\n')
         fresh = self.write('fresh.pot', self.header() + b'msgid "B"\nmsgstr ""\n')

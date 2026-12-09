@@ -417,10 +417,24 @@ def extract(xgettext, pot, quiet=False):
     normalise_pot(pot)
 
 
+def shipped_languages(folder):
+    """Tags declared in LINGUAS, or None when the project ships every .po."""
+    manifest = folder / 'LINGUAS'
+    if not manifest.is_file():
+        return None
+    tags = []
+    for line in manifest.read_text(encoding='utf-8').splitlines():
+        tags.extend(line.split('#', 1)[0].split())
+    return tags
+
+
 def catalogues(folder):
+    shipped = shipped_languages(folder)
     for po in sorted(folder.glob('*.po')):
         if not TAG.fullmatch(po.stem) or po.stem == 'en':
             raise ValueError(f'Invalid catalogue filename: {po.name}')
+        if shipped is not None and po.stem not in shipped:
+            continue
         yield po
 
 

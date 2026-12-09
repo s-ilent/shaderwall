@@ -202,7 +202,10 @@ python tools\locale_catalogs.py merge
 python tools\locale_catalogs.py compile --out build\locales
 ```
 
-Sources are `locales\<BCP47>.po`; `compile` writes `<BCP47>.mo`. `xgettext` runs
+Sources are `locales\<BCP47>.po`; `compile` writes `<BCP47>.mo`. `locales\LINGUAS`
+lists the languages that ship, one tag per line; `compile` and `verify` process
+only those, so a work-in-progress translation cannot reach a release by being
+present. Without the file every `.po` is processed. `xgettext` runs
 with the adapter keywords (`tr`, `trc`, `trn`, `trcn`, `label`, `labelc`) so
 context and plural markers are extracted. Translators add `TRANSLATORS:` comments
 explaining units and context. Do not build sentences by concatenating fragments,

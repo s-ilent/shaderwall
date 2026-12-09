@@ -6,22 +6,10 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:19+1030\n"
+"POT-Creation-Date: 2026-12-09 23:28+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-
-#, c++-format
-msgid "Added {} bundled wallpaper to the library."
-msgid_plural "Added {} bundled wallpapers to the library."
-msgstr[0] ""
-msgstr[1] ""
-
-#, c++-format
-msgid "Adopted {} bundled wallpaper from the installed version."
-msgid_plural "Adopted {} bundled wallpapers from the installed version."
-msgstr[0] ""
-msgstr[1] ""
 
 msgid "Assets"
 msgstr ""
@@ -96,10 +84,6 @@ msgid "Paused"
 msgstr ""
 
 msgid "Peak"
-msgstr ""
-
-#, c++-format
-msgid "Preparing thumbnails: {} of {}"
 msgstr ""
 
 msgid "Presentation rate"
@@ -709,6 +693,13 @@ msgstr ""
 msgid "language.label"
 msgstr ""
 
+#. English: Added {} bundled wallpaper to the library.
+#, c++-format
+msgid "library.added"
+msgid_plural "Added {} bundled wallpapers to the library."
+msgstr[0] ""
+msgstr[1] ""
+
 #. English: Adopt updated bundled wallpapers
 msgid "library.adopt-bundled"
 msgstr ""
@@ -716,6 +707,20 @@ msgstr ""
 #. English: Point copies of bundled wallpapers at the installed version. The previous copy is kept beside it so saved profiles keep working.
 msgid "library.adopt-bundled.help"
 msgstr ""
+
+#. English: Adopted {} bundled wallpaper from the installed version.
+#, c++-format
+msgid "library.adopted"
+msgid_plural "Adopted {} bundled wallpapers from the installed version."
+msgstr[0] ""
+msgstr[1] ""
+
+#. English: {} matched a previous release.
+#, c++-format
+msgid "library.adopted.historical"
+msgid_plural "{} matched previous releases."
+msgstr[0] ""
+msgstr[1] ""
 
 #. English: Built-in
 msgid "library.built-in"
@@ -769,6 +774,10 @@ msgstr ""
 msgid "library.no-thumbnail"
 msgstr ""
 
+#. English: Preparing thumbnails: {} of {}
+msgid "library.preparing-thumbnails"
+msgstr ""
+
 #. English: Refresh
 msgid "library.refresh"
 msgstr ""
@@ -785,9 +794,23 @@ msgstr ""
 msgid "library.select-wallpaper"
 msgstr ""
 
+#. English: {} thumbnail failed. Refresh to retry.
+#, c++-format
+msgid "library.thumbnail-failed"
+msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] ""
+msgstr[1] ""
+
 #. English: Use a shader file outside the Library.
 msgid "library.use-external-shader"
 msgstr ""
+
+#. English: {} wallpaper
+#, c++-format
+msgid "library.wallpaper-count"
+msgid_plural "{} wallpapers"
+msgstr[0] ""
+msgstr[1] ""
 
 #. English: Clear history
 msgid "log.clear"
@@ -1156,21 +1179,3 @@ msgstr ""
 #. English: ShaderWall settings
 msgid "window.settings"
 msgstr ""
-
-#, c++-format
-msgid "{} matched a previous release."
-msgid_plural "{} matched previous releases."
-msgstr[0] ""
-msgstr[1] ""
-
-#, c++-format
-msgid "{} thumbnail failed. Refresh to retry."
-msgid_plural "{} thumbnails failed. Refresh to retry."
-msgstr[0] ""
-msgstr[1] ""
-
-#, c++-format
-msgid "{} wallpaper"
-msgid_plural "{} wallpapers"
-msgstr[0] ""
-msgstr[1] ""

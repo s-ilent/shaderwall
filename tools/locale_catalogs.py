@@ -26,11 +26,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2',
-            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1', 'N_:1', 'tri:1')
-# GNU gettext validates std::format placeholders itself, but only for messages it
-# has flagged. msgfmt --check-format then rejects a translation that renames, drops
-# or retypes an argument, so no second placeholder checker is needed here.
-FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
+            'format:1', 'nformat:2,4', 'fl:1', 'tl:1', 'tl_id:1', 'N_:1', 'tri:1')
+# No --flag=c++-format: the key is an ID and carries no placeholders. The
+# placeholder contract is checked against the English reference instead.
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
 LOCATION = re.compile(rb'^#:')
 # A message key from the ID migration: lowercase words joined by dots.
@@ -43,7 +41,9 @@ EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\uFE0F]')
 CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
 # tri("id", "English") keeps the English in code as the runtime fallback. The
 # template must carry it as a comment, or a translator sees only an ID.
-ID_CALL = re.compile(r'\b(?:tl_id|tri|tl|fl|label)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+ID_CALL = re.compile(r'\b(?:tl_id|tri|tl|fl|label|format)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+# The count comes first, so the ID and the English pair are read separately.
+NFORMAT_CALL = re.compile(r'\bnformat\(\s*[^,]+,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
 # Native surfaces keep their English in the row table rather than at a call site.
 NATIVE_ROW = re.compile(r'X\(\s*IDS_[A-Z0-9_]+\s*,\s*[0-9]+\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 CPP_ESCAPES = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
@@ -262,6 +262,8 @@ def english_references(folder):
         text = path.read_text(encoding='utf-8', errors='ignore')
         for match in ID_CALL.finditer(text):
             add_reference(references, match.group(1), unescape_cpp(match.group(2)), path.name)
+        for match in NFORMAT_CALL.finditer(text):
+            add_reference(references, match.group(1), unescape_cpp(match.group(2)), path.name)
         for match in NATIVE_ROW.finditer(text):
             add_reference(references, match.group(1), unescape_cpp(match.group(2)), path.name)
     return references
@@ -389,7 +391,7 @@ def extract(xgettext, pot, quiet=False):
          '--add-comments=TRANSLATORS:',
          '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
          '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
-        + [f'--flag={f}' for f in FORMAT_FLAGS] + paths, quiet=quiet)
+        + paths, quiet=quiet)
     annotate_english(pot, ROOT / 'src')
     normalise_pot(pot)
 

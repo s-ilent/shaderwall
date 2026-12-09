@@ -357,14 +357,18 @@ struct Editor {
     // translated one. swlang::format_or keeps a broken translation from killing a
     // frame by formatting the source string instead.
     template <class... A>
-    const char* format(const char* english, const A&... args) const {
-        frameText.push_back(swlang::format_or(loc.tr(english), english, args...));
+    const char* format(const char* id, const char* english, const A&... args) const {
+        frameText.push_back(swlang::format_or(loc.tri(id, english), english, args...));
         return frameText.back().c_str();
     }
-    // Plural selection belongs to the catalogue, not to the caller.
+    // Plural selection belongs to the catalogue, not to the caller. The ID is
+    // both the singular and plural key, so the runtime finds the entry and
+    // applies its formula; the English pair is the fallback and the format source.
     template <class... A>
-    const char* nformat(std::uint64_t count, const char* one, const char* many, const A&... args) const {
-        frameText.push_back(swlang::format_or(loc.catalog.trn(count, one, many), count == 1 ? one : many, args...));
+    const char* nformat(std::uint64_t count, const char* id, const char* one, const char* many, const A&... args) const {
+        const auto translated = loc.catalog.trn(count, id, id);
+        const char* english = count == 1 ? one : many;
+        frameText.push_back(swlang::format_or(translated.empty() || translated == id ? english : translated, english, args...));
         return frameText.back().c_str();
     }
     // Inspector headings the application defines. Anything else the library
@@ -895,7 +899,7 @@ struct Editor {
             swsettings::atomic_save_bytes(marker, markerText);
         }
         if (added || failed) {
-            status = nformat(added, "Added {} bundled wallpaper to the library.", "Added {} bundled wallpapers to the library.", added);
+            status = nformat(added, "library.added", "Added {} bundled wallpaper to the library.", "Added {} bundled wallpapers to the library.", added);
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
@@ -933,10 +937,10 @@ struct Editor {
                     galleryCache.clear();
                     release_preview();
                 }
-                status = nformat(adopted, "Adopted {} bundled wallpaper from the installed version.", "Adopted {} bundled wallpapers from the installed version.", adopted);
+                status = nformat(adopted, "library.adopted", "Adopted {} bundled wallpaper from the installed version.", "Adopted {} bundled wallpapers from the installed version.", adopted);
                 // Say when a copy matched an earlier release rather than the
                 // installed one, because that is the case a user cannot verify.
-                if (historical) status += std::string(" ") + nformat(historical, "{} matched a previous release.", "{} matched previous releases.", historical);
+                if (historical) status += std::string(" ") + nformat(historical, "library.adopted.historical", "{} matched a previous release.", "{} matched previous releases.", historical);
                 if (!firstError.empty()) status += " " + firstError;
             },
             tri("error.adopt.bundled", "Could not adopt bundled wallpapers."));
@@ -1188,11 +1192,11 @@ struct Editor {
             action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
         }
         if (!thumbnailQueue.empty())
-            ImGui::TextDisabled("%s", format("Preparing thumbnails: {} of {}", thumbnailDone, thumbnailTotal));
+            ImGui::TextDisabled("%s", format("library.preparing-thumbnails", "Preparing thumbnails: {} of {}", thumbnailDone, thumbnailTotal));
         else if (thumbnailFailed == 1)
-            ImGui::TextDisabled("%s", nformat(1, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", 1));
+            ImGui::TextDisabled("%s", nformat(1, "library.thumbnail-failed", "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", 1));
         else if (thumbnailFailed > 1)
-            ImGui::TextDisabled("%s", nformat(thumbnailFailed, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", thumbnailFailed));
+            ImGui::TextDisabled("%s", nformat(thumbnailFailed, "library.thumbnail-failed", "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", thumbnailFailed));
         const char* outputModes[] = {tri("library.filter.all", "All modes"), "SDR", "HDR"};
         const swgallery::ToolbarText toolbarText{tri("library.search.hint", "Search wallpapers"), tl("library.refresh", "Refresh"),
             tri("library.refresh.help", "Rescan and retry missing thumbnails."), tl("library.import", "Import..."), tri("library.import.help", "Add an entry.")};
@@ -2065,7 +2069,7 @@ struct Editor {
                                                                                                       : theme,
             desktop ? loaded && !original : saver && saverLoaded && !saverOriginal, repairing, desktop && modified && !sweditor::live_compatible(base, draft), &footerWords);
         std::string summary = footer.text;
-        if (summary.empty() && scope == swscope::Scope::Library) summary = nformat(library.size(), "{} wallpaper", "{} wallpapers", library.size());
+        if (summary.empty() && scope == swscope::Scope::Library) summary = nformat(library.size(), "library.wallpaper-count", "{} wallpaper", "{} wallpapers", library.size());
         if (summary.empty() && scope == swscope::Scope::Diagnostics) {
             swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
             if (owner.valid()) summary = tri("diag.running", "ShaderWall running");

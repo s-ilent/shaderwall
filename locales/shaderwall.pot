@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:49+1030\n"
+"POT-Creation-Date: 2026-12-09 22:55+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -51,9 +51,6 @@ msgstr ""
 msgid "Appearance"
 msgstr ""
 
-msgid "Appearance saved"
-msgstr ""
-
 msgid "Application"
 msgstr ""
 
@@ -84,25 +81,10 @@ msgstr ""
 msgid "Browse..."
 msgstr ""
 
-msgid "Built-in"
-msgstr ""
-
-msgid "Built-in dim animation"
-msgstr ""
-
-msgid "Built-in shader"
-msgstr ""
-
-msgid "Bundled"
-msgstr ""
-
 msgid "CPU draw-start interval"
 msgstr ""
 
 msgid "Cancel"
-msgstr ""
-
-msgid "Cancelling import..."
 msgstr ""
 
 msgid ""
@@ -132,67 +114,7 @@ msgid ""
 "will ask for elevation."
 msgstr ""
 
-msgid "Could not add the screensaver to the Windows list."
-msgstr ""
-
-msgid "Could not adopt bundled wallpapers."
-msgstr ""
-
-msgid "Could not export theme."
-msgstr ""
-
-msgid "Could not import theme."
-msgstr ""
-
-msgid "Could not import wallpaper."
-msgstr ""
-
-msgid "Could not load screensaver settings."
-msgstr ""
-
-msgid "Could not load wallpaper settings."
-msgstr ""
-
-msgid "Could not open the log folder."
-msgstr ""
-
-msgid "Could not preview wallpaper."
-msgstr ""
-
-msgid "Could not read shader metadata."
-msgstr ""
-
-msgid "Could not read shader parameters."
-msgstr ""
-
-msgid "Could not read the session log."
-msgstr ""
-
-msgid "Could not refresh displays."
-msgstr ""
-
-msgid "Could not refresh the Library."
-msgstr ""
-
-msgid "Could not register the screensaver."
-msgstr ""
-
 msgid "Could not remove display configuration."
-msgstr ""
-
-msgid "Could not request an update."
-msgstr ""
-
-msgid "Could not save appearance settings."
-msgstr ""
-
-msgid "Could not save screensaver settings."
-msgstr ""
-
-msgid "Could not save wallpaper settings."
-msgstr ""
-
-msgid "Could not update start at sign-in."
 msgstr ""
 
 msgid "Defaults"
@@ -228,12 +150,6 @@ msgstr ""
 msgid "Exit ShaderWall"
 msgstr ""
 
-msgid "External"
-msgstr ""
-
-msgid "External shader file"
-msgstr ""
-
 msgid "FP16 scRGB"
 msgstr ""
 
@@ -261,13 +177,7 @@ msgstr ""
 msgid "Import a wallpaper to get started."
 msgstr ""
 
-msgid "Importing wallpaper..."
-msgstr ""
-
 msgid "Language"
-msgstr ""
-
-msgid "Launch requested. Check the session log if ShaderWall does not appear."
 msgstr ""
 
 msgid "Library"
@@ -287,31 +197,10 @@ msgstr ""
 msgid "Measurement unavailable"
 msgstr ""
 
-msgid "Missing"
-msgstr ""
-
-msgid "Missing wallpaper cleared. Apply to save the change."
-msgstr ""
-
 msgid "No file selected"
 msgstr ""
 
 msgid "No matching wallpapers."
-msgstr ""
-
-msgid "No recent measurements available."
-msgstr ""
-
-msgid "No runtime connection"
-msgstr ""
-
-msgid "No session log available."
-msgstr ""
-
-msgid "No thumbnail"
-msgstr ""
-
-msgid "Not reported"
 msgstr ""
 
 msgid "Number of embedded texture assets in the shader package."
@@ -384,9 +273,6 @@ msgstr ""
 msgid "Profile"
 msgstr ""
 
-msgid "Profile loaded."
-msgstr ""
-
 msgid "Read the latest session log entries."
 msgstr ""
 
@@ -448,24 +334,10 @@ msgstr ""
 msgid "Saved parameters are incompatible with this shader."
 msgstr ""
 
-msgid "Saved wallpaper brightness is inactive for this shader."
-msgstr ""
-
-msgid ""
-"Saved wallpaper parameters were adjusted for the installed shader. Apply to "
-"save the change."
-msgstr ""
-
-msgid "Saved · Update requested"
-msgstr ""
-
 msgid "Scale (0.1-1):"
 msgstr ""
 
 msgid "Screensaver"
-msgstr ""
-
-msgid "Screensaver settings saved"
 msgstr ""
 
 msgid "Search wallpapers"
@@ -498,19 +370,10 @@ msgstr ""
 msgid "Shader parameters"
 msgstr ""
 
-msgid "Shader parameters are unavailable until the wallpaper can be loaded."
-msgstr ""
-
-msgid "Shader selected. Apply to save the change."
-msgstr ""
-
 msgid "ShaderWall"
 msgstr ""
 
 msgid "ShaderWall (Esc to close preview)"
-msgstr ""
-
-msgid "ShaderWall running"
 msgstr ""
 
 msgid "ShaderWall screensaver"
@@ -520,9 +383,6 @@ msgid "ShaderWall shaders (*.hlsl;*.swg)"
 msgstr ""
 
 msgid "Shadertoy imports support local assets only."
-msgstr ""
-
-msgid "Showing the most recent log entries."
 msgstr ""
 
 msgid "Start at sign-in"
@@ -541,9 +401,6 @@ msgid "Target"
 msgstr ""
 
 msgid "The ShaderWall startup launcher is missing."
-msgstr ""
-
-msgid "The bundled wallpaper catalogue could not be read."
 msgstr ""
 
 msgid "The colour encoding expected from the shader."
@@ -587,9 +444,6 @@ msgstr ""
 msgid "Unsupported shader file."
 msgstr ""
 
-msgid "Use a shader file outside the Library."
-msgstr ""
-
 msgid "Utilities"
 msgstr ""
 
@@ -599,22 +453,13 @@ msgstr ""
 msgid "Wallpaper file missing"
 msgstr ""
 
-msgid "Wallpaper imported"
-msgstr ""
-
 msgid "Wallpaper no longer bundled"
 msgstr ""
 
 msgid "Wallpaper payload missing"
 msgstr ""
 
-msgid "Wallpaper selected. Apply to save the change."
-msgstr ""
-
 msgid "Wallpapers"
-msgstr ""
-
-msgid "Windows HDR is disabled. Using SDR output."
 msgstr ""
 
 msgid "Windows is not launching ShaderWall as the screen saver."
@@ -708,8 +553,32 @@ msgstr ""
 msgid "diag.measurement-details"
 msgstr ""
 
+#. English: No runtime connection
+msgid "diag.no-connection"
+msgstr ""
+
+#. English: No recent measurements available.
+msgid "diag.no-measurements"
+msgstr ""
+
+#. English: No session log available.
+msgid "diag.no-session-log"
+msgstr ""
+
+#. English: Not reported
+msgid "diag.not-reported"
+msgstr ""
+
+#. English: Showing the most recent log entries.
+msgid "diag.recent-log"
+msgstr ""
+
 #. English: Retry update
 msgid "diag.retry-update"
+msgstr ""
+
+#. English: ShaderWall running
+msgid "diag.running"
 msgstr ""
 
 #. English: Close
@@ -788,6 +657,10 @@ msgstr ""
 msgid "display.brightness"
 msgstr ""
 
+#. English: Saved wallpaper brightness is inactive for this shader.
+msgid "display.brightness.inactive"
+msgstr ""
+
 #. English: Cursor interaction
 msgid "display.cursor"
 msgstr ""
@@ -802,6 +675,10 @@ msgstr ""
 
 #. English: HDR output format
 msgid "display.hdr-format"
+msgstr ""
+
+#. English: Windows HDR is disabled. Using SDR output.
+msgid "display.hdr.disabled"
 msgstr ""
 
 #. English: High-precision SDR
@@ -831,6 +708,90 @@ msgstr ""
 
 #. English: Refresh displays
 msgid "displays.refresh"
+msgstr ""
+
+#. English: Could not add the screensaver to the Windows list.
+msgid "error.add.screensaver"
+msgstr ""
+
+#. English: Could not adopt bundled wallpapers.
+msgid "error.adopt.bundled"
+msgstr ""
+
+#. English: Could not export theme.
+msgid "error.export.theme"
+msgstr ""
+
+#. English: Could not import theme.
+msgid "error.import.theme"
+msgstr ""
+
+#. English: Could not import wallpaper.
+msgid "error.import.wallpaper"
+msgstr ""
+
+#. English: Could not load screensaver settings.
+msgid "error.load.screensaver"
+msgstr ""
+
+#. English: Could not load wallpaper settings.
+msgid "error.load.wallpaper"
+msgstr ""
+
+#. English: Could not open the log folder.
+msgid "error.open.log-folder"
+msgstr ""
+
+#. English: Could not preview wallpaper.
+msgid "error.preview.wallpaper"
+msgstr ""
+
+#. English: The bundled wallpaper catalogue could not be read.
+msgid "error.read.bundled-catalogue"
+msgstr ""
+
+#. English: Could not read the session log.
+msgid "error.read.session-log"
+msgstr ""
+
+#. English: Could not read shader metadata.
+msgid "error.read.shader-metadata"
+msgstr ""
+
+#. English: Could not read shader parameters.
+msgid "error.read.shader-parameters"
+msgstr ""
+
+#. English: Could not refresh displays.
+msgid "error.refresh.displays"
+msgstr ""
+
+#. English: Could not refresh the Library.
+msgid "error.refresh.library"
+msgstr ""
+
+#. English: Could not register the screensaver.
+msgid "error.register.screensaver"
+msgstr ""
+
+#. English: Could not request an update.
+msgid "error.request.update"
+msgstr ""
+
+#. English: Could not save appearance settings.
+msgid "error.save.appearance"
+msgstr ""
+
+#. English: Could not save screensaver settings.
+msgid "error.save.screensaver"
+msgstr ""
+
+#. English: Could not save wallpaper settings.
+msgid "error.save.wallpaper"
+msgstr ""
+
+#. English: Could not update start at sign-in.
+msgid "error.update.startup"
 msgstr ""
 
 #. English: Apply
@@ -885,12 +846,48 @@ msgstr ""
 msgid "library.adopt-bundled"
 msgstr ""
 
+#. English: Built-in
+msgid "library.built-in"
+msgstr ""
+
+#. English: Built-in dim animation
+msgid "library.built-in-dim-animation"
+msgstr ""
+
+#. English: Built-in shader
+msgid "library.built-in-shader"
+msgstr ""
+
+#. English: Bundled
+msgid "library.bundled"
+msgstr ""
+
+#. English: External
+msgid "library.external"
+msgstr ""
+
+#. English: External shader file
+msgid "library.external-shader"
+msgstr ""
+
 #. English: Import...
 msgid "library.import"
 msgstr ""
 
+#. English: Missing
+msgid "library.missing"
+msgstr ""
+
+#. English: No thumbnail
+msgid "library.no-thumbnail"
+msgstr ""
+
 #. English: Refresh
 msgid "library.refresh"
+msgstr ""
+
+#. English: Use a shader file outside the Library.
+msgid "library.use-external-shader"
 msgstr ""
 
 #. English: Clear history
@@ -1018,6 +1015,58 @@ msgstr ""
 
 #. English: Clear missing wallpaper
 msgid "shader.clear-missing"
+msgstr ""
+
+#. English: Shader parameters are unavailable until the wallpaper can be loaded.
+msgid "shader.parameters.unavailable"
+msgstr ""
+
+#. English: Appearance saved
+msgid "status.appearance.saved"
+msgstr ""
+
+#. English: Cancelling import...
+msgid "status.import.cancelling"
+msgstr ""
+
+#. English: Importing wallpaper...
+msgid "status.import.running"
+msgstr ""
+
+#. English: Launch requested. Check the session log if ShaderWall does not appear.
+msgid "status.launch.requested"
+msgstr ""
+
+#. English: Profile loaded.
+msgid "status.profile.loaded"
+msgstr ""
+
+#. English: Screensaver settings saved
+msgid "status.screensaver.saved"
+msgstr ""
+
+#. English: Shader selected. Apply to save the change.
+msgid "status.shader.selected"
+msgstr ""
+
+#. English: Saved · Update requested
+msgid "status.update.requested"
+msgstr ""
+
+#. English: Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.
+msgid "status.wallpaper.adjusted"
+msgstr ""
+
+#. English: Missing wallpaper cleared. Apply to save the change.
+msgid "status.wallpaper.cleared"
+msgstr ""
+
+#. English: Wallpaper imported
+msgid "status.wallpaper.imported"
+msgstr ""
+
+#. English: Wallpaper selected. Apply to save the change.
+msgid "status.wallpaper.selected"
 msgstr ""
 
 #. English: ShaderWall settings

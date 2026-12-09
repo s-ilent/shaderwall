@@ -574,9 +574,9 @@ struct Editor {
                 [](const swtheme::Preferences&, const swtheme::Preferences&) {},
                 [&](const std::string& bytes) { swsettings::atomic_save_bytes(appearance.path, bytes); },
                 [](const std::string&) {});
-            status = tr("Appearance saved");
+            status = tri("status.appearance.saved", "Appearance saved");
         },
-            tr("Could not save appearance settings."));
+            tri("error.save.appearance", "Could not save appearance settings."));
     }
     bool revert_appearance() {
         swscope::Notices::Guard scope(notices, swscope::Scope::Appearance);
@@ -593,7 +593,7 @@ struct Editor {
             release_preview();
             status.clear();
         },
-            tr("Could not load screensaver settings."));
+            tri("error.load.screensaver", "Could not load screensaver settings."));
         if (!ok) saver.warning = status;
         return ok;
     }
@@ -620,9 +620,9 @@ struct Editor {
                 [](const swsaver::Config&, const swsaver::Config&) {},
                 [&](const std::string& bytes) { swsettings::atomic_save_bytes(saverPath, bytes); },
                 [](const std::string&) {});
-            status = tr("Screensaver settings saved");
+            status = tri("status.screensaver.saved", "Screensaver settings saved");
         },
-            tr("Could not save screensaver settings."));
+            tri("error.save.screensaver", "Could not save screensaver settings."));
     }
     bool save_all_dirty() {
         bool ok = true;
@@ -647,7 +647,7 @@ struct Editor {
             }
             status.clear();
         },
-            tr("Could not load wallpaper settings."));
+            tri("error.load.wallpaper", "Could not load wallpaper settings."));
         // action() clears the detail of a successful call, so the repair reason has
         // to be published after it returns.
         if (ok && desktop.repair) notices.active.detail = desktop.warning;
@@ -717,7 +717,7 @@ struct Editor {
             descriptions = std::move(labels);
             hdrStates = std::move(modes);
         },
-            tr("Could not refresh displays."));
+            tri("error.refresh.displays", "Could not refresh displays."));
     }
     int display_index(const swsettings::Settings& s) const { return select_monitor(displays, wide(s.monitor)); }
 
@@ -741,11 +741,11 @@ struct Editor {
             status = signaled ? swutf8::bytes(u8"Saved · Update requested") : absent ? swutf8::bytes(u8"Saved · ShaderWall is not running")
                                                                                      : swutf8::bytes(u8"Saved · Restart required");
         },
-            tr("Could not save wallpaper settings."));
+            tri("error.save.wallpaper", "Could not save wallpaper settings."));
     }
 
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tr("Shader selected. Apply to save the change."); });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tri("status.shader.selected", "Shader selected. Apply to save the change."); });
     }
     // Only source IO/compilation runs on the worker. D3D11 resource creation and
     // immediate-context work stay on the UI thread. At most one job is in flight.
@@ -812,7 +812,7 @@ struct Editor {
             preview->tick(now, cursor, true);
             if (preview->frame) return {static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(preview->image.Get())), true};
         } catch (const std::exception& e) {
-            status = tr("Could not preview wallpaper.");
+            status = tri("error.preview.wallpaper", "Could not preview wallpaper.");
             notices.active.detail = e.what();
             error = true;
             failedHover = id;
@@ -844,7 +844,7 @@ struct Editor {
         saverPreviewProcess.reset();
         if (result) {
             swscope::Notices::Guard scope(notices, swscope::Scope::Screensaver);
-            status = tr("Could not preview wallpaper.");
+            status = tri("error.preview.wallpaper", "Could not preview wallpaper.");
             notices.active.detail = "Screensaver exited with code " + std::to_string(result);
             error = true;
         }
@@ -939,7 +939,7 @@ struct Editor {
                 if (historical) status += std::string(" ") + nformat(historical, "{} matched a previous release.", "{} matched previous releases.", historical);
                 if (!firstError.empty()) status += " " + firstError;
             },
-            tr("Could not adopt bundled wallpapers."));
+            tri("error.adopt.bundled", "Could not adopt bundled wallpapers."));
     }
     // A cached picture is valid only for the bytes that produced it, so a
     // bundled update retires the thumbnails whose shader changed and leaves the
@@ -1041,17 +1041,17 @@ struct Editor {
                 libraryBrowseFolder = completed->folder;
                 libraryFilter.clear();
                 galleryMode = 0;
-                status = tr("Wallpaper imported");
+                status = tri("status.wallpaper.imported", "Wallpaper imported");
                 notices.active.detail.clear();
                 error = false;
-                action([&] { refresh_library(); }, tr("Could not refresh the Library."));
+                action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
             }
         } catch (const std::exception& e) {
             const std::string detail = e.what();
             const bool cancelled = detail == "Import cancelled" || detail == "Shader compilation cancelled";
             importCancelling = false;
             status = cancelled ? "Import cancelled" : detail.find("Import tools missing.") == 0 || detail.find("Python 3.9+ not found;") == 0 || detail.find("SHADERWALL_PYTHON must be") == 0 ? "The shader import tools are unavailable."
-                                                                                                                                                                                               : tr("Could not import wallpaper.");
+                                                                                                                                                                                               : tri("error.import.wallpaper", "Could not import wallpaper.");
             notices.active.detail = cancelled ? "" : detail;
             error = !cancelled;
             importFailed = !cancelled;
@@ -1140,11 +1140,11 @@ struct Editor {
         const auto mapHelp = tr("A JSON file mapping Shadertoy texture references to local files.");
         ImGui::BeginDisabled(importJob.active());
         swui::form("import",
-            {swui::path_field(fl("import.shader-file", "Shader file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, tr("Browse..."), sourceHelp), swui::text(fl("import.name", "Name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
+            {swui::path_field(fl("import.shader-file", "Shader file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tri("error.import.wallpaper", "Could not import wallpaper.")); }, tr("Browse..."), sourceHelp), swui::text(fl("import.name", "Name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {swui::path_field(fl("import.asset-map", "Asset map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, tr("Browse..."), mapHelp)});
+            swui::form("assets", {swui::path_field(fl("import.asset-map", "Asset map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tri("error.import.wallpaper", "Could not import wallpaper.")); }, tr("Browse..."), mapHelp)});
             swui::caption(tr("Shadertoy imports support local assets only."));
         }
         bool validName = false, validSource = false;
@@ -1174,9 +1174,9 @@ struct Editor {
         }
         auto palette = appearance.colors();
         if (importJob.active()) {
-            swui::row({swui::button(tl("import.cancel", "Cancel import"), [&] {importJob.cancel();importCancelling=true;status = tr("Cancelling import..."); }, !importCancelling, nullptr, tr("Stop the current import without adding the wallpaper."))});
+            swui::row({swui::button(tl("import.cancel", "Cancel import"), [&] {importJob.cancel();importCancelling=true;status = tri("status.import.cancelling", "Cancelling import..."); }, !importCancelling, nullptr, tr("Stop the current import without adding the wallpaper."))});
         } else {
-            swui::row({swui::button(tl("import.dismiss", "Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("import.start", "Import"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tr("Importing wallpaper..."); }, tr("Could not import wallpaper.")); }, validName && validSource, &palette, tr("Add the wallpaper to the Library."))});
+            swui::row({swui::button(tl("import.dismiss", "Cancel"), [] { ImGui::CloseCurrentPopup(); }), swui::button(tl("import.start", "Import"), [&] { importFailed = !action([&] {auto input=fs::absolute(fs::path(swutf8::widen(importSource)));auto assets=json&&!importAssets.empty()?fs::absolute(fs::path(swutf8::widen(importAssets))):fs::path{};importCancelling=false;importJob.start(library_root(),dir,input,assets,importTitle);status = tri("status.import.running", "Importing wallpaper..."); }, tri("error.import.wallpaper", "Could not import wallpaper.")); }, validName && validSource, &palette, tr("Add the wallpaper to the Library."))});
         }
         ImGui::EndPopup();
     }
@@ -1185,7 +1185,7 @@ struct Editor {
     void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
-            action([&] { refresh_library(); }, tr("Could not refresh the Library."));
+            action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
         }
         if (!thumbnailQueue.empty())
             ImGui::TextDisabled("%s", format("Preparing thumbnails: {} of {}", thumbnailDone, thumbnailTotal));
@@ -1225,14 +1225,14 @@ struct Editor {
         if (fixtureMode) return;
         try {
             sessionLog = swlog::read_tail(session_log_path());
-            if (error && status == tr("Could not read the session log.")) {
+            if (error && status == tri("error.read.session-log", "Could not read the session log.")) {
                 status.clear();
                 notices.active.detail.clear();
                 error = false;
             }
         } catch (const std::exception& e) {
             logReadFailed = true;
-            status = tr("Could not read the session log.");
+            status = tri("error.read.session-log", "Could not read the session log.");
             notices.active.detail = e.what();
             error = true;
         }
@@ -1241,11 +1241,11 @@ struct Editor {
         swui::section(tr("Session log"));
         if (!logRead) refresh_session_log();
         if (logReadFailed)
-            swui::caption(tr("Could not read the session log."));
+            swui::caption(tri("error.read.session-log", "Could not read the session log."));
         else if (!sessionLog || sessionLog->text.empty())
-            swui::caption(tr("No session log available."));
+            swui::caption(tri("diag.no-session-log", "No session log available."));
         else {
-            if (sessionLog->truncated) swui::caption(tr("Showing the most recent log entries."));
+            if (sessionLog->truncated) swui::caption(tri("diag.recent-log", "Showing the most recent log entries."));
             if (ImGui::BeginChild("##session-log", ImVec2(0, swui::dp(180)), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar)) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, 15);
                 ImGui::TextUnformatted(sessionLog->text.c_str());
@@ -1253,7 +1253,7 @@ struct Editor {
             }
             ImGui::EndChild();
         }
-        swui::row({swui::button(tl("log.refresh", "Refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("log.copy", "Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("log.open-folder", "Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
+        swui::row({swui::button(tl("log.refresh", "Refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("log.copy", "Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("log.open-folder", "Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tri("error.open.log-folder", "Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
     }
 
     void diagnostics_panel(int display = -1) {
@@ -1275,7 +1275,7 @@ struct Editor {
             diagnosticLeaseActive = false;
         }
         auto current = [&](unsigned i) {const auto& h=diagnosticHistory.series[i];return !h.empty()&&h.back().tick==diagnosticHistory.last; };
-        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", tr("No runtime connection"));
+        if (!connected) ImGui::TextColored(swtheme::color(palette.muted), "%s", tri("diag.no-connection", "No runtime connection"));
         if (connected && display >= 0) {
             auto slot = diagnostic_for_display(display);
             if (slot)
@@ -1317,7 +1317,7 @@ struct Editor {
                                                                                                             : "Waiting for samples..."));
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette, loc);
         } else
-            ImGui::TextWrapped("%s", tr("No recent measurements available."));
+            ImGui::TextWrapped("%s", tri("diag.no-measurements", "No recent measurements available."));
         if (swui::disclosure(tl("diag.measurement-details", "Measurement details"))) {
             ImGui::TextWrapped("%s", tr("Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible."));
             if (diagnosticText) {
@@ -1326,15 +1326,15 @@ struct Editor {
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        swui::row({swui::button(tl("diag.retry-update", "Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tr("Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tr("Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("log.clear", "Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tr("Clear the recorded measurements in this window."))});
+        swui::row({swui::button(tl("diag.retry-update", "Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tri("status.update.requested", "Saved · Update requested"); }, tri("error.request.update", "Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tr("Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("log.clear", "Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tr("Clear the recorded measurements in this window."))});
         if (display < 0) session_log_panel();
     }
 
     void launch() {
-        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status = tr("Launch requested. Check the session log if ShaderWall does not appear."); });
+        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status = tri("status.launch.requested", "Launch requested. Check the session log if ShaderWall does not appear."); });
     }
     bool autostart(bool enable) {
-        return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, tr("Could not update start at sign-in."));
+        return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, tri("error.update.startup", "Could not update start at sign-in."));
     }
 
     void shader_parameters(const fs::path& p, swparam::Overrides& values) {
@@ -1370,9 +1370,9 @@ struct Editor {
             }
         }
         if (!parameterError.empty()) {
-            swui::caption(tr("Could not read shader parameters."));
+            swui::caption(tri("error.read.shader-parameters", "Could not read shader parameters."));
             if (ImGui::Button(tl_id("parameter-error", "Details"))) {
-                detailsNotice = {tr("Could not read shader parameters."), parameterError, true};
+                detailsNotice = {tri("error.read.shader-parameters", "Could not read shader parameters."), parameterError, true};
                 ImGui::OpenPopup(errorDetailsLabel());
             }
             error_details_dialog();
@@ -1399,7 +1399,7 @@ struct Editor {
         if (parameterSchemaKnown) {
             (void)swui::parameter_controls(parameterSchema, values, loc);
         } else if (!parameterPath.empty()) {
-            swui::caption(tr("Shader parameters are unavailable until the wallpaper can be loaded."));
+            swui::caption(tri("shader.parameters.unavailable", "Shader parameters are unavailable until the wallpaper can be loaded."));
         }
     }
     // One configured entry today; the row can be repeated for a future collection.
@@ -1423,9 +1423,9 @@ struct Editor {
                 } catch (const std::exception&) {
                     return image;
                 }
-                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? tr("No thumbnail") : missing ? tr("Missing")
-                    : s.shader.empty()                                                                                                                         ? tr("Built-in")
-                                                                                                                                                               : tr("External"));
+                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? tri("library.no-thumbnail", "No thumbnail") : missing ? tri("library.missing", "Missing")
+                    : s.shader.empty()                                                                                                                         ? tri("library.built-in", "Built-in")
+                                                                                                                                                               : tri("library.external", "External"));
             ImGui::SameLine();
         }
         ImGui::BeginGroup();
@@ -1439,10 +1439,10 @@ struct Editor {
             const auto label = bundled ? std::string(bundled->title)
                 : s.shader.empty()     ? std::string{}
                                        : swutf8::path(fs::path(swutf8::widen(s.shader)).filename());
-            ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? tr("Built-in dim animation") : tr("Built-in shader"))
+            ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? tri("library.built-in-dim-animation", "Built-in dim animation") : tri("library.built-in-shader", "Built-in shader"))
                                                                                        : "");
-            swui::caption(s.shader.empty() ? tr("Built-in") : bundled ? tr("Bundled")
-                                                                      : tr("External shader file"));
+            swui::caption(s.shader.empty() ? tri("library.built-in", "Built-in") : bundled ? tri("library.bundled", "Bundled")
+                                                                      : tri("library.external-shader", "External shader file"));
             if (missing) swui::caption(tr(missing));
         }
         ImGui::EndGroup();
@@ -1453,7 +1453,7 @@ struct Editor {
             ImGui::OpenPopup("##wallpaper-file");
         if (ImGui::BeginPopup("##wallpaper-file")) {
             if (ImGui::MenuItem(tl("shader.browse", "Browse shader file..."))) browse(s, saver);
-            swui::help_tip(tr("Use a shader file outside the Library."));
+            swui::help_tip(tri("library.use-external-shader", "Use a shader file outside the Library."));
             if (missing && ImGui::MenuItem(tl("shader.clear-missing", "Clear missing wallpaper"))) {
                 // Explicit repair: drops the unresolvable value and its parameters
                 // so the output follows the built-in default again.
@@ -1464,7 +1464,7 @@ struct Editor {
                     swsettings::validate(next);
                     s = std::move(next);
                     release_preview();
-                    status = tr("Missing wallpaper cleared. Apply to save the change.");
+                    status = tri("status.wallpaper.cleared", "Missing wallpaper cleared. Apply to save the change.");
                 });
             }
             ImGui::EndPopup();
@@ -1492,14 +1492,14 @@ struct Editor {
                 swsettings::validate(next);
             s = std::move(next);
             release_preview();
-            status = tr("Wallpaper selected. Apply to save the change.");
+            status = tri("status.wallpaper.selected", "Wallpaper selected. Apply to save the change.");
         });
     }
 
     void wallpaper_picker(swsettings::Settings& s, bool saver = false) {
         if (!libraryLoaded) {
             libraryLoaded = true;
-            action([&] { refresh_library(); }, tr("Could not refresh the Library."));
+            action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
         }
         swui::section(tr("Wallpapers"));
         wallpaper_row(s, saver);
@@ -1533,12 +1533,12 @@ struct Editor {
         const bool cursorKnown = known && swformat::has(extension, swformat::Metadata);
         const bool exposureAvailable = known && parameterExposure;
         swui::display_controls(s, draft.adapterBudget, swformat::has(extension, swformat::MultiPass), cursorKnown, parameterSchema.cursor, exposureAvailable, display_refresh(di), display_text());
-        if (!exposureAvailable && s.exposureEV != 0) swui::caption(tr("Saved wallpaper brightness is inactive for this shader."));
+        if (!exposureAvailable && s.exposureEV != 0) swui::caption(tri("display.brightness.inactive", "Saved wallpaper brightness is inactive for this shader."));
         // Report the mode that will actually be used. The permission alone is not
         // the effective mode: Windows must also report HDR active on this display.
         if (di >= 0 && static_cast<size_t>(di) < hdrStates.size()) {
             const int osState = hdrStates[static_cast<size_t>(di)];
-            if (swui::hdr_effective(s.hdr, osState) != s.hdr) swui::caption(tr("Windows HDR is disabled. Using SDR output."));
+            if (swui::hdr_effective(s.hdr, osState) != s.hdr) swui::caption(tri("display.hdr.disabled", "Windows HDR is disabled. Using SDR output."));
         }
     }
     int output_for_display(int di) const {
@@ -1598,7 +1598,7 @@ struct Editor {
     }
     const char* runtime_state(int di) const {
         auto slot = diagnostic_for_display(di);
-        return slot ? tr(swdiag::state_name(diagnosticHistory.series[*slot].back().row.state)) : tr("Not reported");
+        return slot ? tr(swdiag::state_name(diagnosticHistory.series[*slot].back().row.state)) : tri("diag.not-reported", "Not reported");
     }
 
     void display_page(int di) {
@@ -1614,7 +1614,7 @@ struct Editor {
         parameterRecovery = false;
         monitor_settings(next, di);
         if (repaired && swsettings::same(next, initial) && !dirty()) {
-            status = tr("Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.");
+            status = tri("status.wallpaper.adjusted", "Saved wallpaper parameters were adjusted for the installed shader. Apply to save the change.");
             notices.active.detail = parameterNote;
             error = false;
         }
@@ -1864,9 +1864,9 @@ struct Editor {
             ImGui::EndTable();
         }
         if (!inspectorError.empty()) {
-            swui::caption(tr("Could not read shader metadata."));
+            swui::caption(tri("error.read.shader-metadata", "Could not read shader metadata."));
             if (ImGui::Button(tl_id("metadata-error", "Details"))) {
-                detailsNotice = {tr("Could not read shader metadata."), inspectorError, true};
+                detailsNotice = {tri("error.read.shader-metadata", "Could not read shader metadata."), inspectorError, true};
                 ImGui::OpenPopup(errorDetailsLabel());
             }
             error_details_dialog();
@@ -1897,7 +1897,7 @@ struct Editor {
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR, saverText)});
         saverDraft.shader = std::move(selection.shader);
         saverDraft.parameters = std::move(selection.parameters);
-        swui::row({swui::button(tl("saver.preview", "Preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tr("Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("appearance.restore", "Restore defaults"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
+        swui::row({swui::button(tl("saver.preview", "Preview"), [&] { action([&] {swspreview::launch(dir / L"ShaderWall.scr", saverDraft, saverPreviewProcess);release_preview(); }, tri("error.preview.wallpaper", "Could not preview wallpaper.")); }, !fixtureMode && !saver_preview_running(), nullptr, "Run the screensaver with the current settings."), swui::button(tl("appearance.restore", "Restore defaults"), [&] { saverDraft = {}; release_preview(); }, true, nullptr, "Restore the default screensaver wallpaper and rendering settings. Changes are saved when you select Apply.")});
         // Registration is explicit because Windows owns it: the saver only runs
         // when SCRNSAVE.EXE names it, and Screen Saver Settings lists only the
         // copies in System32. A rebuild that replaces the registered file clears
@@ -1906,7 +1906,7 @@ struct Editor {
             const auto saver = dir / L"ShaderWall.scr";
             const bool selected = swsaverreg::is_selected(saver);
             const bool listed = swsaverreg::listed(saver);
-            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tr("Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tr("Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
+            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tri("error.register.screensaver", "Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tri("error.add.screensaver", "Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
             if (!selected)
                 swui::caption(tr("Windows is not launching ShaderWall as the screen saver."));
             else if (!listed)
@@ -1936,7 +1936,7 @@ struct Editor {
     void appearance_panel() {
         auto& p = appearance.prefs;
         swui::form("appearance", {{fl("appearance.theme", "Theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("appearance.custom-accent", "Custom accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("appearance.accent", "Accent colour"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("appearance.compact", "Compact layout"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("appearance.ui-scale", "UI scale (%)"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
-        swui::row({swui::button(tl("appearance.restore", "Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("appearance.import", "Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tr("Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("appearance.export", "Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tr("Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
+        swui::row({swui::button(tl("appearance.restore", "Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("appearance.import", "Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tri("error.import.theme", "Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("appearance.export", "Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tri("error.export.theme", "Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
     }
     // Page order is defined once, in build_pages(). Navigation, the scope map and
     // the export self-test resolve indices through these two helpers rather than
@@ -2023,12 +2023,12 @@ struct Editor {
             swscope::Notices::Guard scope(notices, swscope::Scope::Library);
             if (refreshLibraryPending) {
                 refreshLibraryPending = false;
-                action([&] { refresh_library(); }, tr("Could not refresh the Library."));
+                action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
             }
             // A rejected catalogue falls back to the built-in default; say so in
             // the scope that owns the bundled entries rather than only on stderr.
             if (!shaderCatalogWarning.empty() && status.empty()) {
-                status = tr("The bundled wallpaper catalogue could not be read.");
+                status = tri("error.read.bundled-catalogue", "The bundled wallpaper catalogue could not be read.");
                 notices.active.detail = shaderCatalogWarning;
                 error = true;
                 shaderCatalogWarning.clear();
@@ -2068,7 +2068,7 @@ struct Editor {
         if (summary.empty() && scope == swscope::Scope::Library) summary = nformat(library.size(), "{} wallpaper", "{} wallpapers", library.size());
         if (summary.empty() && scope == swscope::Scope::Diagnostics) {
             swwin::Handle owner(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ShaderWall.DesktopOwner"));
-            if (owner.valid()) summary = tr("ShaderWall running");
+            if (owner.valid()) summary = tri("diag.running", "ShaderWall running");
         }
         const auto statusColor = error ? palette.error : modified || repairing ? palette.warning
                                                                                : palette.muted;
@@ -2980,7 +2980,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     fixture.saverDraft = beforeSaver;
                     fixture.section = 0;
                     fixture.error = false;
-                    fixture.status = fixture.tr("Profile loaded.");
+                    fixture.status = fixture.tri("status.profile.loaded", "Profile loaded.");
                 }
                 fixture.diagnosticPoll = Clock::time_point::max();
                 fixture.diagnosticCollect = false;

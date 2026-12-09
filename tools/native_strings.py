@@ -10,9 +10,9 @@ translation is compiled with msgfmt in check mode into scratch space before it i
 read, so a stale or hand-edited catalogue cannot reach a binary. A missing msgfmt
 is fatal only when there is a catalogue to compile.
 
-Ids come from src/native_strings.h, so they stay stable and independent of the
-language. English is always emitted, and an untranslated message falls back to its
-source text, which is what gettext itself would return.
+Each row in src/native_strings.h carries a message id, which is the gettext key,
+and the English text, which is the runtime fallback when a catalogue has no
+translation for that id.
 """
 import argparse
 import gettext
@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ROW = re.compile(r'X\(\s*(IDS_[A-Z0-9_]+)\s*,\s*([0-9]+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
+ROW = re.compile(r'X\(\s*(IDS_[A-Z0-9_]+)\s*,\s*([0-9]+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 # A tag compiles to one STRINGTABLE per LANGUAGE pair. Windows derives the LANGID
 # from the same locale, so the runtime maps a BCP 47 tag back with
 # LocaleNameToLCID, and a tag with aliases must answer under each of them.
@@ -77,8 +77,8 @@ def escape(text):
 
 def read_rows(header):
     text = Path(header).read_text(encoding='utf-8')
-    rows, ids, names = [], set(), set()
-    for name, value, raw in ROW.findall(text):
+    rows, ids, names, keys = [], set(), set(), set()
+    for name, value, key, raw in ROW.findall(text):
         number = int(value)
         if not 1 <= number <= 0xFFFF:
             fail(f'{name} has id {number}, outside the STRINGTABLE range')
@@ -86,12 +86,15 @@ def read_rows(header):
             fail(f'id {number} is declared twice')
         if name in names:
             fail(f'{name} is declared twice')
+        if key in keys:
+            fail(f'message id {key} is declared twice')
         english = unescape(raw)
         if not english.strip():
             fail(f'{name} has no English text')
         ids.add(number)
         names.add(name)
-        rows.append((name, number, english))
+        keys.add(key)
+        rows.append((name, number, key, english))
     if not rows:
         fail('no rows found in ' + str(header))
     return rows
@@ -124,7 +127,7 @@ def compile_catalogue(msgfmt, po, out):
 def build_blocks(rows, catalogues, msgfmt):
     """Return (blocks, report) with English first and one block per .po source."""
     check_language_table()
-    blocks = [('en', lcid, [(number, english) for _, number, english in rows]) for lcid in LANGUAGES['en']]
+    blocks = [('en', lcid, [(number, english) for _, number, _, english in rows]) for lcid in LANGUAGES['en']]
     report = []
     sources = sorted(catalogues.glob('*.po')) if catalogues and catalogues.is_dir() else []
     if not sources:
@@ -142,9 +145,9 @@ def build_blocks(rows, catalogues, msgfmt):
             with compiled.open('rb') as handle:
                 table = gettext.GNUTranslations(handle)
             entries, missing = [], 0
-            for _, number, english in rows:
-                translated = table.gettext(english)
-                if not translated or translated == english:
+            for _, number, key, english in rows:
+                translated = table.gettext(key)
+                if not translated or translated == key:
                     missing += 1
                     entries.append((number, english))
                 else:
@@ -179,8 +182,8 @@ def render_pot(rows):
              '// instead of at a call site the adapter keywords can see.',
              '#define gettext(x) x',
              'static const char* const swNativeMsgids[] = {']
-    for _, _, english in rows:
-        lines.append('    gettext("' + escape(english) + '"),')
+    for _, _, key, _ in rows:
+        lines.append('    gettext("' + escape(key) + '"),')
     lines.append('};')
     return '\n'.join(lines) + '\n'
 

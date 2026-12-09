@@ -23,7 +23,7 @@ class NativeStringTests(unittest.TestCase):
     def test_ids_are_unique_and_in_range(self):
         rows = self.rows()
         self.assertTrue(rows)
-        ids = [number for _, number, _ in rows]
+        ids = [number for _, number, _, _ in rows]
         self.assertEqual(len(ids), len(set(ids)))
         for number in ids:
             self.assertGreaterEqual(number, 1)
@@ -33,8 +33,8 @@ class NativeStringTests(unittest.TestCase):
         # Otherwise a translator can never see it and the surface stays English.
         self.assertTrue(POT.is_file(), 'run python tools/locale_catalogs.py extract')
         catalogued = {ns.unescape(m) for m in MSGID.findall(POT.read_text(encoding='utf-8'))}
-        missing = [english for _, _, english in self.rows() if english not in catalogued]
-        self.assertEqual(missing, [], 'native strings missing from the POT: ' + '; '.join(missing[:5]))
+        missing = [key for _, _, key, _ in self.rows() if key not in catalogued]
+        self.assertEqual(missing, [], 'native message ids missing from the POT: ' + '; '.join(missing[:5]))
 
     def test_every_translation_has_a_language_mapping(self):
         folder = ROOT / 'locales'
@@ -74,7 +74,7 @@ class NativeStringTests(unittest.TestCase):
         # double it, because Win32 is what interprets it.
         import tempfile
         rows = self.rows()
-        _, number, english = rows[4]
+        _, number, key, english = rows[4]
         with tempfile.TemporaryDirectory(prefix='sw-native-amp-') as temp:
             folder = Path(temp) / 'locales'
             folder.mkdir()
@@ -86,7 +86,7 @@ class NativeStringTests(unittest.TestCase):
                 '"Content-Type: text/plain; charset=UTF-8\\n"\n'
                 '"Content-Transfer-Encoding: 8bit\\n"\n'
                 '\n'
-                f'msgid "{english}"\n'
+                f'msgid "{key}"\n'
                 'msgstr "&Einstellungen..."\n',
                 encoding='utf-8')
             out = Path(temp) / 'native.rc'

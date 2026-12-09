@@ -42,6 +42,8 @@ CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
 # tri("id", "English") keeps the English in code as the runtime fallback. The
 # template must carry it as a comment, or a translator sees only an ID.
 ID_CALL = re.compile(r'\b(?:tl_id|tri|tl|fl|label)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+# Native surfaces keep their English in the row table rather than at a call site.
+NATIVE_ROW = re.compile(r'X\(\s*IDS_[A-Z0-9_]+\s*,\s*[0-9]+\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 CPP_ESCAPES = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
 # The template is a project file, not a scratch pad: it names the project, the
 # place to report a bad string and the encoding, and it carries no per-language
@@ -199,16 +201,22 @@ def unescape_cpp(text):
     return re.sub(r'\\(.)', lambda match: CPP_ESCAPES.get(match.group(1), match.group(1)), text)
 
 
+def add_reference(references, key, english, where):
+    if references.setdefault(key, english) != english:
+        raise SystemExit(f'{where}: message ID {key!r} has two different English texts')
+
+
 def english_references(folder):
     """Map each message ID to its English fallback, read from the sources."""
     references = {}
     for path in sorted(folder.rglob('*')):
         if path.suffix not in ('.h', '.cpp'):
             continue
-        for match in ID_CALL.finditer(path.read_text(encoding='utf-8', errors='ignore')):
-            key, english = match.group(1), unescape_cpp(match.group(2))
-            if references.setdefault(key, english) != english:
-                raise SystemExit(f'{path.name}: message ID {key!r} has two different English texts')
+        text = path.read_text(encoding='utf-8', errors='ignore')
+        for match in ID_CALL.finditer(text):
+            add_reference(references, match.group(1), unescape_cpp(match.group(2)), path.name)
+        for match in NATIVE_ROW.finditer(text):
+            add_reference(references, match.group(1), unescape_cpp(match.group(2)), path.name)
     return references
 
 

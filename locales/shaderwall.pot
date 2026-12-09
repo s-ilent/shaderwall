@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:55+1030\n"
+"POT-Creation-Date: 2026-12-09 23:00+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -36,16 +36,7 @@ msgid_plural "Adopted {} bundled wallpapers from the installed version."
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "All files"
-msgstr ""
-
 msgid "All modes"
-msgstr ""
-
-msgid "All monitors. Trusted shader files only. Preview is SDR."
-msgstr ""
-
-msgid "Allow HDR when Windows HDR is active"
 msgstr ""
 
 msgid "Appearance"
@@ -84,9 +75,6 @@ msgstr ""
 msgid "CPU draw-start interval"
 msgstr ""
 
-msgid "Cancel"
-msgstr ""
-
 msgid ""
 "Choose the language of the settings interface. A language appears once its "
 "translation is installed."
@@ -117,9 +105,6 @@ msgstr ""
 msgid "Could not remove display configuration."
 msgstr ""
 
-msgid "Defaults"
-msgstr ""
-
 msgid "Detect connected displays again without restarting ShaderWall."
 msgstr ""
 
@@ -147,16 +132,10 @@ msgstr ""
 msgid "Encoding"
 msgstr ""
 
-msgid "Exit ShaderWall"
-msgstr ""
-
 msgid "FP16 scRGB"
 msgstr ""
 
 msgid "FPS"
-msgstr ""
-
-msgid "FPS (1-60):"
 msgstr ""
 
 msgid "Follow Windows"
@@ -212,9 +191,6 @@ msgstr ""
 msgid "Number of wallpaper frames presented per second."
 msgstr ""
 
-msgid "OK"
-msgstr ""
-
 msgid "Occluded"
 msgstr ""
 
@@ -233,13 +209,7 @@ msgstr ""
 msgid "Passes"
 msgstr ""
 
-msgid "Pause all wallpapers"
-msgstr ""
-
 msgid "Pause history"
-msgstr ""
-
-msgid "Pause individual display"
 msgstr ""
 
 msgid "Paused"
@@ -254,9 +224,6 @@ msgstr ""
 msgid ""
 "Point copies of bundled wallpapers at the installed version. The previous "
 "copy is kept beside it so saved profiles keep working."
-msgstr ""
-
-msgid "Prefer packed 10-bit PQ HDR (FP16 fallback)"
 msgstr ""
 
 #, c++-format
@@ -284,9 +251,6 @@ msgid ""
 "Windows Settings."
 msgstr ""
 
-msgid "Reload shaders"
-msgstr ""
-
 msgid "Remove this disconnected display's saved configuration."
 msgstr ""
 
@@ -311,9 +275,6 @@ msgstr ""
 msgid "Restore this parameter's original value."
 msgstr ""
 
-msgid "Retry unavailable displays"
-msgstr ""
-
 msgid ""
 "Samples are collected once per second. A gap means samples were missed. GPU "
 "time excludes desktop composition. CPU draw-start time does not measure "
@@ -332,9 +293,6 @@ msgid "Save the current appearance settings."
 msgstr ""
 
 msgid "Saved parameters are incompatible with this shader."
-msgstr ""
-
-msgid "Scale (0.1-1):"
 msgstr ""
 
 msgid "Screensaver"
@@ -361,25 +319,7 @@ msgstr ""
 msgid "Settings inherited by displays without an individual configuration."
 msgstr ""
 
-msgid "Settings..."
-msgstr ""
-
-msgid "Shader (blank = built-in):"
-msgstr ""
-
 msgid "Shader parameters"
-msgstr ""
-
-msgid "ShaderWall"
-msgstr ""
-
-msgid "ShaderWall (Esc to close preview)"
-msgstr ""
-
-msgid "ShaderWall screensaver"
-msgstr ""
-
-msgid "ShaderWall shaders (*.hlsl;*.swg)"
 msgstr ""
 
 msgid "Shadertoy imports support local assets only."
@@ -985,6 +925,10 @@ msgstr ""
 msgid "perf.renderer"
 msgstr ""
 
+#. English: ShaderWall (Esc to close preview)
+msgid "preview.caption"
+msgstr ""
+
 #. English: Remove
 msgid "profile.remove"
 msgstr ""
@@ -993,8 +937,52 @@ msgstr ""
 msgid "saver.add"
 msgstr ""
 
+#. English: Allow HDR when Windows HDR is active
+msgid "saver.allow-hdr"
+msgstr ""
+
+#. English: Browse...
+msgid "saver.browse"
+msgstr ""
+
+#. English: Cancel
+msgid "saver.cancel"
+msgstr ""
+
+#. English: ShaderWall screensaver
+msgid "saver.caption"
+msgstr ""
+
+#. English: Defaults
+msgid "saver.defaults"
+msgstr ""
+
+#. English: All files
+msgid "saver.filter-all"
+msgstr ""
+
+#. English: ShaderWall shaders (*.hlsl;*.swg)
+msgid "saver.filter-shaders"
+msgstr ""
+
+#. English: FPS (1-60):
+msgid "saver.fps-label"
+msgstr ""
+
 #. English: Listed in Settings
 msgid "saver.listed"
+msgstr ""
+
+#. English: All monitors. Trusted shader files only. Preview is SDR.
+msgid "saver.note"
+msgstr ""
+
+#. English: OK
+msgid "saver.ok"
+msgstr ""
+
+#. English: Prefer packed 10-bit PQ HDR (FP16 fallback)
+msgid "saver.packed-hdr"
 msgstr ""
 
 #. English: Preview
@@ -1003,6 +991,14 @@ msgstr ""
 
 #. English: Registered
 msgid "saver.registered"
+msgstr ""
+
+#. English: Scale (0.1-1):
+msgid "saver.scale-label"
+msgstr ""
+
+#. English: Shader (blank = built-in):
+msgid "saver.shader-label"
 msgstr ""
 
 #. English: Use as Windows screensaver
@@ -1067,6 +1063,38 @@ msgstr ""
 
 #. English: Wallpaper selected. Apply to save the change.
 msgid "status.wallpaper.selected"
+msgstr ""
+
+#. English: Exit ShaderWall
+msgid "tray.exit"
+msgstr ""
+
+#. English: Pause all wallpapers
+msgid "tray.pause-all"
+msgstr ""
+
+#. English: Pause individual display
+msgid "tray.pause-display"
+msgstr ""
+
+#. English: Reload shaders
+msgid "tray.reload"
+msgstr ""
+
+#. English: Retry unavailable displays
+msgid "tray.retry"
+msgstr ""
+
+#. English: Settings...
+msgid "tray.settings"
+msgstr ""
+
+#. English: Start at sign-in
+msgid "tray.startup"
+msgstr ""
+
+#. English: ShaderWall
+msgid "tray.tooltip"
 msgstr ""
 
 #. English: ShaderWall settings

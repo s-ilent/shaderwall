@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:35+1030\n"
+"POT-Creation-Date: 2026-12-09 22:38+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -42,11 +42,6 @@ msgstr[1] ""
 msgid "Additional applications"
 msgstr ""
 
-msgid ""
-"Adjust the size of text and controls independently of Windows display "
-"scaling."
-msgstr ""
-
 msgid "Adopt updated bundled wallpapers"
 msgstr ""
 
@@ -69,11 +64,6 @@ msgid "Allow HDR"
 msgstr ""
 
 msgid "Allow HDR when Windows HDR is active"
-msgstr ""
-
-msgid ""
-"Always pause wallpapers while these applications are running. Separate "
-"executable names with semicolons, for example game.exe;editor.exe."
 msgstr ""
 
 msgid "Appearance"
@@ -145,9 +135,6 @@ msgstr ""
 msgid "Cancelling import..."
 msgstr ""
 
-msgid "Choose the appearance of the settings interface."
-msgstr ""
-
 msgid ""
 "Choose the language of the settings interface. A language appears once its "
 "translation is installed."
@@ -177,9 +164,6 @@ msgid "Collection disabled"
 msgstr ""
 
 msgid "Colour gamut"
-msgstr ""
-
-msgid "Colour used for selections, focus and primary controls."
 msgstr ""
 
 msgid "Compact layout"
@@ -311,12 +295,6 @@ msgstr ""
 msgid "Displays"
 msgstr ""
 
-msgid "Enable Custom accent to change this colour."
-msgstr ""
-
-msgid "Enable Pause during games and GPU workloads to use this setting."
-msgstr ""
-
 msgid "Encoding"
 msgstr ""
 
@@ -407,9 +385,6 @@ msgstr ""
 msgid "Listed in Settings"
 msgstr ""
 
-msgid "Load appearance settings from a file."
-msgstr ""
-
 msgid ""
 "Make ShaderWall the screen saver Windows launches when idle. No elevation is "
 "needed."
@@ -484,18 +459,10 @@ msgstr ""
 msgid "Output"
 msgstr ""
 
-msgid "Override the theme's accent colour."
-msgstr ""
-
 msgid "Packed PQ (10-bit)"
 msgstr ""
 
 msgid "Passes"
-msgstr ""
-
-msgid ""
-"Pause all animated wallpapers while a Steam game or competing GPU workload "
-"is detected."
 msgstr ""
 
 msgid "Pause all wallpapers"
@@ -511,17 +478,6 @@ msgid "Pause history"
 msgstr ""
 
 msgid "Pause individual display"
-msgstr ""
-
-msgid ""
-"Pause wallpapers during fullscreen applications and presentations, even when "
-"GPU usage is low."
-msgstr ""
-
-msgid ""
-"Pause wallpapers when a background application reaches this utilisation on a "
-"graphics or compute engine. Foreground applications use a separate threshold "
-"of 3%."
 msgstr ""
 
 msgid "Pause when covered"
@@ -570,9 +526,6 @@ msgstr ""
 msgid "Recovering/unavailable"
 msgstr ""
 
-msgid "Reduce spacing and control heights."
-msgstr ""
-
 msgid "Refresh"
 msgstr ""
 
@@ -612,9 +565,6 @@ msgstr ""
 msgid "Rescan and retry missing thumbnails."
 msgstr ""
 
-msgid "Restore ShaderWall's default appearance."
-msgstr ""
-
 #. TRANSLATORS: Resets this setting to its built-in value.
 msgid "Restore default"
 msgstr ""
@@ -652,9 +602,6 @@ msgid ""
 msgstr ""
 
 msgid "Save settings for the next time the screensaver starts."
-msgstr ""
-
-msgid "Save the current appearance settings to a file."
 msgstr ""
 
 msgid "Save the current appearance settings."
@@ -743,11 +690,6 @@ msgstr ""
 msgid "Shadertoy imports support local assets only."
 msgstr ""
 
-msgid ""
-"Share a GPU execution-time budget between active animated wallpapers on each "
-"graphics card."
-msgstr ""
-
 msgid "Showing the most recent log entries."
 msgstr ""
 
@@ -764,12 +706,6 @@ msgid "Stop the current import without adding the wallpaper."
 msgstr ""
 
 msgid "Target"
-msgstr ""
-
-msgid ""
-"Target GPU execution time per second. ShaderWall reduces wallpaper frame "
-"rates to meet this target where possible. For example, 50 ms/s corresponds "
-"to 5% of one second."
 msgstr ""
 
 msgid "The ShaderWall startup launcher is missing."
@@ -870,6 +806,42 @@ msgstr ""
 msgid "Windows startup registration could not be read."
 msgstr ""
 
+#. English: Enable Custom accent to change this colour.
+msgid "appearance.accent.disabled"
+msgstr ""
+
+#. English: Colour used for selections, focus and primary controls.
+msgid "appearance.accent.help"
+msgstr ""
+
+#. English: Reduce spacing and control heights.
+msgid "appearance.compact.help"
+msgstr ""
+
+#. English: Override the theme's accent colour.
+msgid "appearance.custom-accent.help"
+msgstr ""
+
+#. English: Save the current appearance settings to a file.
+msgid "appearance.export.help"
+msgstr ""
+
+#. English: Load appearance settings from a file.
+msgid "appearance.import.help"
+msgstr ""
+
+#. English: Restore ShaderWall's default appearance.
+msgid "appearance.restore.help"
+msgstr ""
+
+#. English: Choose the appearance of the settings interface.
+msgid "appearance.theme.help"
+msgstr ""
+
+#. English: Adjust the size of text and controls independently of Windows display scaling.
+msgid "appearance.ui-scale.help"
+msgstr ""
+
 #. English: Discard unsaved appearance settings?
 msgid "dialog.discard.appearance"
 msgstr ""
@@ -922,6 +894,34 @@ msgid "ms"
 msgstr ""
 
 msgid "ms/frame"
+msgstr ""
+
+#. English: Target GPU execution time per second. ShaderWall reduces wallpaper frame rates to meet this target where possible. For example, 50 ms/s corresponds to 5% of one second.
+msgid "perf.adapter-budget.help"
+msgstr ""
+
+#. English: Enable Pause during games and GPU workloads to use this setting.
+msgid "perf.gpu-threshold.disabled"
+msgstr ""
+
+#. English: Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%.
+msgid "perf.gpu-threshold.help"
+msgstr ""
+
+#. English: Share a GPU execution-time budget between active animated wallpapers on each graphics card.
+msgid "perf.limit-gpu-time.help"
+msgstr ""
+
+#. English: Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.
+msgid "perf.pause-apps.help"
+msgstr ""
+
+#. English: Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low.
+msgid "perf.pause-fullscreen.help"
+msgstr ""
+
+#. English: Pause all animated wallpapers while a Steam game or competing GPU workload is detected.
+msgid "perf.pause-workloads.help"
 msgstr ""
 
 #, c++-format

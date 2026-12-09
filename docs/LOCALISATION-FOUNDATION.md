@@ -289,12 +289,16 @@ upstream, so no patched runtime is maintained here and the pin stays exact.
 
 ## Next steps
 
+The ID migration is complete for product call sites. Table-driven text and
+format-bearing or plural entries keep the English key, as described under
+Message identity; lifting that needs an extractor that follows an ID, or a
+replacement format checker.
+
 1. Add CJK fallback faces and test real translated text, including clipping, DPI
    and missing glyphs. Do not claim RTL support before shaping and layout work
    exists.
-2. Extract the remaining pages in coordinated batches, native menus and dialogs
-   included, keeping command IDs stable.
-3. Ship product catalogues once the authoring workflow has produced reviewed
-   `.po` files, and extend the release process to validate them.
-4. Re-evaluate the plural depth limit if catalogue distribution becomes
+2. Ship product catalogues once the authoring workflow has produced reviewed
+   `.po` files, list them in `LINGUAS`, and extend the release process to
+   validate them.
+3. Re-evaluate the plural depth limit if catalogue distribution becomes
    user-driven.

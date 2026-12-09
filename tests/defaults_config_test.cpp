@@ -48,12 +48,14 @@ int main(int argc, char** argv) {
         test(swdefaults::default_payload(c, "app", true) == std::filesystem::path("app") / "shaders" / "hdr-aurora.hlsl");
     }
     // Every canonical id and file extension the runtime can load is accepted.
-    for (const auto* file : {"a.hlsl", "a.DXBC", "a.swp", "a-b.c.hlsl"})
+    // Shader source is authoritative, so compiled DXBC, DXIL and SWP binaries
+    // are not catalogue files even though the runtime can hold them internally.
+    for (const auto* file : {"a.hlsl", "a.SWG", "a-b.c.hlsl"})
         test(swdefaults::valid_file(file));
     test(swdefaults::valid_id("aurora") && swdefaults::valid_id("spectra-oil-slick") && swdefaults::valid_id("a1"));
     for (const auto* id : {"", "Aurora", "aurora_", "aurora:", " aurora", std::string(33, 'a').c_str()})
         test(!swdefaults::valid_id(id));
-    for (const auto* file : {"", ".", "..", "a", "a.exe", "a.glsl", "a.json", "../a.hlsl", "sub/a.hlsl", "C:a.hlsl", std::string(256, 'a').c_str()})
+    for (const auto* file : {"", ".", "..", "a", "a.exe", "a.glsl", "a.json", "a.dxbc", "a.dxil", "a.swp", "../a.hlsl", "sub/a.hlsl", "C:a.hlsl", std::string(256, 'a').c_str()})
         test(!swdefaults::valid_file(file));
     // Rejections: schema, keys, values and the cross-entry uniqueness rules.
     rejects("");

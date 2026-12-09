@@ -180,7 +180,7 @@ struct Fixture {
             if (tab == 3) {
                 swui::split("library-browser", [&] {
                     static constexpr const char* modes[] = {"All modes", "SDR", "HDR"};
-                    swgallery::toolbar(filter, mode, modes, 3, [&] { ++refresh; }, [&] { ++import; }, "Search wallpapers");
+                    swgallery::toolbar(filter, mode, modes, 3, [&] { ++refresh; }, [&] { ++import; }, {.placeholder = "Search wallpapers"});
                     // One view list for this frame: indices are positions into it, so a
                     // second temporary would be a different (and shorter-lived) list.
                     const auto views = swgallery::views_of(entries);

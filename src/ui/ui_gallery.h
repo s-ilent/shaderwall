@@ -123,7 +123,16 @@ inline int picker(const ItemList& entries, std::string& filter, int selected, co
     return selected;
 }
 // A measured toolbar: search, an optional mode selector, and two commands.
-inline void toolbar(std::string& filter, int& mode, const char* const* modes, int modeCount, std::function<void()> refresh, std::function<void()> import, const char* placeholder = "Search") {
-    swui::row({swui::flexible([&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##library-search",placeholder,&filter); }, 100, 160), swui::fixed([&](float w) {ImGui::SetNextItemWidth(w);ImGui::Combo("##output-filter",&mode,modes,modeCount); }, 104), swui::button("Refresh", std::move(refresh), true, nullptr, "Rescan and retry missing thumbnails."), swui::button("Import...", std::move(import), true, nullptr, "Add an entry.")});
+// The portable layer owns no wording: the caller supplies every displayed
+// string in the user's language. A label may carry a ###id of its own.
+struct ToolbarText {
+    const char* placeholder = "Search";
+    const char* refresh = "Refresh";
+    const char* refreshHelp = "Rescan and retry missing thumbnails.";
+    const char* import = "Import...";
+    const char* importHelp = "Add an entry.";
+};
+inline void toolbar(std::string& filter, int& mode, const char* const* modes, int modeCount, std::function<void()> refresh, std::function<void()> import, const ToolbarText& text = {}) {
+    swui::row({swui::flexible([&](float w) {ImGui::SetNextItemWidth(w);ImGui::InputTextWithHint("##library-search",text.placeholder,&filter); }, 100, 160), swui::fixed([&](float w) {ImGui::SetNextItemWidth(w);ImGui::Combo("##output-filter",&mode,modes,modeCount); }, 104), swui::button(text.refresh, std::move(refresh), true, nullptr, text.refreshHelp), swui::button(text.import, std::move(import), true, nullptr, text.importHelp)});
 }
 }

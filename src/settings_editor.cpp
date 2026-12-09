@@ -1173,10 +1173,8 @@ struct Editor {
         }
         ImGui::EndPopup();
     }
-    // The output filter labels are product vocabulary, so they live here rather
-    // than in the portable toolbar.
-    static constexpr const char* outputModes[] = {"All modes", "SDR", "HDR"};
-
+    // The output filter labels are product vocabulary, so they are translated
+    // here rather than in the portable toolbar.
     void library_panel() {
         if (!libraryLoaded) {
             libraryLoaded = true;
@@ -1188,7 +1186,10 @@ struct Editor {
             ImGui::TextDisabled("%s", nformat(1, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", 1));
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%s", nformat(thumbnailFailed, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", thumbnailFailed));
-        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("Import wallpaper", "dialog.import-wallpaper")); }, tr("Search wallpapers"));
+        const char* outputModes[] = {tr("All modes"), "SDR", "HDR"};
+        const swgallery::ToolbarText toolbarText{tr("Search wallpapers"), tl("Refresh", "library.refresh"),
+            tr("Rescan and retry missing thumbnails."), tl("Import...", "library.import"), tr("Add an entry.")};
+        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("Import wallpaper", "dialog.import-wallpaper")); }, toolbarText);
         if (!adoption_candidates().empty()) {
             // Only reachable when a same-titled, byte-identical copy of a still
             // shipped wallpaper exists, which is the upgrade case it repairs.
@@ -1899,7 +1900,7 @@ struct Editor {
             const auto saver = dir / L"ShaderWall.scr";
             const bool selected = swsaverreg::is_selected(saver);
             const bool listed = swsaverreg::listed(saver);
-            swui::row({swui::button(selected ? "Registered" : "Use as Windows screensaver", [&] { action([&] { swsaverreg::select(saver); }, tr("Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed."), swui::button(listed ? "Listed in Settings" : "Add to Screen Saver list", [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tr("Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation.")});
+            swui::row({swui::button(selected ? tl("Registered", "saver.registered") : tl("Use as Windows screensaver", "saver.use"), [&] { action([&] { swsaverreg::select(saver); }, tr("Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("Listed in Settings", "saver.listed") : tl("Add to Screen Saver list", "saver.add"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tr("Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
             if (!selected)
                 swui::caption(tr("Windows is not launching ShaderWall as the screen saver."));
             else if (!listed)

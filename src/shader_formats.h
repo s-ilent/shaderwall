@@ -22,8 +22,6 @@ enum class Kind {
     Hlsl,
     Glsl,
     Json,
-    Dxbc,
-    Package,
     Graph,
 };
 
@@ -56,14 +54,25 @@ struct Format {
 
 // Labels are user-visible in the inspector, so they keep the exact spelling the
 // editor has always shown for each format.
+//
+// Shader source is authoritative: a compiled binary is never a supported
+// wallpaper distribution format. DXBC, DXIL and compiled-only SWP packages are
+// internal, disposable cache representations with no cross-version compatibility
+// guarantee, so they do not appear here and can neither be imported nor
+// assigned.
 inline constexpr Format formats[] = {
     {Kind::Hlsl, ".hlsl", "HLSL", Catalogue | Import | ScreenSaver | Metadata},
     {Kind::Glsl, ".glsl", "GLSL", Import | NeedsTool},
     {Kind::Json, ".json", "JSON", Import | NeedsTool},
-    {Kind::Dxbc, ".dxbc", "DXBC", Catalogue | Import | ScreenSaver},
-    {Kind::Package, ".swp", "SWP", Catalogue | Import | ScreenSaver | MultiPass | Metadata},
     {Kind::Graph, ".swg", "Graph source", Catalogue | Import | ScreenSaver | MultiPass | Metadata},
 };
+
+// A translated GLSL/JSON wallpaper is stored as complete HLSL: the wrapper is
+// part of the source, so the loader must not wrap it again. The first line says
+// so, and the shader-input schema is kept beside it in schema.bin because the
+// translation carries no parameter declarations of its own.
+inline constexpr const char* prewrappedMarker = "// @shaderwall translated";
+inline constexpr const wchar_t* schemaSidecar = L"schema.bin";
 
 inline std::string fold(std::string_view ext) {
     std::string out(ext);
@@ -93,7 +102,8 @@ inline const char* label(const std::string& extension) {
 // own extension so the library entry names the format it actually holds.
 inline std::string output_extension(const std::string& extension) {
     const auto lower = fold(extension);
-    if (lower == ".glsl" || lower == ".json") return ".swp";
+    // A translator input becomes authoritative HLSL source, not a package.
+    if (lower == ".glsl" || lower == ".json") return ".hlsl";
     return lower;
 }
 

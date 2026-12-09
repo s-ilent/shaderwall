@@ -33,7 +33,7 @@ Settings live in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`, independently of 
 | `packed_hdr` | Prefer packed 10-bit PQ HDR (default true); false requests FP16 scRGB. |
 | `parameters` | Named native HLSL parameter overrides, edited in ShaderWall Settings; missing keys use the shader defaults. |
 
-Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl`, `.dxbc` or `.swp`; compile GLSL and JSON with the offline tools before use. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
+Defaults need no external assets. Custom inputs must be trusted absolute paths to `.hlsl` or `.swg`; import GLSL and JSON through the library so they are stored as source. An unreadable or invalid shader falls back to the embedded shader with a diagnostic, and a renderer that cannot initialise exits instead of covering the monitor incompletely.
 
 Presentation uses the same display policy as wallpapers: SDR on ordinary displays, packed PQ HDR when HDR is allowed and active, with FP16 scRGB fallback. If display metadata cannot be queried, the saver uses the nominal SDR target. The preview always uses the virtual SDR target. Source-declared HDR shaders are mapped by the host for either destination. Older INI profiles are intentionally not migrated; reopen `/c` and select the shader once. Invalid settings fall back to defaults in memory; the file is untouched until settings are explicitly saved. The built-in dim animation is not a burn-in guarantee. Prefer display standby for an unattended OLED, and do not leave a bright static custom shader on one.
 

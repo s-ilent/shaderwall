@@ -429,9 +429,12 @@ struct Renderer {
         else
             inputs.set_cursor(ctx.Get(), value);
     }
-    void load_text(const std::string& source, const swparam::Overrides& values = {}, std::string_view prepared = {}) {
+    void load_text(const std::string& source, const swparam::Overrides& values = {}, std::string_view prepared = {}, const swparam::Schema* schema = nullptr) {
         swgraph::ImmutableGpu::PruneOnExit prune{shared ? &shared->immutable : nullptr};
         auto metadata = swcolor::authored_metadata(source);
+        // A translated wallpaper carries no parameter declarations, so its
+        // schema comes from the sidecar kept beside it.
+        if (schema) metadata.schema = *schema;
         auto packed = swparam::pack_overrides(metadata.schema, values);
         ComPtr<ID3DBlob> code;
         if (prepared.empty()) {
@@ -484,6 +487,12 @@ struct Renderer {
     }
     void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& values = {}) {
         if (shader.type == shader_source::Kind::Hlsl) {
+            if (shader.prewrapped) {
+                // The wrapper is already in the source, so it is compiled as-is.
+                auto code = compile(shader.source, "ps_5_0");
+                load_text(shader.source, values, std::string_view(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()), &shader.schema);
+                return;
+            }
             load_text(shader.source, values);
             return;
         }

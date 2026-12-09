@@ -33,7 +33,7 @@
     X(IDS_SAVER_DEFAULTS, 4029, "Defaults")                                                        \
     X(IDS_SAVER_OK, 4030, "OK")                                                                    \
     X(IDS_SAVER_CANCEL, 4031, "Cancel")                                                            \
-    X(IDS_SAVER_FILTER_SHADERS, 4032, "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)")                  \
+    X(IDS_SAVER_FILTER_SHADERS, 4032, "ShaderWall shaders (*.hlsl;*.swg)")                  \
     X(IDS_SAVER_FILTER_ALL, 4033, "All files")
 
 #define SW_NATIVE_ID(name, value, text) name = value,

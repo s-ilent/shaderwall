@@ -19,13 +19,11 @@
 #include "graph_compile.h"
 namespace shader_source {
 using Path = std::filesystem::path;
+// Package is internal: a compiled graph package is a disposable representation
+// built from source, never a wallpaper the user can import or assign.
 enum class Kind { Hlsl,
     Glsl,
     Json,
-    Dxbc,
-#ifdef SW_DXC_EXPERIMENT
-    Dxil,
-#endif
     Package,
     Graph };
 // Membership and the accepted extensions come from shader_formats.h; this maps a
@@ -40,8 +38,6 @@ inline Kind kind(const Path& path) {
     case swformat::Kind::Hlsl: return Kind::Hlsl;
     case swformat::Kind::Glsl: return Kind::Glsl;
     case swformat::Kind::Json: return Kind::Json;
-    case swformat::Kind::Dxbc: return Kind::Dxbc;
-    case swformat::Kind::Package: return Kind::Package;
     case swformat::Kind::Graph: return Kind::Graph;
     }
     throw std::runtime_error("Unsupported shader extension: " + narrow);
@@ -51,10 +47,6 @@ inline const wchar_t* extension(Kind k) {
     case Kind::Hlsl: return L".hlsl";
     case Kind::Glsl: return L".glsl";
     case Kind::Json: return L".json";
-    case Kind::Dxbc: return L".dxbc";
-#ifdef SW_DXC_EXPERIMENT
-    case Kind::Dxil: return L".dxil";
-#endif
     case Kind::Package: return L".swp";
     case Kind::Graph: return L".swg";
     }
@@ -214,6 +206,8 @@ inline std::string translate(const std::string& source, Kind k, HANDLE stop, sws
     if (swshader::container(bytes) != swshader::Container::Dxbc) throw std::runtime_error("Compiler did not return DXBC");
     return bytes;
 }
+using swformat::prewrappedMarker;
+using swformat::schemaSidecar;
 struct Loaded {
     Kind type;
     std::string source, bytecode;
@@ -221,17 +215,22 @@ struct Loaded {
     // The renderer owns the device, so it asks for this rather than compiling.
     swp::Package graphPackage;
     bool hasGraph = false;
-    // Raw bytecode needs only one copy, retained for benchmark snapshots.
-    const std::string& compiled_bytes() const {
-#ifdef SW_DXC_EXPERIMENT
-        if (type == Kind::Dxil) return source;
-#endif
-        return type == Kind::Dxbc ? source : bytecode;
-    }
+    // The source already contains the wrapper; see prewrappedMarker.
+    bool prewrapped = false;
+    // Schema read from the sidecar for a prewrapped source.
+    swparam::Schema schema;
+    // The compiled form, retained for benchmark snapshots. A package keeps its
+    // bytes in source; every other kind carries compiled bytecode separately.
+    const std::string& compiled_bytes() const { return type == Kind::Package ? source : bytecode; }
 };
 inline Loaded prepare(const Path& path, HANDLE stop, swshader::Toolchain toolchain, bool quiet = false) {
     const auto k = kind(path);
     Loaded s{k, read(path, k == Kind::Package ? swp::MaxPackage : maxSource), {}};
+    if (k == Kind::Hlsl && s.source.rfind(prewrappedMarker, 0) == 0) {
+        s.prewrapped = true;
+        const auto sidecar = path.parent_path() / schemaSidecar;
+        if (std::filesystem::is_regular_file(sidecar)) s.schema = swp::metadata_schema(read(sidecar, swparam::maxMetadataBytes));
+    }
     if (k == Kind::Glsl || k == Kind::Json)
         s.bytecode = translate(s.source, k, stop, toolchain, quiet);
     else if (k == Kind::Graph) {
@@ -343,20 +342,10 @@ inline Bindings inspect_bindings(const std::string& bytes, const swparam::Schema
     return result;
 }
 inline bool exposure_supported(const Path& path) {
-    const auto k = kind(path);
-    // Native HLSL, translated graph inputs and native graph source all compile
-    // against the current wrapper, so they can carry the exposure binding.
-    if (k == Kind::Hlsl || k == Kind::Glsl || k == Kind::Json || k == Kind::Graph) return true;
-    if (k == Kind::Dxbc) return inspect_bindings(read(path)).exposure;
-#ifdef SW_DXC_EXPERIMENT
-    // The editor still uses DXBC. Actual DXIL exposure support is checked by
-    // the renderer's DXIL reflection when it loads the shader.
-    if (k == Kind::Dxil) return false;
-#endif
-    const auto package = swp::parse(read(path));
-    for (const auto& p : package.passes)
-        if (p.id == 4) return swexposure::reflected_bytecode(p.code);
-    return false;
+    // Every supported wallpaper is source, and source compiles against the
+    // current wrapper, so it can carry the exposure binding. A compiled-only
+    // asset is no longer a wallpaper format at all.
+    (void)kind(path);
+    return true;
 }
-inline bool uses_date(const std::string& bytes) { return inspect_bindings(bytes).date; }
 }

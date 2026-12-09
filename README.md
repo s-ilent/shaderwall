@@ -101,7 +101,7 @@ A compatible save can apply live to a running multi-output engine: shader path, 
 
 ## Screensaver
 
-`ShaderWall.scr` is a standalone screensaver with settings in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`. Right-click the file and choose **Install**, or select it in Windows Screen Saver Settings. It accepts `/c` for configuration, `/p HWND` for the preview protocol and `/s` for fullscreen across the active monitors. The default is an embedded moving shader; custom inputs are restricted to `.hlsl`, `.dxbc` and `.swp`. The fullscreen saver holds a session-local mutex that suspends wallpaper drawing for its lifetime.
+`ShaderWall.scr` is a standalone screensaver with settings in `%LOCALAPPDATA%\ShaderWall\screensaver.toml`. Right-click the file and choose **Install**, or select it in Windows Screen Saver Settings. It accepts `/c` for configuration, `/p HWND` for the preview protocol and `/s` for fullscreen across the active monitors. The default is an embedded moving shader; custom inputs are restricted to `.hlsl` and `.swg`. The fullscreen saver holds a session-local mutex that suspends wallpaper drawing for its lifetime.
 
 ## Verification
 

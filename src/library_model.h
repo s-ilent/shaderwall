@@ -88,8 +88,6 @@ inline swcolor::AuthoredColor authored_color_of(const std::string& data, const s
     switch (f->kind) {
     case swformat::Kind::Graph:
         return swg::parse_source(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
-    case swformat::Kind::Package:
-        return swp::parse(data).hdr ? swcolor::AuthoredColor::HDR_linear : swcolor::AuthoredColor::SDR_linear;
     default:
         return swcolor::authored_metadata(data).description.color;
     }
@@ -99,7 +97,6 @@ inline swparam::Schema schema_of(const std::string& data, const std::string& ext
     if (!f) return {};
     switch (f->kind) {
     case swformat::Kind::Graph: return swg::parse_source(data).schema;
-    case swformat::Kind::Package: return swp::parse(data).schema;
     default: return swcolor::authored_metadata(data).schema;
     }
 }
@@ -479,21 +476,18 @@ inline void validate_payload(const fs::path& p, bool hdr) {
     auto e = extension(p);
     const auto* format = swformat::find(e);
     if (!format) throw std::runtime_error("Unsupported payload");
-    auto data = read(p, e == ".swp" ? swp::MaxPackage : maxSource);
+    auto data = read(p, maxSource);
     if (data.empty()) throw std::runtime_error("Empty wallpaper");
     switch (format->kind) {
     case swformat::Kind::Graph:
         if (swg::parse_source(data).hdr != hdr) throw std::runtime_error("Library metadata does not match authored graph");
         break;
-    case swformat::Kind::Package:
-        swp::require_authored_mode(swp::parse(data), hdr);
-        break;
     case swformat::Kind::Hlsl:
+        // A translated wallpaper is a complete shader with no declarations of
+        // its own; its mode was decided when its package was built at import.
+        if (data.rfind(swformat::prewrappedMarker, 0) == 0) break;
         if ((swcolor::authored_metadata(data).description.color == swcolor::AuthoredColor::HDR_linear) != hdr)
             throw std::runtime_error("Library metadata does not match authored shader");
-        break;
-    case swformat::Kind::Dxbc:
-        if (data.size() < 32 || data.compare(0, 4, "DXBC")) throw std::runtime_error("Invalid DXBC header");
         break;
     default:
         // A translator input is not a loadable payload; importing produces a

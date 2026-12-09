@@ -618,6 +618,13 @@ struct SingleRenderer {
     }
     void load_prepared(const shader_source::Loaded& shader, const swparam::Overrides& overrides = {}) {
         if (shader.type == shader_source::Kind::Hlsl) {
+            if (shader.prewrapped) {
+                // The wrapper is already in the source, and the schema comes
+                // from the sidecar rather than from declarations the
+                // translation does not carry.
+                install(compile_stage(shader.source, "ps"), shader.schema, overrides, true);
+                return;
+            }
             load_text(shader.source, overrides);
             return;
         }
@@ -672,9 +679,6 @@ struct SingleRenderer {
             std::cout << (isStatic ? "Graph cadence: static (render once)\n" : "Graph cadence: continuous\n");
             return;
         }
-#ifdef SW_DXC_EXPERIMENT
-        if (shader.type == shader_source::Kind::Dxil && swshader::container(shader.compiled_bytes()) != swshader::Container::Dxil) throw std::runtime_error("Expected DXIL in .dxil file");
-#endif
         // Raw bytecode has no authored metadata, so it never carries host timing.
         animationOptIn = {};
         animationClock = {};

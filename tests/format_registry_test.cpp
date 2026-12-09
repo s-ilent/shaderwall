@@ -82,11 +82,11 @@ int main(int argc, char** argv) {
             // The editor's picker and the importer must agree.
             expect(sweditor::supported(fs::path(payload)) == swformat::has(ext, swformat::Import),
                 "editor gate disagrees for " + ext);
-            // Importing a translator input produces a package; nothing else is renamed.
+            // Importing a translator input produces HLSL source; nothing else is renamed.
             const auto produced = swformat::output_extension(ext);
             expect(swformat::find(produced) != nullptr, "output extension is unregistered for " + ext);
             if (f.caps & swformat::NeedsTool)
-                expect(produced == ".swp", "tool input should import as a package: " + ext);
+                expect(produced == ".hlsl", "tool input should import as source: " + ext);
             else
                 expect(produced == ext, "import should keep its extension: " + ext);
             // A screensaver payload must also be importable, or the saver could hold

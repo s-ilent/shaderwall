@@ -44,12 +44,18 @@ The editor-only cache holds at most 48 slots, including negative entries, and lo
 | Input | Handling |
 |---|---|
 | `.hlsl` | Copied, wrapped and compiled by the native HLSL compiler at import. |
-| `.dxbc` | Copied and checked for the ShaderWall ABI header. |
-| `.swp` | Copied and structurally checked, including SDR/HDR mode. |
-| `.glsl` | Translated to DXBC in a cancellable child process with a 180-second limit. |
-| Shadertoy `.json` | Packed to SWP in the same kind of child job; textures and cubemaps need a local asset map. |
+| `.swg` | Copied and parsed as graph source. |
+| `.glsl` | Translated to HLSL source in a cancellable child process with a 180-second limit. |
+| Shadertoy `.json` | Translated the same way; textures and cubemaps need a local asset map. |
 
-No rendering occurs during import. Shader inputs are capped at 8 MiB, SWP at 256 MiB. Python and the external compilers must already be available on `PATH`; the import-tools package ships scripts, not compiler binaries. Runtime-only builds can still import HLSL, DXBC and SWP.
+Shader source is the only supported wallpaper format. Compiled DXBC, DXIL and
+compiled-only SWP files are internal cache representations and are neither
+importable nor assignable, so the import dialog does not offer them.
+
+No rendering occurs during import. Shader inputs are capped at 8 MiB. Python and
+the external compilers must already be available on `PATH`; the import-tools
+package ships scripts, not compiler binaries. Runtime-only builds can still
+import HLSL and graph source.
 
 For JSON with textures or cubemaps, supply an asset-map JSON with **Choose map**. Paths are relative to the map; cubemap faces are listed in `+X,-X,+Y,-Y,+Z,-Z` order.
 
@@ -57,7 +63,7 @@ For JSON with textures or cubemaps, supply an asset-map JSON with **Choose map**
 {"/media/a/noise.png": "noise.png", "/media/a/cube.png": ["px.png","nx.png","py.png","ny.png","pz.png","nz.png"]}
 ```
 
-The importer never downloads assets. An unsupported pass or a missing mapping returns compiler diagnostics without publishing an incomplete entry. The compiled result is self-contained; editable GLSL/JSON source and asset maps are not retained, so keep the originals.
+The importer never downloads assets. An unsupported pass or a missing mapping returns compiler diagnostics without publishing an incomplete entry. The translated HLSL and its shader-input schema are stored, so either backend can rebuild the wallpaper. The original GLSL/JSON and the asset map are not retained, so keep the originals.
 
 Imported entries are immutable. Library IDs are unrelated to titles, so duplicate titles never overwrite an item. There is no rename, delete or bulk-import UI; manage copies with the editor closed and do not let profiles refer to removed entries. Interrupted staging directories are ignored and may be removed manually when no import is running.
 

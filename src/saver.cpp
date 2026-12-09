@@ -559,7 +559,7 @@ void browse(HWND w, int id) {
     const std::wstring allName = swnative::text(swnative::IDS_SAVER_FILTER_ALL);
     std::wstring filter;
     filter += shaderName;
-    filter += L"\0*.hlsl;*.dxbc;*.swp\0";
+    filter += L"\0*.hlsl;*.swg\0";
     filter += allName;
     filter += L"\0*.*\0";
     filter.push_back(L'\0');

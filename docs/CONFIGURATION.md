@@ -58,7 +58,7 @@ file = "aurora.hlsl"
 title = "Aurora"
 ```
 
-`[default]` selects the shader used when a profile stores `shader = ''`, per output mode. `[[bundled]]` lists the wallpapers offered to the library. `id` is a stable lower-case ASCII token, `file` is a bare filename under `shaders` with a `.hlsl`, `.dxbc` or `.swp` extension, and `title` is the display name. Ids, files and titles must each be unique, and every `[default]` value must name a declared id.
+`[default]` selects the shader used when a profile stores `shader = ''`, per output mode. `[[bundled]]` lists the wallpapers offered to the library. `id` is a stable lower-case ASCII token, `file` is a bare filename under `shaders` with a `.hlsl` or `.swg` extension, and `title` is the display name. Ids, files and titles must each be unique, and every `[default]` value must name a declared id.
 
 A profile or screensaver assignment may store `shader = 'bundled:<id>'` instead of a path. The id is resolved through the catalogue at load time, so the assignment follows updates to the bundled shader and survives moving the installation. `--print-settings` reports the resolved absolute path; `--save-settings` and the editor store the value as written.
 

@@ -25,6 +25,23 @@ inline std::string compiler_log(const fs::path& p) {
         return {};
     }
 }
+// The SWP8 header carries the shader-input metadata wire. It is copied out so a
+// translated wallpaper keeps its parameters without keeping a compiled package.
+inline std::string package_schema_wire(const fs::path& package) {
+    std::ifstream in(package, std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot read compiled package");
+    std::string header(16, '\0');
+    if (!in.read(header.data(), 16)) throw std::runtime_error("Truncated shader package header");
+    if (header.compare(0, 4, "SWP8") != 0) return {};
+    std::string length(4, '\0');
+    if (!in.read(length.data(), 4)) throw std::runtime_error("Truncated shader metadata size");
+    swp::Reader reader{length};
+    const auto n = reader.u32();
+    if (!n || n > swparam::maxMetadataBytes) throw std::runtime_error("Invalid shader metadata size");
+    std::string wire(n, '\0');
+    if (!in.read(wire.data(), static_cast<std::streamsize>(n))) throw std::runtime_error("Truncated shader metadata");
+    return wire;
+}
 inline void check_cancel(HANDLE stop) {
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) throw std::runtime_error("Import cancelled");
 }
@@ -73,22 +90,29 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
     check_cancel(stop);
     Stage stage(root, new_id());
     auto out = stage.path / ("wallpaper" + outExt);
-    auto source = read(input, ext == ".swp" ? swp::MaxPackage : maxSource);
+    auto source = read(input, maxSource);
+    bool translated = false, translatedHdr = false;
     if (ext == ".json" || ext == ".glsl") {
         auto snapshot = stage.path / ("input" + ext);
         write(snapshot, source);
-        run_compiler(exeDir, snapshot, out, assets, stop);
-        // Keep the authoring source and its HLSL translation inside the entry.
-        // The package is DXBC, so a Direct3D 12 import of the same wallpaper
-        // needs this material; discarding it would tie the import to FXC and to
-        // the original file forever. A subdirectory keeps the entry's payload
-        // discovery unchanged.
-        auto kept = stage.path / "source";
-        fs::create_directories(kept);
-        fs::rename(snapshot, kept / ("input" + ext));
-        run_translator(exeDir, kept / ("input" + ext), kept / "translated.hlsl", stop);
+        // The package is built once to recover the shader-input schema and the
+        // authored mode, then discarded. Shader source is authoritative: only
+        // the translated HLSL and its schema are stored, never a compiled
+        // binary, so either backend can build the wallpaper from it later.
+        auto package = stage.path / "compiled.swp";
+        run_compiler(exeDir, snapshot, package, assets, stop);
+        const auto parsed = swp::parse(read(package, swp::MaxPackage));
+        translatedHdr = parsed.hdr;
+        write(stage.path / shader_source::schemaSidecar, package_schema_wire(package));
+        auto hlsl = stage.path / "translated.hlsl";
+        run_translator(exeDir, snapshot, hlsl, stop);
+        write(out, std::string(shader_source::prewrappedMarker) + "\n" + read(hlsl, maxSource));
+        std::error_code ec;
+        fs::remove(package, ec);
+        fs::remove(hlsl, ec);
+        fs::remove(snapshot, ec);
+        translated = true;
     } else {
-        if (ext == ".dxbc") (void)shader_source::uses_date(source);
         write(out, source);
         // A graph source is validated structurally here; its passes are compiled
         // by the runtime on first load, so a corrupt graph is rejected at import
@@ -105,12 +129,9 @@ inline Entry import_wallpaper(const fs::path& root, const fs::path& exeDir, cons
     }
     // Stage::commit already validates the complete payload before publication.
     bool hdr = false;
-    if (outExt == ".swp") {
-        const auto package = swp::parse(read(out, swp::MaxPackage));
-        if (!package.schema.empty())
-            for (const auto& pass : package.passes) (void)swgraph::inspect(pass, package.schema);
-        hdr = package.hdr;
-    } else if (outExt == ".hlsl")
+    if (translated)
+        hdr = translatedHdr; // from the package that was built and then discarded
+    else if (outExt == ".hlsl")
         hdr = swcolor::authored_metadata(source).description.color == swcolor::AuthoredColor::HDR_linear;
     else if (outExt == ".swg")
         hdr = swg::parse_source(source).hdr;

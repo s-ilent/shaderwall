@@ -60,7 +60,9 @@ inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modifie
 }
 // Which discard prompt applies is a scope rule; the wording belongs to the
 // catalogue owner, so the scope reports a kind rather than a sentence.
-enum class Discard { Desktop, Screensaver, Appearance };
+enum class Discard { Desktop,
+    Screensaver,
+    Appearance };
 inline Discard discard_kind(Scope scope) noexcept {
     switch (scope) {
     case Scope::Screensaver: return Discard::Screensaver;

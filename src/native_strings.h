@@ -12,28 +12,28 @@
 //
 // Each row is X(name, numeric id, message id, English text).
 
-#define SW_NATIVE_STRINGS(X)                                                                       \
-    X(IDS_TRAY_TOOLTIP, 4001, "tray.tooltip", "ShaderWall")                                         \
-    X(IDS_TRAY_PAUSE_ALL, 4002, "tray.pause-all", "Pause all wallpapers")                           \
-    X(IDS_TRAY_PAUSE_DISPLAY, 4003, "tray.pause-display", "Pause individual display")               \
-    X(IDS_TRAY_RELOAD, 4004, "tray.reload", "Reload shaders")                                       \
-    X(IDS_TRAY_RETRY, 4005, "tray.retry", "Retry unavailable displays")                             \
-    X(IDS_TRAY_STARTUP, 4006, "tray.startup", "Start at sign-in")                                   \
-    X(IDS_TRAY_SETTINGS, 4007, "tray.settings", "Settings...")                                      \
-    X(IDS_TRAY_EXIT, 4008, "tray.exit", "Exit ShaderWall")                                          \
-    X(IDS_SAVER_CAPTION, 4021, "saver.caption", "ShaderWall screensaver")                           \
-    X(IDS_SAVER_SHADER_LABEL, 4022, "saver.shader-label", "Shader (blank = built-in):")              \
-    X(IDS_SAVER_BROWSE, 4023, "saver.browse", "Browse...")                                          \
-    X(IDS_SAVER_ALLOW_HDR, 4024, "saver.allow-hdr", "Allow HDR when Windows HDR is active")          \
+#define SW_NATIVE_STRINGS(X)                                                                          \
+    X(IDS_TRAY_TOOLTIP, 4001, "tray.tooltip", "ShaderWall")                                           \
+    X(IDS_TRAY_PAUSE_ALL, 4002, "tray.pause-all", "Pause all wallpapers")                             \
+    X(IDS_TRAY_PAUSE_DISPLAY, 4003, "tray.pause-display", "Pause individual display")                 \
+    X(IDS_TRAY_RELOAD, 4004, "tray.reload", "Reload shaders")                                         \
+    X(IDS_TRAY_RETRY, 4005, "tray.retry", "Retry unavailable displays")                               \
+    X(IDS_TRAY_STARTUP, 4006, "tray.startup", "Start at sign-in")                                     \
+    X(IDS_TRAY_SETTINGS, 4007, "tray.settings", "Settings...")                                        \
+    X(IDS_TRAY_EXIT, 4008, "tray.exit", "Exit ShaderWall")                                            \
+    X(IDS_SAVER_CAPTION, 4021, "saver.caption", "ShaderWall screensaver")                             \
+    X(IDS_SAVER_SHADER_LABEL, 4022, "saver.shader-label", "Shader (blank = built-in):")               \
+    X(IDS_SAVER_BROWSE, 4023, "saver.browse", "Browse...")                                            \
+    X(IDS_SAVER_ALLOW_HDR, 4024, "saver.allow-hdr", "Allow HDR when Windows HDR is active")           \
     X(IDS_SAVER_PACKED_HDR, 4025, "saver.packed-hdr", "Prefer packed 10-bit PQ HDR (FP16 fallback)")  \
-    X(IDS_SAVER_FPS_LABEL, 4026, "saver.fps-label", "FPS (1-60):")                                  \
-    X(IDS_SAVER_SCALE_LABEL, 4027, "saver.scale-label", "Scale (0.1-1):")                           \
+    X(IDS_SAVER_FPS_LABEL, 4026, "saver.fps-label", "FPS (1-60):")                                    \
+    X(IDS_SAVER_SCALE_LABEL, 4027, "saver.scale-label", "Scale (0.1-1):")                             \
     X(IDS_SAVER_NOTE, 4028, "saver.note", "All displays. Trusted shader files only. Preview is SDR.") \
-    X(IDS_SAVER_DEFAULTS, 4029, "saver.defaults", "Defaults")                                       \
-    X(IDS_SAVER_OK, 4030, "saver.ok", "OK")                                                         \
-    X(IDS_SAVER_CANCEL, 4031, "saver.cancel", "Cancel")                                             \
-    X(IDS_SAVER_FILTER_SHADERS, 4032, "saver.filter-shaders", "ShaderWall shaders (*.hlsl;*.swg)")   \
-    X(IDS_SAVER_FILTER_ALL, 4033, "saver.filter-all", "All files")                                  \
+    X(IDS_SAVER_DEFAULTS, 4029, "saver.defaults", "Defaults")                                         \
+    X(IDS_SAVER_OK, 4030, "saver.ok", "OK")                                                           \
+    X(IDS_SAVER_CANCEL, 4031, "saver.cancel", "Cancel")                                               \
+    X(IDS_SAVER_FILTER_SHADERS, 4032, "saver.filter-shaders", "ShaderWall shaders (*.hlsl;*.swg)")    \
+    X(IDS_SAVER_FILTER_ALL, 4033, "saver.filter-all", "All files")                                    \
     X(IDS_PREVIEW_CAPTION, 4041, "preview.caption", "ShaderWall (Esc to close preview)")
 
 #define SW_NATIVE_ID(name, value, msgid, text) name = value,

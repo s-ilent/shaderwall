@@ -1323,7 +1323,7 @@ struct Editor {
         if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
             ImGui::TextDisabled("%s", !diagnosticCollect ? tri("diag.collection-disabled", "Collection disabled") : diagnosticLeaseActive ? tri("diag.collecting", "Collecting")
-                                                                                                                                                     : tri("diag.waiting", "Waiting for samples..."));
+                                                                                                                                          : tri("diag.waiting", "Waiting for samples..."));
             if (current(diagnosticSlot)) (void)swdiag::graphs(diagnosticHistory, diagnosticSlot, tick, palette, loc);
         } else
             ImGui::TextWrapped("%s", tri("diag.no-measurements", "No recent measurements available."));
@@ -1433,8 +1433,8 @@ struct Editor {
                     return image;
                 }
                 return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? tri("library.no-thumbnail", "No thumbnail") : missing ? tri("library.missing", "Missing")
-                    : s.shader.empty()                                                                                                                         ? tri("library.built-in", "Built-in")
-                                                                                                                                                               : tri("library.external", "External"));
+                    : s.shader.empty()                                                                                                                                                      ? tri("library.built-in", "Built-in")
+                                                                                                                                                                                            : tri("library.external", "External"));
             ImGui::SameLine();
         }
         ImGui::BeginGroup();
@@ -1451,7 +1451,7 @@ struct Editor {
             ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? tri("library.built-in-dim-animation", "Built-in dim animation") : tri("library.built-in-shader", "Built-in shader"))
                                                                                        : "");
             swui::caption(s.shader.empty() ? tri("library.built-in", "Built-in") : bundled ? tri("library.bundled", "Bundled")
-                                                                      : tri("library.external-shader", "External shader file"));
+                                                                                           : tri("library.external-shader", "External shader file"));
             if (missing) swui::caption(tr(missing));
         }
         ImGui::EndGroup();
@@ -1854,11 +1854,11 @@ struct Editor {
                 // reports. Only the heading is displayed in the chosen language.
                 const std::string key(label);
                 const char* helpTip = key == "Output" ? tri("metadata.output.help", "The wallpaper's authored output range, independent of the display's HDR settings.")
-                    : key == "Encoding"                ? tri("metadata.encoding.help", "The colour encoding expected from the shader.")
-                    : key == "Colour gamut"            ? tri("metadata.colour-gamut.help", "The colour primaries used by the shader.")
-                    : key == "Passes"                  ? tri("metadata.passes.help", "Number of rendering passes in the shader package.")
-                    : key == "Assets"                  ? tri("metadata.assets.help", "Number of embedded texture assets in the shader package.")
-                                                       : nullptr;
+                    : key == "Encoding"               ? tri("metadata.encoding.help", "The colour encoding expected from the shader.")
+                    : key == "Colour gamut"           ? tri("metadata.colour-gamut.help", "The colour primaries used by the shader.")
+                    : key == "Passes"                 ? tri("metadata.passes.help", "Number of rendering passes in the shader package.")
+                    : key == "Assets"                 ? tri("metadata.assets.help", "Number of embedded texture assets in the shader package.")
+                                                      : nullptr;
                 const std::string heading = inspector_heading(key);
                 swui::caption(heading.c_str());
                 if (helpTip) swui::help_tip(helpTip);

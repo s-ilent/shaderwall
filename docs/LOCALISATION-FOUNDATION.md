@@ -193,6 +193,12 @@ translator can see what moved. An ambiguous string carries a `TRANSLATORS:`
 comment at its call site, which `xgettext` copies into the template; the
 comment explains the sense, not the implementation.
 
+`verify` re-extracts when `xgettext` is installed and compares the message set
+with the committed template. A source message that was never extracted, or a
+removed one that still lingers, fails the gate instead of drifting silently.
+Without `xgettext` that one check reports `SKIP`; the rest of the gate still
+runs.
+
 A location changes whenever unrelated code above it moves, so it converts every
 edit into template churn and buries the real change in a review diff. The
 message text and its `TRANSLATORS:` comment are the context; a line number is

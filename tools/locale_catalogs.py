@@ -225,14 +225,59 @@ def source_problems(folder):
     return 0
 
 
+def template_messages(path):
+    """(msgctxt, msgid, msgid_plural) of every message in a template."""
+    _, blocks = split_blocks(path)
+    _, entries, _ = active_entries(blocks)
+    messages = []
+    for block in entries:
+        fields = message_fields(block)
+        messages.append((fields.get('msgctxt', ''), fields.get('msgid', ''), fields.get('msgid_plural', '')))
+    return messages
+
+
+def compare_template(committed, fresh):
+    """Problems where the committed template and a fresh extraction disagree.
+
+    Header fields such as the creation date are not messages, so a rebuild that
+    changed nothing textual compares equal.
+    """
+    old, new = template_messages(committed), template_messages(fresh)
+    if old == new:
+        return []
+    problems = [f'template has a stale message {msgid!r}' for _, msgid, _ in sorted(set(old) - set(new))]
+    problems += [f'template is missing the message {msgid!r}' for _, msgid, _ in sorted(set(new) - set(old))]
+    if not problems:
+        problems.append('template messages are out of order or repeated')
+    return problems
+
+
 def prime(args):
     """Run the native string generator inside this repository."""
     subprocess.run([sys.executable, str(ROOT / "tools" / "native_strings.py"), *args], cwd=ROOT, check=True)
 
 
-def run(args):
-    print('+', subprocess.list2cmdline([str(a) for a in args]), flush=True)
+def run(args, quiet=False):
+    if not quiet:
+        print('+', subprocess.list2cmdline([str(a) for a in args]), flush=True)
     subprocess.run([str(a) for a in args], cwd=ROOT, check=True)
+
+
+def extract(xgettext, pot, quiet=False):
+    """Run xgettext over the product sources and canonicalise the template."""
+    # Native surfaces are plain Win32 and cannot call the adapter, so their
+    # msgids are emitted as gettext() calls for the extractor alone. Without
+    # this the tray and the screensaver would never appear in a catalogue.
+    fragment = ROOT / 'build' / 'locale-extract' / 'native_strings.cpp'
+    prime(['--mode', 'pot', '--out', fragment])
+    paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
+    paths.append(fragment.relative_to(ROOT).as_posix())
+    run([xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--no-location',
+         '--add-comments=TRANSLATORS:',
+         '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
+         '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
+        + [f'--flag={f}' for f in FORMAT_FLAGS] + paths, quiet=quiet)
+    normalise_pot(pot)
 
 
 def catalogues(folder):
@@ -254,19 +299,7 @@ def main():
     pot = folder / 'shaderwall.pot'
     if args.command == 'extract':
         folder.mkdir(exist_ok=True)
-        # Native surfaces are plain Win32 and cannot call the adapter, so their
-        # msgids are emitted as gettext() calls for the extractor alone. Without
-        # this the tray and the screensaver would never appear in a catalogue.
-        fragment = ROOT / 'build' / 'locale-extract' / 'native_strings.cpp'
-        prime(['--mode', 'pot', '--out', fragment])
-        paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
-        paths.append(fragment.relative_to(ROOT).as_posix())
-        run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--no-location',
-             '--add-comments=TRANSLATORS:',
-             '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
-             '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
-            + [f'--flag={f}' for f in FORMAT_FLAGS] + paths)
-        normalise_pot(pot)
+        extract(args.xgettext, pot)
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')
         for po in catalogues(folder):
@@ -275,6 +308,23 @@ def main():
     elif args.command == 'verify':
         if source_problems(folder):
             return 1
+        # A template nobody re-extracts drifts: a message added to the source
+        # never reaches a translator, and a removed one keeps being translated.
+        # Missing xgettext is a skip, matching the fixture check; a real
+        # disagreement is a failure.
+        if pot.is_file() and shutil.which(args.xgettext):
+            with tempfile.TemporaryDirectory(prefix='sw-locale-drift-') as temp:
+                fresh = Path(temp) / 'shaderwall.pot'
+                extract(args.xgettext, fresh, quiet=True)
+                drift = compare_template(pot, fresh)
+            if drift:
+                print('FAIL: the committed template does not match the sources:', file=sys.stderr)
+                for problem in drift:
+                    print('  ' + problem, file=sys.stderr)
+                return 1
+            print('PASS: the committed template matches a fresh extraction')
+        else:
+            print('SKIP: xgettext is not installed, so the template cannot be compared with the sources')
         # A release that ships translations must not pass this by being unable to
         # check them. Missing gettext with no catalogues is fine. Missing gettext
         # with catalogues is a failure, never a skip.

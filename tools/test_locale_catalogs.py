@@ -67,7 +67,8 @@ class CatalogueSourceTests(unittest.TestCase):
     def run_verify(self):
         import sys
         argv = sys.argv
-        sys.argv = ['locale_catalogs.py', 'verify']
+        # This root has no sources, so the template drift check must skip.
+        sys.argv = ['locale_catalogs.py', 'verify', '--xgettext', 'definitely-not-xgettext']
         lc.ROOT = self.root
         try:
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
@@ -122,6 +123,16 @@ class CatalogueSourceTests(unittest.TestCase):
     def test_emoji_fails(self):
         self.write('shaderwall.pot', self.header() + 'msgid "Ready \U0001F680"\nmsgstr ""\n'.encode())
         self.assertNotEqual(self.run_verify(), 0)
+
+    def test_compare_template_reports_stale_and_missing(self):
+        committed = self.write('committed.pot', self.header() + b'msgid "A"\nmsgstr ""\n')
+        fresh = self.write('fresh.pot', self.header() + b'msgid "B"\nmsgstr ""\n')
+        self.assertEqual(len(lc.compare_template(committed, fresh)), 2)
+
+    def test_compare_template_ignores_the_header_date(self):
+        committed = self.write('committed.pot', self.header('2026-01-01 00:00+0000') + b'msgid "A"\nmsgstr ""\n')
+        fresh = self.write('fresh.pot', self.header('2026-12-09 12:00+1030') + b'msgid "A"\nmsgstr ""\n')
+        self.assertEqual(lc.compare_template(committed, fresh), [])
 
     def test_normalise_pot_sorts_dedupes_and_is_idempotent(self):
         path = self.write('shaderwall.pot', b'#: src/a.cpp:1\nmsgid "B"\nmsgstr ""\n\n'

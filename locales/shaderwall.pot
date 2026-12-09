@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:44+1030\n"
+"POT-Creation-Date: 2026-12-09 23:48+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -444,7 +444,7 @@ msgstr ""
 msgid "displays.refresh.help"
 msgstr ""
 
-#. English: Could not add the screensaver to the Windows list.
+#. English: Could not add the screen saver to the Windows list.
 msgid "error.add.screensaver"
 msgstr ""
 
@@ -504,7 +504,7 @@ msgstr ""
 msgid "error.refresh.library"
 msgstr ""
 
-#. English: Could not register the screensaver.
+#. English: Could not register the screen saver.
 msgid "error.register.screensaver"
 msgstr ""
 
@@ -648,10 +648,10 @@ msgstr ""
 msgid "language.label"
 msgstr ""
 
-#. English: Added {} bundled wallpaper to the library.
+#. English: Added {} bundled wallpaper to the Library.
 #, c++-format
 msgid "library.added"
-msgid_plural "Added {} bundled wallpapers to the library."
+msgid_plural "Added {} bundled wallpapers to the Library."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1036,7 +1036,7 @@ msgstr ""
 msgid "saver.not-selected"
 msgstr ""
 
-#. English: All monitors. Trusted shader files only. Preview is SDR.
+#. English: All displays. Trusted shader files only. Preview is SDR.
 msgid "saver.note"
 msgstr ""
 

@@ -28,7 +28,7 @@
     X(IDS_SAVER_PACKED_HDR, 4025, "saver.packed-hdr", "Prefer packed 10-bit PQ HDR (FP16 fallback)")  \
     X(IDS_SAVER_FPS_LABEL, 4026, "saver.fps-label", "FPS (1-60):")                                  \
     X(IDS_SAVER_SCALE_LABEL, 4027, "saver.scale-label", "Scale (0.1-1):")                           \
-    X(IDS_SAVER_NOTE, 4028, "saver.note", "All monitors. Trusted shader files only. Preview is SDR.") \
+    X(IDS_SAVER_NOTE, 4028, "saver.note", "All displays. Trusted shader files only. Preview is SDR.") \
     X(IDS_SAVER_DEFAULTS, 4029, "saver.defaults", "Defaults")                                       \
     X(IDS_SAVER_OK, 4030, "saver.ok", "OK")                                                         \
     X(IDS_SAVER_CANCEL, 4031, "saver.cancel", "Cancel")                                             \

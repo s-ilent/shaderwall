@@ -903,7 +903,7 @@ struct Editor {
             swsettings::atomic_save_bytes(marker, markerText);
         }
         if (added || failed) {
-            status = nformat(added, "library.added", "Added {} bundled wallpaper to the library.", "Added {} bundled wallpapers to the library.", added);
+            status = nformat(added, "library.added", "Added {} bundled wallpaper to the Library.", "Added {} bundled wallpapers to the Library.", added);
             if (failed) status += " Failed: " + std::to_string(failed) + ". " + firstError;
         }
     }
@@ -1913,7 +1913,7 @@ struct Editor {
             const auto saver = dir / L"ShaderWall.scr";
             const bool selected = swsaverreg::is_selected(saver);
             const bool listed = swsaverreg::listed(saver);
-            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tri("error.register.screensaver", "Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tri("saver.use.help", "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tri("error.add.screensaver", "Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tri("saver.add.help", "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
+            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tri("error.register.screensaver", "Could not register the screen saver.")); }, !fixtureMode && !selected, nullptr, tri("saver.use.help", "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tri("error.add.screensaver", "Could not add the screen saver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tri("saver.add.help", "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
             if (!selected)
                 swui::caption(tri("saver.not-selected", "Windows is not launching ShaderWall as the screen saver."));
             else if (!listed)

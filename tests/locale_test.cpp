@@ -38,6 +38,12 @@ int main(int argc, char** argv) {
     assert(ru.trn(21, "wallpaper", "wallpapers") == "обои-одни");
     assert(ru.trcn("gallery", 2, "item", "items") == "элемента");
     assert(ja.label("apply", "Apply") == "適用###apply");
+    // A message no catalogue carries must fall back to the English source. The
+    // runtime echoes the id in that case, and the echo must not reach the UI:
+    // ID-keyed text would then render as its own catalogue key.
+    assert(english.lookup("footer.apply").empty());
+    assert(ja.lookup("footer.apply").empty());
+    assert(ja.label("footer.apply", "Apply") == "Apply###footer.apply");
     const auto owned = ja.tr("Apply");
     ja = swlocale::Catalog{};
     assert(owned == "適用" && ja.tr("Apply") == "Apply");

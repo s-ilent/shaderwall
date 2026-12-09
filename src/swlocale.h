@@ -58,7 +58,15 @@ class Catalog {
     }
     // A raw lookup: empty when the key is absent, so the caller supplies its own
     // English fallback. Used for ID-keyed messages.
-    std::string lookup(std::string_view key) const { return std::string(backend.translate(key)); }
+    //
+    // dp_intl returns the id unchanged for a message no catalogue carries, so an
+    // echoed key is a miss rather than a translation. Reading the echo as a hit
+    // rendered ID-keyed text as its own catalogue key.
+    std::string lookup(std::string_view key) const {
+        const auto result = backend.translate(key);
+        if (result.empty() || result == key) return {};
+        return std::string(result);
+    }
     std::string trc(std::string_view context, std::string_view english) const {
         const auto result = backend.translateContext(context, english);
         return std::string(result.empty() ? english : result);

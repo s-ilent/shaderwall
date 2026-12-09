@@ -753,7 +753,7 @@ struct Editor {
     }
 
     void browse(swsettings::Settings& s, bool saverOnly = false) {
-        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);COMDLG_FILTERSPEC filter[]={{L"ShaderWall shaders",shaderFilter.c_str()},{L"All files",L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tri("status.shader.selected", "Shader selected. Apply to save the change."); });
+        action([&] {ComPtr<IFileOpenDialog> dlg;require(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)),"Open shader dialog");std::wstring shaderFilter=swformat::filter(saverOnly?swformat::ScreenSaver:swformat::Import);const std::wstring shaderFilterName=swutf8::widen(tr("ShaderWall shaders")), allFilesName=swutf8::widen(tr("All files"));COMDLG_FILTERSPEC filter[]={{shaderFilterName.c_str(),shaderFilter.c_str()},{allFilesName.c_str(),L"*.*"}};require(dlg->SetFileTypes(2,filter),"Shader filter");require(dlg->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM),"Shader dialog options");HRESULT hr=dlg->Show(hwnd);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;require(hr,"Open shader");auto p=dialog_path(dlg.Get());if(!sweditor::supported(p))throw std::runtime_error("Unsupported shader extension");if(saverOnly)swsaver::validate(swsaver::Config{swutf8::path(p)});if(s.shader!=swutf8::path(p))s.parameters.clear();s.shader=swutf8::path(p);status = tri("status.shader.selected", "Shader selected. Apply to save the change."); });
     }
     // Only source IO/compilation runs on the worker. D3D11 resource creation and
     // immediate-context work stay on the UI thread. At most one job is in flight.
@@ -1029,7 +1029,8 @@ struct Editor {
     std::optional<fs::path> pick_import(bool assets) {
         ComPtr<IFileOpenDialog> dlg;
         require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)), "Import file dialog");
-        COMDLG_FILTERSPEC filter[] = {{assets ? L"Local asset map" : L"Wallpaper source", assets ? L"*.json" : L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"}};
+        const std::wstring filterName = swutf8::widen(assets ? tr("Local asset map") : tr("Wallpaper source"));
+        COMDLG_FILTERSPEC filter[] = {{filterName.c_str(), assets ? L"*.json" : L"*.hlsl;*.glsl;*.json;*.dxbc;*.swp"}};
         require(dlg->SetFileTypes(1, filter), "Import filter");
         require(dlg->SetOptions(FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM), "Import options");
         auto hr = dlg->Show(hwnd);
@@ -1931,7 +1932,8 @@ struct Editor {
             require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)), "Export appearance dialog");
         else
             require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)), "Import appearance dialog");
-        COMDLG_FILTERSPEC filter[] = {{L"ShaderWall appearance", L"*.toml"}};
+        const std::wstring filterName = swutf8::widen(tr("ShaderWall appearance"));
+        COMDLG_FILTERSPEC filter[] = {{filterName.c_str(), L"*.toml"}};
         require(dlg->SetFileTypes(1, filter), "Appearance filter");
         require(dlg->SetDefaultExtension(L"toml"), "Appearance extension");
         require(dlg->SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (write ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST)), "Appearance options");

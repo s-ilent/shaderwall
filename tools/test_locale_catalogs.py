@@ -106,6 +106,23 @@ class CatalogueSourceTests(unittest.TestCase):
                                      b'"Project-Id-Version: ShaderWall\\n"\n\nmsgid "A"\nmsgstr ""\n')
         self.assertNotEqual(self.run_verify(), 0)
 
+    def test_fragment_message_fails(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "Added "\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_plural_fragment_fails(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "One file"\nmsgid_plural " files"\n'
+                                                    b'msgstr[0] ""\nmsgstr[1] ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_marketing_wording_fails(self):
+        self.write('shaderwall.pot', self.header() + b'msgid "Supercharge your workflow"\nmsgstr ""\n')
+        self.assertNotEqual(self.run_verify(), 0)
+
+    def test_emoji_fails(self):
+        self.write('shaderwall.pot', self.header() + 'msgid "Ready \U0001F680"\nmsgstr ""\n'.encode())
+        self.assertNotEqual(self.run_verify(), 0)
+
     def test_normalise_pot_sorts_dedupes_and_is_idempotent(self):
         path = self.write('shaderwall.pot', b'#: src/a.cpp:1\nmsgid "B"\nmsgstr ""\n\n'
                                              b'#: src/a.cpp:2\nmsgid "A"\nmsgstr ""\n\n'

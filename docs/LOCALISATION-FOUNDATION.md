@@ -184,7 +184,14 @@ and do not pass a translated string as a `printf` format argument;
 Catalogue sources are canonical. `extract` and `merge` rewrite the files they
 touch: no `#: file:line` locations, one entry per message, entries in gettext
 key order, and, for the template, ShaderWall's own header rather than
-xgettext's placeholder text. `verify` fails when a source is not in that form.
+xgettext's placeholder text. `verify` fails when a source is not in that form,
+and it also rejects the mechanical copy smells: a fragment that starts or ends
+with whitespace, marketing verbs from the UI review guide, and emoji.
+
+`merge` keeps the previous text on changed entries (`msgmerge --previous`) so a
+translator can see what moved. An ambiguous string carries a `TRANSLATORS:`
+comment at its call site, which `xgettext` copies into the template; the
+comment explains the sense, not the implementation.
 
 A location changes whenever unrelated code above it moves, so it converts every
 edit into template churn and buries the real change in a review diff. The
@@ -206,7 +213,7 @@ To try a language locally, put `<tag>.mo` in `locales\` beside
 | `locale_test` | The adapter loads, translates, pluralises and falls back, and leaves `LC_NUMERIC` alone. |
 | `language_model_test` | Preference validation, manifest discovery, resolution, and the keep-on-failure rule. |
 | `tools/locale_fixtures.py check` | A committed `.mo` fixture still matches its `.po` source. |
-| `tools/locale_catalogs.py verify` | Catalogue sources compile and are canonical: no locations, sorted, unique, and the template carries ShaderWall's metadata. |
+| `tools/locale_catalogs.py verify` | Catalogue sources compile and are canonical: no locations, sorted, unique, no copy smells, and the template carries ShaderWall's metadata. |
 
 These run from `validate_locale.cmd`, which the release gate invokes. The
 fixtures are committed `.mo` files, so the gate does not need GNU gettext; the

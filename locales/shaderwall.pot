@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 11:38+1030\n"
+"POT-Creation-Date: 2026-12-09 11:57+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -100,8 +100,8 @@ msgid "Cancelling import..."
 msgstr ""
 
 msgid ""
-"Choose the language of the settings interface. A language is listed once its "
-"catalogue is installed."
+"Choose the language of the settings interface. A language appears once its "
+"translation is installed."
 msgstr ""
 
 msgid "Clear history"
@@ -221,6 +221,7 @@ msgstr ""
 msgid "Discard unsaved changes and restore saved settings."
 msgstr ""
 
+#. TRANSLATORS: A monitor or screen, not the verb.
 msgid "Display"
 msgstr ""
 
@@ -272,7 +273,7 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
-msgid "Launch requested. See session.log for engine diagnostics."
+msgid "Launch requested. Check the session log if ShaderWall does not appear."
 msgstr ""
 
 msgid "Library"
@@ -288,13 +289,6 @@ msgid "Manage all displays"
 msgstr ""
 
 msgid "Measurement details"
-msgstr ""
-
-msgid ""
-"Measurements are collected in one-second intervals. Missing samples appear "
-"as gaps. GPU execution time excludes desktop composition. CPU draw-start "
-"intervals do not measure display scanout. Additional GPU timing collection "
-"stops when Diagnostics is no longer visible."
 msgstr ""
 
 msgid "Missing wallpaper cleared. Apply to save the change."
@@ -346,6 +340,7 @@ msgstr ""
 msgid "Preview"
 msgstr ""
 
+#. TRANSLATORS: A saved set of settings, not a user account.
 msgid "Profile"
 msgstr ""
 
@@ -375,12 +370,14 @@ msgstr ""
 msgid "Render scale (%)"
 msgstr ""
 
+#. TRANSLATORS: The graphics backend that draws the wallpaper.
 msgid "Renderer"
 msgstr ""
 
 msgid "Rendering"
 msgstr ""
 
+#. TRANSLATORS: Resets this setting to its built-in value.
 msgid "Restore default"
 msgstr ""
 
@@ -394,6 +391,12 @@ msgid "Retry update"
 msgstr ""
 
 msgid "Revert"
+msgstr ""
+
+msgid ""
+"Samples are collected once per second. A gap means samples were missed. GPU "
+"time excludes desktop composition. CPU draw-start time does not measure "
+"display scanout. Extra GPU timing stops when Diagnostics is not visible."
 msgstr ""
 
 msgid "Save"

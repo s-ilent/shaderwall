@@ -386,6 +386,7 @@ struct Editor {
         text.limitGpu = fl("Limit wallpaper GPU time", "display.limit-gpu");
         text.gpuBudget = fl("GPU time (ms/s)", "display.gpu-budget");
         text.adaptive = fl("Adaptive resolution", "display.adaptive");
+        // TRANSLATORS: Resets this setting to its built-in value.
         text.restoreDefault = fl("Restore default", "display.restore-default");
         text.performance = tr("Performance");
         text.packedPq = tr("Packed PQ (10-bit)");
@@ -1279,6 +1280,7 @@ struct Editor {
                         break;
                     }
             if (current(diagnosticSlot)) {
+                // TRANSLATORS: A monitor or screen, not the verb.
                 swui::form("diagnostic-display", {{fl("Display", "diag.display"), [&](float width) {
                                                        ImGui::SetNextItemWidth(width);
                                                        const auto label = diagnostic_display_name(diagnosticSlot);
@@ -1306,7 +1308,7 @@ struct Editor {
         } else
             ImGui::TextWrapped("%s", tr("No recent measurements available."));
         if (swui::disclosure(tl("Measurement details", "diag.measurement-details"))) {
-            ImGui::TextWrapped("%s", tr("Measurements are collected in one-second intervals. Missing samples appear as gaps. GPU execution time excludes desktop composition. CPU draw-start intervals do not measure display scanout. Additional GPU timing collection stops when Diagnostics is no longer visible."));
+            ImGui::TextWrapped("%s", tr("Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible."));
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
                 ImGui::TextWrapped("%s", diagnosticText->c_str());
@@ -1318,7 +1320,7 @@ struct Editor {
     }
 
     void launch() {
-        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status = tr("Launch requested. See session.log for engine diagnostics."); });
+        action([&] {if(!original||dirty())throw std::runtime_error("Save the profile before launching");HANDLE owner=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ShaderWall.DesktopOwner");if(owner){CloseHandle(owner);throw std::runtime_error("ShaderWall is already running. Exit it from the tray before restarting.");}if(!custom)start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet");else start.launch(dir/L"ShaderWall.exe",L"--multi --tray --quiet --config "+quote(config.wstring()));status = tr("Launch requested. Check the session log if ShaderWall does not appear."); });
     }
     bool autostart(bool enable) {
         return action([&] {if(custom)throw std::runtime_error("Autostart uses the default profile only");if(enable){if(!original)throw std::runtime_error("Apply the default profile before enabling start at sign-in.");auto exe=dir/L"ShaderWallStartup.exe";if(!fs::is_regular_file(exe))throw std::runtime_error("Missing startup launcher");swtray::set_startup(swmulti::startup_command(exe.wstring()),true);}else swtray::set_startup(L"",false);status.clear(); }, tr("Could not update start at sign-in."));
@@ -1618,6 +1620,7 @@ struct Editor {
         const auto old = s;
         // The backend is a process-wide preference, so it sits with the desktop defaults rather
         // than per output.
+        // TRANSLATORS: The graphics backend that draws the wallpaper.
         swui::form("backend", {{fl("Renderer", "perf.renderer"), [&](float width) {
                                     static const char* const modes[] = {"Automatic", "Direct3D 12", "Direct3D 11"};
                                     static const char* const keys[] = {"perf.renderer-auto", "perf.renderer-d3d12", "perf.renderer-d3d11"};
@@ -1723,7 +1726,7 @@ struct Editor {
         // language at a frame boundary; English always works without a file.
         const std::string systemEntry = loc.tr("Follow Windows") + " · " + swlang::resolve(swlang::system_tag, languages, swlocale::system_languages());
         const std::string languageLabel = loc.tr("Language");
-        const std::string languageHelp = loc.tr("Choose the language of the settings interface. A language is listed once its catalogue is installed.");
+        const std::string languageHelp = loc.tr("Choose the language of the settings interface. A language appears once its translation is installed.");
         std::vector<std::string> languageValues{swlang::system_tag}, languageNames{systemEntry};
         for (const auto& tag : languages) {
             languageValues.push_back(tag);
@@ -1771,6 +1774,7 @@ struct Editor {
         const bool defaults = swui::disclosure(defaultsLabel.c_str());
         swui::help_tip(defaultsHelp.c_str());
         if (defaults) monitor_settings(draft.defaults, -1);
+        // TRANSLATORS: A saved set of settings, not a user account.
         const std::string profileHeading = loc.tr("Profile");
         swui::section(profileHeading.c_str());
         const auto configText = swutf8::path(config);

@@ -33,6 +33,11 @@ KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1'
 FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
 LOCATION = re.compile(rb'^#:')
+# Copy smells, from the UI review guide: a marketing verb or a decorative
+# emoji says nothing about what the control does.
+MARKETING = re.compile(r'\b(?:elevate|supercharge|unleash|streamline|empower|seamless|'
+                       r'intuitive|cutting-edge|next-generation|revolutioni[sz]e)\b', re.I)
+EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\uFE0F]')
 CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
 # The template is a project file, not a scratch pad: it names the project, the
 # place to report a bad string and the encoding, and it carries no per-language
@@ -81,19 +86,47 @@ def decode_string(raw):
                    for part in STRING.findall(raw))
 
 
-def message_key(block):
-    """(msgctxt, msgid) of one block, decoded."""
+def message_fields(block):
+    """Decoded msgctxt, msgid and msgid_plural of one block."""
     fields, current = {}, None
     for line in block.decode('utf-8').splitlines():
         head = line.split(' ', 1)[0]
-        if head in ('msgctxt', 'msgid'):
+        if head in ('msgctxt', 'msgid', 'msgid_plural'):
             current = head
             fields[head] = line[len(head) + 1:]
         elif current and line.startswith('"'):
             fields[current] += line
         else:
             current = None
-    return decode_string(fields.get('msgctxt', '')), decode_string(fields.get('msgid', ''))
+    return {name: decode_string(value) for name, value in fields.items()}
+
+
+def message_key(block):
+    """(msgctxt, msgid) of one block, decoded."""
+    fields = message_fields(block)
+    return fields.get('msgctxt', ''), fields.get('msgid', '')
+
+
+def copy_problems(block):
+    """User-facing copy smells: fragments, marketing wording and emoji.
+
+    A message is read by a person, not by the implementation. Half a sentence
+    glued to a number cannot be translated, a marketing verb says nothing, and
+    an emoji is decoration where words belong.
+    """
+    fields = message_fields(block)
+    problems = []
+    for name in ('msgid', 'msgid_plural'):
+        text = fields.get(name)
+        if text is None:
+            continue
+        if text != text.strip():
+            problems.append(f'fragment {text!r}')
+        for smell, pattern in (('marketing wording', MARKETING), ('emoji', EMOJI)):
+            match = pattern.search(text)
+            if match:
+                problems.append(f'{smell} {match.group(0)!r}')
+    return problems
 
 
 def sort_key(block):
@@ -175,6 +208,9 @@ def source_problems(folder):
             problems.append(f'{path.name}: duplicate message {duplicates[0][1]!r}')
         if order != sorted(order):
             problems.append(f'{path.name}: messages are not in gettext key order')
+        for block in entries:
+            for problem in copy_problems(block):
+                problems.append(f'{path.name}: {message_key(block)[1]!r}: {problem}')
         if path.suffix == '.pot':
             match = CREATION_DATE.search(header.decode('utf-8') if header else '')
             expected = pot_header(match.group(1) if match else '')
@@ -234,7 +270,7 @@ def main():
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')
         for po in catalogues(folder):
-            run([args.msgmerge, '--update', '--backup=none', po, pot])
+            run([args.msgmerge, '--update', '--previous', '--backup=none', po, pot])
             normalise_po(po)
     elif args.command == 'verify':
         if source_problems(folder):

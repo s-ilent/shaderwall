@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 22:24+1030\n"
+"POT-Creation-Date: 2026-12-09 22:31+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -429,9 +429,6 @@ msgid "Listed in Settings"
 msgstr ""
 
 msgid "Load appearance settings from a file."
-msgstr ""
-
-msgid "Log copied."
 msgstr ""
 
 msgid ""
@@ -901,6 +898,10 @@ msgid "Windows is not launching ShaderWall as the screen saver."
 msgstr ""
 
 msgid "Windows startup registration could not be read."
+msgstr ""
+
+#. English: Log copied.
+msgid "log.copied"
 msgstr ""
 
 msgid "ms"

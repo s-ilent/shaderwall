@@ -343,6 +343,12 @@ struct Editor {
         frameText.push_back(loc.tr(english));
         return frameText.back().c_str();
     }
+    // ID-keyed text: the ID is the catalogue key and the English stays the
+    // fallback. The template carries the English as a translator comment.
+    const char* tri(const char* id, const char* english) const {
+        frameText.push_back(loc.tri(id, english));
+        return frameText.back().c_str();
+    }
     const char* trc(const char* context, const char* english) const {
         frameText.push_back(loc.trc(context, english));
         return frameText.back().c_str();
@@ -1246,7 +1252,7 @@ struct Editor {
             }
             ImGui::EndChild();
         }
-        swui::row({swui::button(tl("Refresh", "log.refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("Copy log", "log.copy"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tr("Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("Open log folder", "log.open-folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
+        swui::row({swui::button(tl("Refresh", "log.refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("Copy log", "log.copy"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("Open log folder", "log.open-folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tr("Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
     }
 
     void diagnostics_panel(int display = -1) {

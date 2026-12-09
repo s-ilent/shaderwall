@@ -29,6 +29,17 @@ of the product. `tinygettext` was rejected because it maps known plural formula
 strings to functions instead of evaluating the formula, which truncates the
 valid gettext space.
 
+## Message identity
+
+A message is migrating from its English text as the catalogue key to a stable
+ID. `tri("log.copied", "Log copied.")` looks the ID up in the catalogue and
+falls back to the English argument, so English still works with no catalogue.
+The template keeps the English as a `#. English:` comment, the only place a
+translator can read what an ID means. `extract` refuses an ID whose template
+entry is missing, and refuses two different English texts for one ID. Call
+sites that are not migrated yet still use `tr` with the English key, so both
+forms coexist while the migration proceeds.
+
 ## Candidate gate
 
 The pinned upstream tree was cloned, inspected and tested before adoption.

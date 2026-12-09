@@ -26,7 +26,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2',
-            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1', 'N_:1')
+            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1', 'N_:1', 'tri:1')
 # GNU gettext validates std::format placeholders itself, but only for messages it
 # has flagged. msgfmt --check-format then rejects a translation that renames, drops
 # or retypes an argument, so no second placeholder checker is needed here.
@@ -39,6 +39,10 @@ MARKETING = re.compile(r'\b(?:elevate|supercharge|unleash|streamline|empower|sea
                        r'intuitive|cutting-edge|next-generation|revolutioni[sz]e)\b', re.I)
 EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\uFE0F]')
 CREATION_DATE = re.compile(r'^"POT-Creation-Date: (.*?)\\n"$', re.M)
+# tri("id", "English") keeps the English in code as the runtime fallback. The
+# template must carry it as a comment, or a translator sees only an ID.
+ID_CALL = re.compile(r'\btri\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+CPP_ESCAPES = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
 # The template is a project file, not a scratch pad: it names the project, the
 # place to report a bad string and the encoding, and it carries no per-language
 # fields. msginit/msgmerge add Language, Plural-Forms and the translator fields
@@ -191,6 +195,49 @@ def normalise_pot(path):
     path.write_bytes(head + newline if not body else head + newline + newline + join_blocks(newline, body))
 
 
+def unescape_cpp(text):
+    return re.sub(r'\\(.)', lambda match: CPP_ESCAPES.get(match.group(1), match.group(1)), text)
+
+
+def english_references(folder):
+    """Map each message ID to its English fallback, read from the sources."""
+    references = {}
+    for path in sorted(folder.rglob('*')):
+        if path.suffix not in ('.h', '.cpp'):
+            continue
+        for match in ID_CALL.finditer(path.read_text(encoding='utf-8', errors='ignore')):
+            key, english = match.group(1), unescape_cpp(match.group(2))
+            if references.setdefault(key, english) != english:
+                raise SystemExit(f'{path.name}: message ID {key!r} has two different English texts')
+    return references
+
+
+def annotate_english(pot, folder):
+    """Attach the English text of every ID-keyed message as a comment.
+
+    The ID is the catalogue key, so this comment is the only place a translator
+    can read what the message says. An ID with no template entry means the call
+    was not extracted, which is a failure rather than a silent omission.
+    """
+    references = english_references(folder)
+    if not references:
+        return
+    newline, blocks = split_blocks(pot)
+    header, entries, obsolete = active_entries(blocks)
+    rewritten = []
+    for block in entries:
+        english = references.pop(message_key(block)[1], None)
+        if english is None or b'#. English: ' in block:
+            rewritten.append(block)
+            continue
+        comment = '#. English: ' + english.replace('\n', '\\n')
+        rewritten.append(comment.encode('utf-8') + newline + block)
+    if references:
+        raise SystemExit('No template entry for message ID(s): ' + ', '.join(sorted(references))
+                         + '; is the call inside a keyword the extractor knows?')
+    pot.write_bytes(join_blocks(newline, ([header] if header else []) + rewritten + obsolete))
+
+
 def source_problems(folder):
     """Every reason a catalogue source is not canonical, newest state only."""
     problems = []
@@ -277,6 +324,7 @@ def extract(xgettext, pot, quiet=False):
          '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
          '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
         + [f'--flag={f}' for f in FORMAT_FLAGS] + paths, quiet=quiet)
+    annotate_english(pot, ROOT / 'src')
     normalise_pot(pot)
 
 

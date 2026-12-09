@@ -169,5 +169,51 @@ class CatalogueSourceTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
 
 
+class EnglishReferenceTests(unittest.TestCase):
+    """An ID-keyed entry is unreadable to a translator without its English."""
+
+    def setUp(self):
+        self.original = lc.ROOT
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.temp.name)
+        (self.root / 'src').mkdir()
+        (self.root / 'locales').mkdir()
+        lc.ROOT = self.root
+
+    def tearDown(self):
+        self.temp.cleanup()
+        lc.ROOT = self.original
+
+    def source(self, text, name='a.cpp'):
+        (self.root / 'src' / name).write_text(text, encoding='utf-8', newline='')
+
+    def template(self, text):
+        path = self.root / 'locales' / 'shaderwall.pot'
+        path.write_text(text, encoding='utf-8', newline='')
+        return path
+
+    def test_references_are_read_from_the_sources(self):
+        self.source('const char* x = tri("log.copied", "Log copied.");\n')
+        self.assertEqual(lc.english_references(self.root / 'src'), {'log.copied': 'Log copied.'})
+
+    def test_conflicting_english_for_one_id_is_rejected(self):
+        self.source('tri("log.copied", "Log copied.");\n', name='a.cpp')
+        self.source('tri("log.copied", "Copied.");\n', name='b.cpp')
+        with self.assertRaises(SystemExit):
+            lc.english_references(self.root / 'src')
+
+    def test_annotate_adds_the_english_comment(self):
+        self.source('tri("log.copied", "Log copied.");\n')
+        path = self.template('msgid ""\nmsgstr ""\n\nmsgid "log.copied"\nmsgstr ""\n')
+        lc.annotate_english(path, self.root / 'src')
+        self.assertIn(b'#. English: Log copied.\nmsgid "log.copied"', path.read_bytes())
+
+    def test_annotate_rejects_an_id_with_no_entry(self):
+        self.source('tri("log.copied", "Log copied.");\n')
+        path = self.template('msgid ""\nmsgstr ""\n\nmsgid "other"\nmsgstr ""\n')
+        with self.assertRaises(SystemExit):
+            lc.annotate_english(path, self.root / 'src')
+
+
 if __name__ == '__main__':
     unittest.main()

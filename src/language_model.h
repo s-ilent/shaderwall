@@ -164,6 +164,12 @@ struct Localisation {
         }
     }
     std::string tr(std::string_view english) const { return catalog.tr(english); }
+    // ID-keyed messages: the catalogue is looked up by stable ID, and the source
+    // text stays in code as the fallback, so English works with no catalogue.
+    std::string tri(std::string_view id, std::string_view english) const {
+        const auto result = catalog.lookup(id);
+        return result.empty() ? std::string(english) : result;
+    }
     std::string trc(std::string_view context, std::string_view english) const { return catalog.trc(context, english); }
     std::string label(std::string_view english, std::string_view id) const { return catalog.label(english, id); }
 };

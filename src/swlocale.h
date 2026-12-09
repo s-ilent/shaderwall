@@ -56,6 +56,9 @@ class Catalog {
         const auto result = backend.translate(english);
         return std::string(result.empty() ? english : result);
     }
+    // A raw lookup: empty when the key is absent, so the caller supplies its own
+    // English fallback. Used for ID-keyed messages.
+    std::string lookup(std::string_view key) const { return std::string(backend.translate(key)); }
     std::string trc(std::string_view context, std::string_view english) const {
         const auto result = backend.translateContext(context, english);
         return std::string(result.empty() ? english : result);

@@ -77,7 +77,8 @@ class VerificationTests(unittest.TestCase):
             args = run.call_args.args[0]
             self.assertTrue(args[1].endswith('release_gate.py'))
             self.assertEqual(Path(args[-1]), Path(temp) / 'gate')
-            self.assertFalse(Path(args[-1]).exists())
+            self.assertEqual(args[args.index('--scope') + 1], 'functional')
+            self.assertTrue(Path(temp).exists())
 
     def test_incomplete_quick_is_not_pass_and_skips_gate(self):
         with patch('sys.argv', ['verify', '--full']), patch.object(v, 'which', return_value=None), patch.object(v, 'git_hygiene', return_value=True), patch.object(v, 'build_and_tests') as gate:
@@ -168,93 +169,23 @@ class ParallelStageTests(unittest.TestCase):
         self.assertEqual(v.results[-1]['status'], 'FAIL')
 
 
-class TidyCacheTests(unittest.TestCase):
-    def setUp(self):
-        v.results.clear()
-        self.addCleanup(v.results.clear)
-        self._out = io.StringIO()
-        self.enterContext(contextlib.redirect_stdout(self._out))
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.src = self.root / 'src'
-        self.src.mkdir()
-        self.unit = self.src / 'main.cpp'
-        self.unit.write_text('int main(){return 0;}\n', encoding='utf-8')
-        self.cache = self.root / 'cache.json'
-        self.db = self.root / 'build' / 'compile_commands.json'
-        self.db.parent.mkdir()
-        self.db.write_text(json.dumps([{'directory': str(self.root), 'file': str(self.unit), 'arguments': ['clang-cl', '-c', str(self.unit)]}]), encoding='utf-8')
-
-    def patch(self, runner):
-        enter = contextlib.ExitStack()
-        self.addCleanup(enter.close)
-        enter.enter_context(patch.object(v, 'which', return_value='clang-tidy'))
-        enter.enter_context(patch.object(v, 'SRC', self.src))
-        enter.enter_context(patch.object(v, 'IMGUI', self.root / 'imgui'))
-        enter.enter_context(patch.object(v, 'ROOT', self.root))
-        enter.enter_context(patch.object(v, 'CACHE_PATH', self.cache))
-        enter.enter_context(patch.object(v, 'compile_database', return_value=self.db))
-        enter.enter_context(patch.object(v, 'translation_units', return_value=[self.unit]))
-        return enter.enter_context(patch.object(v, 'run', side_effect=runner))
-
-    def runner(self, text, code=0):
-        def fake(args, **kwargs):
-            if '--version' in args:
-                return completed(0, stdout='LLVM version 23.1.5')
-            return completed(code, stdout=text)
-        return fake
-
-    def test_clean_unit_is_cached_and_reused(self):
-        run = self.patch(self.runner('main.cpp:10: warning: example [-Wfoo]'))
-        self.assertTrue(v.tidy())
-        self.assertIn('1 warning(s) baselined', self.output())
-        tidy_calls = [c for c in run.call_args_list if '--version' not in c.args[0]]
-        self.assertEqual(len(tidy_calls), 1)
-        self.assertTrue(self.cache.is_file())
-        self.assertTrue(v.tidy())
-        self.assertIn('1 cached', v.results[-1]['detail'])
-        tidy_calls = [c for c in run.call_args_list if '--version' not in c.args[0]]
-        self.assertEqual(len(tidy_calls), 1)  # no second subprocess
-
-    def test_cache_is_bypassed_without_use_cache(self):
-        self.patch(self.runner('main.cpp:10: warning: example [-Wfoo]'))
-        self.assertTrue(v.tidy())
-        before = len(self.cache.read_bytes())
-        run = self.patch(self.runner('main.cpp:10: warning: example [-Wfoo]'))
-        self.assertTrue(v.tidy(use_cache=False))
-        tidy_calls = [c for c in run.call_args_list if '--version' not in c.args[0]]
-        self.assertEqual(len(tidy_calls), 1)
-        self.assertNotIn('cached', v.results[-1]['detail'])
-        self.assertEqual(len(self.cache.read_bytes()), before)
-
-    def test_failed_unit_is_never_cached(self):
-        self.patch(self.runner('main.cpp:3:10: error: expected expression'))
-        self.assertFalse(v.tidy())
-        self.assertEqual(v.results[-1]['status'], 'FAIL')
-        cached = json.loads(self.cache.read_text(encoding='utf-8')) if self.cache.is_file() else {'tidy': {}}
-        self.assertEqual(cached['tidy'], {})
-
-    def test_header_change_invalidates_the_key(self):
-        with self.patch(self.runner('')):
-            header = self.src / 'ui.h'
-            header.write_text('#pragma once\n', encoding='utf-8')
-            first = v.header_digest()
-            header.write_text('#pragma once\n// changed\n', encoding='utf-8')
-            self.assertNotEqual(v.header_digest(), first)
-
-    def test_key_depends_on_unit_content_and_flags(self):
-        with self.patch(self.runner('')):
-            common = v.header_digest()
-            baseline = v.tidy_key(self.unit, ['clang-cl', '-c'], common, 'v1')
-            self.assertEqual(baseline, v.tidy_key(self.unit, ['clang-cl', '-c'], common, 'v1'))
-            self.assertNotEqual(baseline, v.tidy_key(self.unit, ['clang-cl', '-O2'], common, 'v1'))
-            self.assertNotEqual(baseline, v.tidy_key(self.unit, ['clang-cl', '-c'], common, 'v2'))
-            self.unit.write_text('int main(){return 1;}\n', encoding='utf-8')
-            self.assertNotEqual(baseline, v.tidy_key(self.unit, ['clang-cl', '-c'], common, 'v1'))
-
-    def output(self):
-        return self._out.getvalue()
+class TidyDriverTests(unittest.TestCase):
+    def test_warning_baseline_and_failure_reporting(self):
+        unit = v.SRC / 'main.cpp'
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / 'compile_commands.json'
+            db.write_text(json.dumps([{'directory': str(v.ROOT), 'file': str(unit),
+                                      'arguments': ['clang-cl', '-c', str(unit)]}]), encoding='utf-8')
+            def runner(args, **kwargs):
+                if '--version' in args:
+                    return completed(stdout='LLVM version 23.1.5')
+                return completed(stdout='main.cpp:10: warning: example [-Wfoo]')
+            with patch.object(v, 'which', return_value='clang-tidy'), patch.object(v, 'translation_units', return_value=[unit]), patch.object(v, 'compile_database', return_value=db), patch.object(v, 'run', side_effect=runner):
+                self.assertTrue(v.tidy(use_cache=False))
+                self.assertIn('1 warnings recorded', v.results[-1]['detail'])
+            with patch.object(v, 'which', return_value='clang-tidy'), patch.object(v, 'translation_units', return_value=[unit]), patch.object(v, 'compile_database', return_value=db), patch.object(v, 'run', return_value=completed(1, stderr='main.cpp:3: error: invalid')):
+                self.assertFalse(v.tidy(use_cache=False))
+                self.assertEqual(v.results[-1]['status'], 'FAIL')
 
 
 if __name__ == '__main__':

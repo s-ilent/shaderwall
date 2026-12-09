@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import release_pack as rp
+from dxc_distribution import DXC_FILES, check_dxc_bundle
 
 
 def copy(source, target):
@@ -36,6 +37,9 @@ def stage(variant, build, out):
     # The pinned HLSL compiler travels with the product, so neither the runtime
     # nor the import tooling needs fxc.exe or an installed Windows SDK.
     copy(build / rp.COMPILER_DLL, target / rp.COMPILER_DLL)
+    dxc = {n: (build / n).read_bytes() for n in DXC_FILES if (build / n).is_file()}
+    for filename in sorted(check_dxc_bundle(dxc)):
+        copy(build / filename, target / filename)
     for doc in rp.DOCS:
         copy(rp.ROOT / doc, target / doc)
 

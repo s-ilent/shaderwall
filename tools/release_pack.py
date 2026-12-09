@@ -15,6 +15,7 @@ import sys
 import tomllib
 import zipfile
 import catalog_check
+from dxc_distribution import DXC_FILES, check_dxc_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE = 64 * 1024 * 1024
@@ -222,6 +223,7 @@ def create(stage, out, variant=None):
         raise ValueError(f'Stage directory must be named {expected}')
     files=staged_files(stage)
     required=set(EXES)|set(DOCS)|set(NOTICES)|{CATALOG,HISTORY,COMPILER_DLL}|(set(TOOLS) if variant=='import' else set())
+    required |= check_dxc_bundle(files)
     catalog_shaders(files, required)
     # The identical bytes are validated through the runtime parser, so a package
     # cannot pass packaging with a catalogue the application would reject.
@@ -293,6 +295,7 @@ def verify(path):
         else:
             required.add(CATALOG)
             catalog_shaders({n:z.read(logical[n]) for n in logical if n==CATALOG}, required)
+        required |= check_dxc_bundle({n:z.read(logical[n]) for n in DXC_FILES if n in logical})
         if not required<=set(logical):raise ValueError('Missing required files')
         for n in logical:
             if n in required or n in optional:continue

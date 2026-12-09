@@ -32,8 +32,21 @@ static void check(HRESULT hr, const char* msg) {
 }
 #include "renderer.h"
 #include "d3d12_preview_bridge.h"
+#ifdef SW_DXC_EXPERIMENT
+#include "dxc_runtime.h"
+#endif
 static void expect(bool ok, const char* msg) {
     if (!ok) throw std::runtime_error(msg);
+}
+// Direct3D 12 preview submits DXIL, so compile the test's graph shaders with
+// the pinned DXC when the experiment supplies it. The upload bridge keeps its
+// Direct3D 11 DXBC path.
+static std::string preview_shader(const char* source) {
+#ifdef SW_DXC_EXPERIMENT
+    return swdxc::runtime().compile(source, "ps_6_0");
+#else
+    return sw12::compile_bytes(source, "ps_5_0");
+#endif
 }
 int main(int argc, char** argv) {
     try {
@@ -144,12 +157,10 @@ int main(int argc, char** argv) {
             swp::Pass a, image;
             a.id = 0;
             a.width = a.height = 8;
-            // The fixture must use the container the renderer pairs its vertex shader
-            // with: a pipeline state cannot mix DXIL and DXBC.
-            a.code = sw12::compile_stage("float4 main():SV_Target{return float4(1,0,1,1);}", "ps");
+            a.code = preview_shader("float4 main():SV_Target{return float4(1,0,1,1);}");
             image.id = 4;
             image.channels[0] = {1, 0, 0, 0};
-            image.code = sw12::compile_stage("Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}", "ps");
+            image.code = preview_shader("Texture2D<float4> a:register(t3);float4 main():SV_Target{return a.Load(int3(0,0,0));}");
             graph.graphPackage.passes = {a, image};
             graph.hasGraph = true;
             p.update_exposure(0);

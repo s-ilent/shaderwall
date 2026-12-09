@@ -23,7 +23,12 @@ static void check(HRESULT hr, const char* what) {
         throw std::runtime_error(what);
     }
 }
+#ifdef SW_VERIFY_ABI_SUITE
+#include "verify_d3d11_session.h"
+int swverify_shader_abi_test(int argc, wchar_t** argv, swverify::D3D11Session& session) {
+#else
 int wmain(int argc, wchar_t** argv) {
+#endif
     try {
         if (argc != 2) throw std::runtime_error("Usage: shader_abi_test.exe abi-test.dxbc");
         auto code = shader_source::read(argv[1]);
@@ -31,7 +36,11 @@ int wmain(int argc, wchar_t** argv) {
         if (!bindings.date || !bindings.display) throw std::runtime_error("Expected date binding b1 and display binding b7");
         ComPtr<ID3D11Device> dev;
         ComPtr<ID3D11DeviceContext> ctx;
+#ifdef SW_VERIFY_ABI_SUITE
+        session.acquire(dev, ctx);
+#else
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "WARP device");
+#endif
         const char vsSource[] = "float4 main(uint id:SV_VertexID):SV_Position{float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}";
         ComPtr<ID3DBlob> blob, errors;
         check(swcompile::compile_raw(vsSource, sizeof(vsSource) - 1, "vs_5_0", blob, errors), "vertex compile");

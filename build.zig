@@ -52,6 +52,8 @@ const Program = struct {
     wide_entry: bool = false,
     imgui: bool = false,
     intl: bool = false,
+    imgui_archive: ?*std.Build.Step.Compile = null,
+    intl_archive: ?*std.Build.Step.Compile = null,
     strip: bool = true,
     dir: std.Build.InstallDir = .bin,
 };
@@ -120,7 +122,7 @@ fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     const flags = b.allocator.alloc([]const u8, cxx_flags.len + p.flags.len) catch @panic("out of memory");
     @memcpy(flags[0..cxx_flags.len], cxx_flags);
     @memcpy(flags[cxx_flags.len..], p.flags);
-    mod.addCSourceFiles(.{ .files = if (p.intl) withIntl(b, p.sources) else p.sources, .flags = flags });
+    mod.addCSourceFiles(.{ .files = if (p.intl and p.intl_archive == null) withIntl(b, p.sources) else p.sources, .flags = flags });
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("."));
     if (p.imgui) mod.addIncludePath(b.path("third_party/imgui"));
@@ -131,10 +133,14 @@ fn addProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
         mod.addIncludePath(b.path("third_party/dp_intl/include"));
         mod.addIncludePath(b.path("third_party/dp_intl/src"));
     }
+    if (p.imgui_archive) |archive| mod.linkLibrary(archive);
+    if (p.intl_archive) |archive| mod.linkLibrary(archive);
     for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
     for (p.resources) |res| mod.addObjectFile(res);
     const installed = b.addInstallFileWithDir(exe.getEmittedBin(), p.dir, p.out_name);
     b.getInstallStep().dependOn(&installed.step);
+    const named = b.step(p.name, b.fmt("Build and install {s}", .{p.out_name}));
+    named.dependOn(&installed.step);
 }
 
 fn product(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, p: Program) void {
@@ -152,11 +158,39 @@ fn testProgram(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     addProgram(b, target, optimize, copy);
 }
 
+// Test cohorts use exactly the same C++ flags and include search roots as
+// their former per-executable compilation. Products intentionally remain
+// unchanged; they use different defines/strip policy. Opt-in for A/B timing.
+fn testArchive(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, name: []const u8, files: []const []const u8, imgui: bool) *std.Build.Step.Compile {
+    const mod = b.createModule(.{
+        .target = target, .optimize = optimize, .link_libc = true, .link_libcpp = true, .strip = false,
+    });
+    const flags = b.allocator.alloc([]const u8, cxx_flags.len + test_flags.len) catch @panic("out of memory");
+    @memcpy(flags[0..cxx_flags.len], cxx_flags);
+    @memcpy(flags[cxx_flags.len..], test_flags);
+    mod.addCSourceFiles(.{ .files = files, .flags = flags });
+    mod.addIncludePath(b.path("src"));
+    mod.addIncludePath(b.path("."));
+    if (imgui) {
+        mod.addIncludePath(b.path("third_party/imgui"));
+    } else {
+        mod.addIncludePath(b.path("third_party/dp_intl/include"));
+        mod.addIncludePath(b.path("third_party/dp_intl/src"));
+    }
+    for (windows_libs) |lib| mod.linkSystemLibrary(lib, .{});
+    return b.addLibrary(.{ .name = name, .linkage = .static, .root_module = mod });
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
+    const assets = b.step("assets", "Stage shared runtime assets and dependencies");
+    b.getInstallStep().dependOn(assets);
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .fast });
     const has_imgui = b.option(bool, "imgui", "Build the settings editor and ImGui UI test") orelse false;
     const developer_ui = b.option(bool, "developer-ui", "Enable the settings editor Appearance page") orelse false;
+    const shared_tests = b.option(bool, "shared-test-libs", "Experimental shared static test archives") orelse false;
+    const imgui_archive = if (shared_tests and has_imgui) testArchive(b, target, optimize, "sw_imgui_tests", imgui_sources, true) else null;
+    const intl_archive = if (shared_tests) testArchive(b, target, optimize, "sw_intl_tests", intl_sources, false) else null;
 
     // One generated resource serves every native surface: the tray menu in the
     // engine and the screensaver dialog read the same ids from the same table.
@@ -180,12 +214,12 @@ pub fn build(b: *std.Build) void {
     // production executable. Without them the backend reports itself unavailable and the fallback
     // to Direct3D 11 takes over.
     if (dxc_available) {
-        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxcompiler.dll"), .bin, "dxcompiler.dll").step);
-        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxil.dll"), .bin, "dxil.dll").step);
+        assets.dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxcompiler.dll"), .bin, "dxcompiler.dll").step);
+        assets.dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/bin/x64/dxil.dll"), .bin, "dxil.dll").step);
         // The pinned runtime ships with its manifest and notices so a release is reproducible and
         // the licence travels with the binaries.
-        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/manifest.json"), .bin, "dxc-manifest.json").step);
-        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/DXC-NOTICES.txt"), .bin, "DXC-NOTICES.txt").step);
+        assets.dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/manifest.json"), .bin, "dxc-manifest.json").step);
+        assets.dependOn(&b.addInstallFileWithDir(b.path("third_party/dxc/DXC-NOTICES.txt"), .bin, "DXC-NOTICES.txt").step);
     }
     product(b, target, optimize, .{
         .name = "ShaderWallCompile",
@@ -225,15 +259,22 @@ pub fn build(b: *std.Build) void {
             .intl = true,
         });
         const notice = b.addInstallFileWithDir(b.path("third_party/imgui/LICENSE.txt"), .bin, "ShaderWallSettings-ImGui-LICENSE.txt");
-        b.getInstallStep().dependOn(&notice.step);
+        assets.dependOn(&notice.step);
         // dp_intl is compiled into this executable, so its zlib notice ships
         // beside it rather than only living in the source tree.
         const intlNotice = b.addInstallFileWithDir(b.path("third_party/dp_intl/license.txt"), .bin, "ShaderWallSettings-dp_intl-LICENSE.txt");
-        b.getInstallStep().dependOn(&intlNotice.step);
+        assets.dependOn(&intlNotice.step);
     }
 
     const plain_tests = [_]struct { name: []const u8, wide: bool }{
+        .{ .name = "batch_replay_mock_test", .wide = false },
+        .{ .name = "benchmark_identity_test", .wide = false },
+        .{ .name = "deployment_names_test", .wide = false },
+        .{ .name = "shader_container_test", .wide = false },
         .{ .name = "diagnostic_test", .wide = false },
+        .{ .name = "shader_cache_test", .wide = false },
+        .{ .name = "readback_batch_test", .wide = false },
+        .{ .name = "d3d12_probe", .wide = false },
         .{ .name = "display_color_test", .wide = false },
         .{ .name = "editor_layout_test", .wide = false },
         .{ .name = "editor_test", .wide = false },
@@ -315,10 +356,39 @@ pub fn build(b: *std.Build) void {
             testProgram(b, target, optimize, .{
                 .name = t.name,
                 .out_name = t.out_name,
-                .sources = sources,
+                .sources = if (imgui_archive != null) sources[0..1] else sources,
                 .imgui = true,
+                .imgui_archive = imgui_archive,
             });
         }
+    }
+    testProgram(b, target, optimize, .{
+        .name = "shader_verify_d3d11",
+        .out_name = "shader_verify_d3d11.exe",
+        .sources = &.{"tests/shader_verify_test.cpp"},
+        .wide_entry = true,
+    });
+    if (dxc_available) {
+        testProgram(b, target, optimize, .{
+            .name = "shader_verify_d3d12",
+            .out_name = "shader_verify_d3d12.exe",
+            .sources = &.{"tests/shader_verify_test.cpp"},
+            .flags = &.{ "-DSW_D3D12_EXPERIMENT", "-DSW_DXC_EXPERIMENT", "-DSW_VERIFY_D3D12" },
+            .wide_entry = true,
+        });
+    }
+    // Experimental shared WARP session. Do not compile this extra cohort
+    // in ordinary builds; qualify both latency and ABI parity first.
+    if (b.option(bool, "shared-abi-session", "Experimental shared WARP ABI verification") orelse false) {
+        testProgram(b, target, optimize, .{
+            .name = "abi_session_test",
+            .out_name = "abi_session_test.exe",
+            .sources = &.{ "tests/abi_session_test.cpp", "tests/shader_abi_test.cpp",
+                "tests/graph_abi_test.cpp", "tests/graph_inputs_abi_test.cpp",
+                "tests/culture_abi_test.cpp", "tests/hdr_abi_test.cpp" },
+            .flags = &.{"-DSW_VERIFY_ABI_SUITE"},
+            .wide_entry = true,
+        });
     }
     // Localisation runtime and label identity. The catalogues below are compiled
     // .mo fixtures under tests/locale, because the release gate must not require
@@ -333,12 +403,14 @@ pub fn build(b: *std.Build) void {
         .out_name = "locale_test.exe",
         .sources = &.{"tests/locale_test.cpp"},
         .intl = true,
+        .intl_archive = intl_archive,
     });
     testProgram(b, target, optimize, .{
         .name = "language_model_test",
         .out_name = "language_model_test.exe",
         .sources = &.{"tests/language_model_test.cpp"},
         .intl = true,
+        .intl_archive = intl_archive,
     });
     // The native string table is a resource, not source: this proves the ids
     // resolve, that English is always present and that an absent language falls
@@ -356,6 +428,7 @@ pub fn build(b: *std.Build) void {
         .out_name = "locale_catalog_check.exe",
         .sources = &.{"tests/locale_catalog_check.cpp"},
         .intl = true,
+        .intl_archive = intl_archive,
     });
     // Direct3D 12 exercises the pinned DXC at run time: compilation, DXIL
     // reflection and static classification for both the native wrapper and the
@@ -383,7 +456,7 @@ pub fn build(b: *std.Build) void {
         // test executables need the same two DLLs beside them as the product.
         for ([_][]const u8{ "dxcompiler.dll", "dxil.dll" }) |dll| {
             const copy = b.addInstallFileWithDir(b.path(b.fmt("third_party/dxc/bin/x64/{s}", .{dll})), .{ .custom = "validation" }, dll);
-            b.getInstallStep().dependOn(&copy.step);
+            assets.dependOn(&copy.step);
         }
     }    testProgram(b, target, optimize, .{
         .name = "saver-integration",
@@ -398,17 +471,18 @@ pub fn build(b: *std.Build) void {
     // Pinned redistributable HLSL compiler. Shipping it is what removes the
     // fxc.exe and Windows SDK requirement from packaged builds and validation.
     const compilerDll = b.addInstallFileWithDir(b.path("third_party/d3dcompiler/d3dcompiler_47.dll"), .bin, "d3dcompiler_47.dll");
-    b.getInstallStep().dependOn(&compilerDll.step);
+    assets.dependOn(&compilerDll.step);
+    assets.dependOn(&b.addInstallFileWithDir(b.path("third_party/d3dcompiler/d3dcompiler_47.dll"), .{ .custom = "validation" }, "d3dcompiler_47.dll").step);
     const shaders = b.addInstallDirectory(.{ .source_dir = b.path("shaders"), .install_dir = .bin, .install_subdir = "shaders" });
-    b.getInstallStep().dependOn(&shaders.step);
+    assets.dependOn(&shaders.step);
     // The bundled shader catalogue ships beside the executable, not inside the
     // shaders directory the runtime resolves payloads from.
     const catalog = b.addInstallFileWithDir(b.path("shaders/defaults.toml"), .bin, "defaults.toml");
-    b.getInstallStep().dependOn(&catalog.step);
+    assets.dependOn(&catalog.step);
     // Historical payload identities: adopted legacy copies must stay recognisable
     // after a bundled shader is updated.
     const payloadHistory = b.addInstallFileWithDir(b.path("shaders/payload-history.toml"), .bin, "payload-history.toml");
-    b.getInstallStep().dependOn(&payloadHistory.step);
+    assets.dependOn(&payloadHistory.step);
     const fixtures = b.addInstallDirectory(.{ .source_dir = b.path("fixtures"), .install_dir = .bin, .install_subdir = "fixtures" });
-    b.getInstallStep().dependOn(&fixtures.step);
+    assets.dependOn(&fixtures.step);
 }

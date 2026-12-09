@@ -21,11 +21,32 @@ rem Official builds carry the pinned DXC beside the executable so Direct3D 12 is
 rem checkout without the pinned package still builds, on Direct3D 11 alone.
 set "ZIG_DXC=-Ddxc-experiment=false"
 if exist third_party\dxc\manifest.json set "ZIG_DXC=-Ddxc-experiment=true"
-zig build --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% %ZIG_DEVELOPER_UI% %ZIG_DXC% || exit /b 1
+rem Only build-only accepts optional named Zig steps; no partial install.
+set "ZIG_TARGETS="
+if /i "%~1"=="--build-only" (
+  set "SHADERWALL_NO_INSTALL=1"
+  shift
+)
+:collect_targets
+if "%~1"=="" goto run_build
+if not defined SHADERWALL_NO_INSTALL (
+  echo Named targets require --build-only.
+  exit /b 1
+)
+set "ZIG_TARGETS=%ZIG_TARGETS% %~1"
+shift
+goto collect_targets
+:run_build
+set "ZIG_TEST_LIBS=-Dshared-test-libs=false"
+if "%SHADERWALL_SHARED_TEST_LIBS%"=="1" set "ZIG_TEST_LIBS=-Dshared-test-libs=true"
+set "ZIG_PROFILE="
+if "%SHADERWALL_ZIG_PROFILE%"=="1" set "ZIG_PROFILE=--summary all --verbose-cc"
+set "ZIG_ABI_SESSION=-Dshared-abi-session=false"
+if "%SHADERWALL_SHARED_ABI_SESSION%"=="1" set "ZIG_ABI_SESSION=-Dshared-abi-session=true"
+zig build %ZIG_TARGETS% %ZIG_TEST_LIBS% %ZIG_PROFILE% %ZIG_ABI_SESSION% --prefix build -Dtarget=x86_64-windows-gnu -Drelease=true %ZIG_JOBS% %ZIG_IMGUI% %ZIG_DEVELOPER_UI% %ZIG_DXC% || exit /b 1
 rem Staging installs into %LOCALAPPDATA%\ShaderWall\app and replaces whatever is
 rem running there. Automated validation must never touch an installed
 rem application, so the validate scripts pass --build-only and stop at build\bin.
 rem A deliberate developer build keeps staging.
-if /i "%~1"=="--build-only" set "SHADERWALL_NO_INSTALL=1"
 if not defined SHADERWALL_NO_INSTALL python tools\install.py || exit /b 1
 exit /b 0

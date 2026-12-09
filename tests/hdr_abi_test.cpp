@@ -30,13 +30,22 @@ static ComPtr<ID3DBlob> compile(const std::string& src, const char* profile) {
     check(hr, "compile");
     return code;
 }
+#ifdef SW_VERIFY_ABI_SUITE
+#include "verify_d3d11_session.h"
+int swverify_hdr_abi_test(int argc, wchar_t** argv, swverify::D3D11Session& session) {
+#else
 int wmain(int argc, wchar_t** argv) {
+#endif
     try {
         if (argc != 4) throw std::runtime_error("Usage: hdr_abi_test hdr-abi.hlsl hdr-abi.dxbc hdr-graph.swp");
         constexpr UINT W = 4, H = 2;
         ComPtr<ID3D11Device> dev;
         ComPtr<ID3D11DeviceContext> ctx;
+#ifdef SW_VERIFY_ABI_SUITE
+        session.acquire(dev, ctx);
+#else
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "WARP");
+#endif
         auto vsCode = compile(swnative::vertexSource, "vs_5_0");
         ComPtr<ID3D11VertexShader> vs;
         check(dev->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs), "VS");

@@ -22,6 +22,10 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <optional>
+#include <chrono>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -134,14 +138,31 @@ DXGI_FORMAT target_format(Target t) {
 }
 
 
+// One presentation target: its own render target, readback staging texture and
+// display constant buffer, so SDR, scRGB and PQ are measured independently
+// rather than sharing a surface that silently carries another target's format.
+struct TargetSurface {
+    ComPtr<ID3D11Texture2D> texture, staging;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    ComPtr<ID3D11Buffer> display;
+    Target target = Target::SDR;
+    swcolor::DisplayInfo info{};
+};
+
+struct Compiled {
+    std::string bytes;
+    ComPtr<ID3D11PixelShader> ps;
+};
+
 struct Device {
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11VertexShader> vs;
-    ComPtr<ID3D11RenderTargetView> rtv;
-    ComPtr<ID3D11Texture2D> target;
     ComPtr<ID3D11Buffer> frame;
-    ComPtr<ID3D11Buffer> display;
+    std::array<std::optional<TargetSurface>, 3> surfaces;
+    std::map<std::string, Compiled> programs;
+    unsigned compileCount = 0, compileHits = 0, surfaceCount = 0, draws = 0;
+    double compileMs = 0, surfaceMs = 0, submitMs = 0, waitMs = 0, readMs = 0;
     // Production presentation binds the immutable colour LUT the HDR footer
     // samples. Without it an HDR-authored shader samples an unbound texture and
     // renders black, which is a harness fault rather than a shader result.
@@ -157,34 +178,12 @@ void make(Device& d) {
     ComPtr<ID3DBlob> blob, errors;
     check(swcompile::compile_raw(vsrc, sizeof(vsrc) - 1, "vs_5_0", blob, errors), "vs");
     check(d.dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &d.vs), "vs object");
-    D3D11_TEXTURE2D_DESC td{};
-    td.Width = W;
-    td.Height = H;
-    td.MipLevels = 1;
-    td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    td.SampleDesc.Count = 1;
-    td.Usage = D3D11_USAGE_DEFAULT;
-    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    check(d.dev->CreateTexture2D(&td, nullptr, &d.target), "target");
-    check(d.dev->CreateRenderTargetView(d.target.Get(), nullptr, &d.rtv), "rtv");
     D3D11_BUFFER_DESC fb{};
     fb.ByteWidth = 32;
     fb.Usage = D3D11_USAGE_DEFAULT;
     fb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     check(d.dev->CreateBuffer(&fb, nullptr, &d.frame), "frame");
 }
-
-// One presentation target: its own render target, readback staging texture and
-// display constant buffer, so SDR, scRGB and PQ are measured independently
-// rather than sharing a surface that silently carries another target's format.
-struct TargetSurface {
-    ComPtr<ID3D11Texture2D> texture, staging;
-    ComPtr<ID3D11RenderTargetView> rtv;
-    ComPtr<ID3D11Buffer> display;
-    Target target = Target::SDR;
-    swcolor::DisplayInfo info{};
-};
 
 TargetSurface make_target(Device& d, Target t) {
     TargetSurface s;
@@ -228,21 +227,42 @@ std::string wrap_scene(const swcolor::AuthoredMetadata& metadata, const std::str
         "}\n";
 }
 
-Rendered render(Device& d, const std::string& source, Stage stage = Stage::Presented, Target target = Target::SDR) {
-    const auto metadata = swcolor::authored_metadata(source);
-    const auto wrapped = stage == Stage::Scene ? wrap_scene(metadata, source) : swnative::wrap(source, metadata);
+using Stamp = std::chrono::steady_clock;
+double ms(Stamp::time_point start) {
+    return std::chrono::duration<double, std::milli>(Stamp::now() - start).count();
+}
+const Compiled& program(Device& d, const std::string& wrapped, bool forceCompile) {
+    auto found = d.programs.find(wrapped);
+    if (!forceCompile && found != d.programs.end()) {
+        ++d.compileHits;
+        return found->second;
+    }
+    const auto start = Stamp::now();
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = swcompile::compile_raw(wrapped.data(), wrapped.size(), "ps_5_0", code, errors);
-    if (FAILED(hr)) {
-        std::string text = errors ? std::string(static_cast<const char*>(errors->GetBufferPointer()),
-                                        static_cast<size_t>(errors->GetBufferSize()))
-                                  : std::string();
-        throw std::runtime_error("shader compile failed: " + text);
+    if (FAILED(hr) || !code) throw std::runtime_error("shader compile failed: " + swcompile::diagnostics(errors.Get()));
+    Compiled compiled;
+    compiled.bytes.assign(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
+    check(d.dev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &compiled.ps), "ps");
+    ++d.compileCount;
+    d.compileMs += ms(start);
+    return d.programs.insert_or_assign(wrapped, std::move(compiled)).first->second;
+}
+TargetSurface& target_surface(Device& d, Target target) {
+    auto& surface = d.surfaces.at(static_cast<size_t>(target));
+    if (!surface) {
+        const auto start = Stamp::now();
+        surface.emplace(make_target(d, target));
+        ++d.surfaceCount;
+        d.surfaceMs += ms(start);
     }
-    ComPtr<ID3D11PixelShader> ps;
-    check(d.dev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps), "ps");
-    const std::string bytes(static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize());
-    const auto bindings = shader_source::inspect_bindings(bytes, &metadata.schema);
+    return *surface;
+}
+Rendered render(Device& d, const std::string& source, Stage stage = Stage::Presented, Target target = Target::SDR, bool forceCompile = false) {
+    const auto metadata = swcolor::authored_metadata(source);
+    const auto wrapped = stage == Stage::Scene ? wrap_scene(metadata, source) : swnative::wrap(source, metadata);
+    const auto& compiled = program(d, wrapped, forceCompile);
+    const auto bindings = shader_source::inspect_bindings(compiled.bytes, &metadata.schema);
     // Production packing: defaults go through swparam::defaults, which applies
     // the sRGB-to-linear conversion for colour parameters.
     swparam::NativeInputs inputs(d.dev.Get(), metadata.schema, bindings.parameters, bindings.cursor);
@@ -253,7 +273,10 @@ Rendered render(Device& d, const std::string& source, Stage stage = Stage::Prese
     } frame{W, H, 1.f, 0.f, 0.f, 0u, {0, 0}};
     d.ctx->UpdateSubresource(d.frame.Get(), 0, nullptr, &frame, 0, 0);
 
-    TargetSurface surface = make_target(d, target);
+    auto& surface = target_surface(d, target);
+    auto start = Stamp::now();
+    const float clear[4] = {0, 0, 0, 0};
+    d.ctx->ClearRenderTargetView(surface.rtv.Get(), clear);
     ID3D11Buffer* cbs[] = {d.frame.Get(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, surface.display.Get()};
     for (UINT i = 0; i < 8; ++i) d.ctx->PSSetConstantBuffers(i, 1, &cbs[i]);
     inputs.bind(d.ctx.Get());
@@ -262,7 +285,7 @@ Rendered render(Device& d, const std::string& source, Stage stage = Stage::Prese
     d.ctx->OMSetRenderTargets(1, surface.rtv.GetAddressOf(), nullptr);
     d.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     d.ctx->VSSetShader(d.vs.Get(), nullptr, 0);
-    d.ctx->PSSetShader(ps.Get(), nullptr, 0);
+    d.ctx->PSSetShader(compiled.ps.Get(), nullptr, 0);
     // The production presentation reads the immutable colour LUT through the
     // slot reflection reports; it is not always t10, because a wide-gamut
     // source binds t11.
@@ -273,13 +296,17 @@ Rendered render(Device& d, const std::string& source, Stage stage = Stage::Prese
     d.ctx->OMSetRenderTargets(0, nullptr, nullptr);
 
     d.ctx->CopyResource(surface.staging.Get(), surface.texture.Get());
-    D3D11_MAPPED_SUBRESOURCE map{};
-    check(d.ctx->Map(surface.staging.Get(), 0, D3D11_MAP_READ, 0, &map), "map");
+    d.submitMs += ms(start);
     Rendered out;
     out.stage = stage;
     out.target = target;
     out.encoded = stage == Stage::Presented && metadata.description.color == swcolor::AuthoredColor::HDR_linear;
     out.rgb.resize(size_t(W) * H * 3);
+    start = Stamp::now();
+    D3D11_MAPPED_SUBRESOURCE map{};
+    check(d.ctx->Map(surface.staging.Get(), 0, D3D11_MAP_READ, 0, &map), "map");
+    d.waitMs += ms(start);
+    start = Stamp::now();
     for (UINT y = 0; y < H; ++y) {
         const auto* row = static_cast<const unsigned char*>(map.pData) + size_t(y) * map.RowPitch;
         for (UINT x = 0; x < W; ++x) {
@@ -299,6 +326,9 @@ Rendered render(Device& d, const std::string& source, Stage stage = Stage::Prese
         }
     }
     d.ctx->Unmap(surface.staging.Get(), 0);
+    d.readMs += ms(start);
+    ++d.draws;
+    check(d.dev->GetDeviceRemovedReason(), "device removed during shader output test");
     return out;
 }
 
@@ -575,7 +605,7 @@ void mainImage(out float4 c,float2 p){
             // Presentation must be deterministic: the same source on the same
             // target yields identical values, so a later drift is a regression
             // rather than noise.
-            const auto again = render(d, fixture, Stage::Presented, Target::ScRGB);
+            const auto again = render(d, fixture, Stage::Presented, Target::ScRGB, true);
             const auto repeat = compare(scRGB, again);
             expect(repeat.max == 0, "scRGB presentation is not deterministic across runs");
             ++checks;
@@ -615,6 +645,10 @@ void mainImage(out float4 c,float2 p){
             }
             expect(infRejected, "infinite sample was accepted by the comparison");
         }
+        std::cout << "SHADER OUTPUT RESOURCES draws=" << d.draws << " compiles=" << d.compileCount
+                  << " compile-hits=" << d.compileHits << " surfaces=" << d.surfaceCount
+                  << " compile-ms=" << d.compileMs << " surface-ms=" << d.surfaceMs
+                  << " submit-ms=" << d.submitMs << " map-wait-ms=" << d.waitMs << " read-ms=" << d.readMs << '\n';
         std::cout << checks << " shader output assertions passed\n";
         return 0;
     } catch (const std::exception& e) {

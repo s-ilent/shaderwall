@@ -5,6 +5,9 @@
 #include <iostream>
 #include <cmath>
 #include "d3d12_graph.h"
+#ifdef SW_DXC_EXPERIMENT
+#include "dxc_runtime.h"
+#endif
 using sw12::ComPtr;
 using sw12::require;
 namespace {
@@ -12,18 +15,28 @@ constexpr UINT side = 8;
 void expect(bool ok, const char* msg) {
     if (!ok) throw std::runtime_error(msg);
 }
-// The Direct3D 12 executor takes DXIL only; the Direct3D 11 reference graph
-// beside it needs DXBC, so the fixture can build either container.
-std::string shader(const char* body, bool dxil = true) {
+// Direct3D 12 graphs submit DXIL, so the exact D3D12 test compiles its own
+// shaders with the same pinned compiler when the experiment supplies it. The
+// Direct3D 11 reference keeps the FXC/DXBC variant of the same source.
+std::string shader_model6(const std::string& source, const char* stage) {
+#ifdef SW_DXC_EXPERIMENT
+    return swdxc::runtime().compile(source, std::string(stage) + "_6_0");
+#else
+    (void)source;
+    (void)stage;
+    throw std::runtime_error("Direct3D 12 exact test requires the DXC runtime");
+#endif
+}
+std::string shader(const char* body, bool dxil) {
     const std::string source = std::string(R"(
 cbuffer Frame : register(b0) { float3 iResolution; float iTime; float dt; uint iFrame; float2 pad; };
 cbuffer Channels : register(b2) { float4 channelTime; float4 resolution[4]; };
 Texture2D<float4> A : register(t3); SamplerState sa : register(s3);
 Texture2D<float4> B : register(t4); SamplerState sb : register(s4);
 )") + body;
-    return dxil ? sw12::compile_stage(source, "ps") : sw12::compile_bytes(source, "ps_5_0");
+    return dxil ? shader_model6(source, "ps") : sw12::compile_bytes(source, "ps_5_0");
 }
-swp::Package package(bool dxil = true) {
+swp::Package package(bool dxil) {
     swp::Package p;
     swp::Pass a, b, image;
     a.id = 0;
@@ -64,7 +77,7 @@ std::string red_bmp() {
 }
 void shared_graphs(sw12::Device& gpu, const std::string& vs) {
     sw12::GraphShared shared;
-    auto p = package();
+    auto p = package(true);
     p.assets = {{2, 2, {red_bmp()}}, {2, 2, {red_bmp()}}};
     auto& image = p.passes.back();
     image.channels[2] = {2, 0, 2, 0};
@@ -75,7 +88,8 @@ Texture2D<float4> asset1 : register(t6); SamplerState sd : register(s6);
 float4 main(float4 p:SV_Position):SV_Target {
     return float4(A.SampleLevel(sa,float2(.5,.5),2).r+asset0.SampleLevel(sc,float2(.5,.5),1).r+asset1.SampleLevel(sd,float2(.5,.5),1).r,
         B.Load(int3(0,0,0)).r,channelTime.x,iFrame);
-})");
+})",
+        true);
     sw12::Graph12 a(gpu, side, side, p, vs, DXGI_FORMAT_R32G32B32A32_FLOAT, &shared);
     sw12::Graph12 b(gpu, side, side, p, vs, DXGI_FORMAT_R32G32B32A32_FLOAT, &shared);
     expect(shared.assets.count() == 1 && shared.assets.hit_count() == 3, "Immutable assets not shared");
@@ -188,11 +202,11 @@ int main(int argc, char** argv) {
             extended->SetEnableGPUBasedValidation(TRUE);
         }
         sw12::Device gpu(nullptr, !hardware, debug && !gbv);
-        auto p = package();
-        auto p11 = package(false);
-        auto vsCode = sw12::compile_stage(swnative::vertexSource, "vs");
-        auto vsCode11 = sw12::compile_bytes(swnative::vertexSource, "vs_5_0");
-        sw12::Graph12 graph(gpu, side, side, p, vsCode, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        auto p = package(false);
+        auto p12 = package(true);
+        auto vsCode = sw12::compile_bytes(swnative::vertexSource, "vs_5_0");
+        auto vsDxil = shader_model6(swnative::vertexSource, "vs");
+        sw12::Graph12 graph(gpu, side, side, p12, vsDxil, DXGI_FORMAT_R32G32B32A32_FLOAT);
         sw12::GraphTexture output(gpu, side, side, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, false, false);
         const auto desc = output.texture->GetDesc();
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
@@ -208,8 +222,8 @@ int main(int argc, char** argv) {
         ComPtr<ID3D11DeviceContext> ctx;
         require(D3D11CreateDevice(hardware ? gpu.adapter.Get() : nullptr, hardware ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "D3D11 graph reference device");
         ComPtr<ID3D11VertexShader> vs;
-        require(dev->CreateVertexShader(vsCode11.data(), vsCode11.size(), nullptr, &vs), "D3D11 graph vertex shader");
-        swgraph::Graph reference(dev.Get(), ctx.Get(), side, side, p11);
+        require(dev->CreateVertexShader(vsCode.data(), vsCode.size(), nullptr, &vs), "D3D11 graph vertex shader");
+        swgraph::Graph reference(dev.Get(), ctx.Get(), side, side, p);
         D3D11_TEXTURE2D_DESC d{};
         d.Width = d.Height = side;
         d.ArraySize = d.MipLevels = 1;
@@ -294,7 +308,7 @@ int main(int argc, char** argv) {
         }
         expect(timedFrames == 6 && timedPasses == 18 && timing.rejected == 0, "Graph timestamps missing");
         if (replay) expect(replayHits == 3, "Expected three feedback replay hits");
-        shared_graphs(gpu, vsCode);
+        shared_graphs(gpu, vsDxil);
         if (debug) debug_errors(gpu);
         std::cout << "D3D12 graph PASS: 6 frames, self/later feedback, current earlier pass, mip sampling, channel time, 1536 component comparisons, 18 pass timings\n";
         return 0;

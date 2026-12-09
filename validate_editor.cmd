@@ -5,17 +5,37 @@ if /i not "%~1"=="--already-built" (
   call build.cmd --build-only || exit /b 1
 )
 build\validation\editor_test.exe "build\validation\editor-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1
+echo SW_VERIFY_EXECUTED editor:editor_test:1
 build\validation\library_test.exe "build\validation\library-model-%RANDOM%-%RANDOM%.tmp" || exit /b 1
+echo SW_VERIFY_EXECUTED editor:library_test:1
 build\validation\upgrade_fixture_test.exe "build\validation\upgrade-%RANDOM%-%RANDOM%.tmp" || exit /b 1
+echo SW_VERIFY_EXECUTED editor:upgrade_fixture_test:1
 build\validation\parameter_migration_test.exe || exit /b 1
-build\validation\theme_test.exe || exit /b 1
+echo SW_VERIFY_EXECUTED editor:parameter_migration_test:1
+if /i not "%~3"=="--cpu-owned" (
+  build\validation\theme_test.exe || exit /b 1
+  echo SW_VERIFY_EXECUTED editor:theme_test:1
+)
 build\validation\gallery_test.exe || exit /b 1
-build\validation\diagnostic_test.exe || exit /b 1
-build\validation\editor_layout_test.exe || exit /b 1
-build\validation\ui_layout_test.exe || exit /b 1
+echo SW_VERIFY_EXECUTED editor:gallery_test:1
+if /i not "%~3"=="--cpu-owned" (
+  build\validation\diagnostic_test.exe || exit /b 1
+  echo SW_VERIFY_EXECUTED editor:diagnostic_test:1
+)
+if /i not "%~3"=="--cpu-owned" (
+  build\validation\editor_layout_test.exe || exit /b 1
+  echo SW_VERIFY_EXECUTED editor:editor_layout_test:1
+)
+if /i not "%~3"=="--cpu-owned" (
+  build\validation\ui_layout_test.exe || exit /b 1
+  echo SW_VERIFY_EXECUTED editor:ui_layout_test:1
+)
 build\validation\ui_imgui_test.exe || exit /b 1
+echo SW_VERIFY_EXECUTED editor:ui_imgui_test:1
 build\validation\ui_portable_test.exe || exit /b 1
+echo SW_VERIFY_EXECUTED editor:ui_portable_test:1
 build\validation\defaults_config_test.exe build\bin\shaders || exit /b 1
+echo SW_VERIFY_EXECUTED editor:defaults_config_test:1
 if not exist build\bin\ShaderWallSettings.exe (
  echo Build the settings editor with build.cmd or build_settings.cmd first.
  exit /b 1

@@ -17,14 +17,23 @@
 #include "parameter_file.h"
 using Microsoft::WRL::ComPtr;
 using swgraph::check;
+#ifdef SW_VERIFY_ABI_SUITE
+#include "verify_d3d11_session.h"
+int swverify_graph_inputs_abi_test(int argc, wchar_t** argv, swverify::D3D11Session& session) {
+#else
 int wmain(int argc, wchar_t** argv) {
+#endif
     try {
         if (argc != 2) throw std::runtime_error("Expected graph-inputs.swp");
         auto package = swp::parse(shader_source::read(argv[1]));
         if (package.schema.parameters.size() != 5 || !package.schema.cursor || package.schema.presets.size() != 1 || swparam::file_schema(argv[1]).presets.size() != 1 || swstatic::package_static(package, true)) throw std::runtime_error("Metadata or history classification mismatch");
         ComPtr<ID3D11Device> dev;
         ComPtr<ID3D11DeviceContext> ctx;
+#ifdef SW_VERIFY_ABI_SUITE
+        session.acquire(dev, ctx);
+#else
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx), "test device");
+#endif
         const char source[] = "float4 main(uint id:SV_VertexID):SV_Position{float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}";
         ComPtr<ID3DBlob> code, errors;
         check(swcompile::compile_raw(source, sizeof(source) - 1, "vs_5_0", code, errors), "VS compile");

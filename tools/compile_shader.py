@@ -370,13 +370,23 @@ def run(args, cwd):
 
 
 def default_cache():
-    return Path(os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache') / 'ShaderWall' / 'compiler-v1'
+    if os.environ.get('SHADERWALL_VERIFY_IMPORT_CACHE_MODE') == 'cold':
+        return None
+    return Path(os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache') / 'ShaderWall' / 'compiler-v2'
 
 
 def compiler_metadata(tools, translate_only=False):
-    # Include wrapper, pipeline implementation and tool executables in the key.
-    # Tool-dependent DLL changes may require --no-cache or a cache purge.
+    # Include the wrapper, pipeline and executable bytes, adjacent DLLs (in
+    # particular the actual pinned FXC DLL beside ShaderWallCompile.exe), and
+    # compiler environment. The gate does not persist this external-tool cache
+    # across invocations until its complete dynamic dependency closure is known.
+    paths = sorted({p.resolve() for tool in tools for p in Path(tool).parent.iterdir()
+                    if p.is_file() and p.suffix.lower() == '.dll'}, key=str)
+    context = os.environ.get('SHADERWALL_VERIFY_COMPILER_CONTEXT')
+    if not context:
+        context = sha(json.dumps(sorted(os.environ.items()), separators=(',', ':')).encode())
     return {'pipeline': sha(Path(__file__).read_bytes()), 'tools': [fingerprint(x) for x in tools],
+            'dlls': [fingerprint(x) for x in paths], 'context': context,
             'stage': 'hlsl' if translate_only else 'dxbc'}
 
 
@@ -393,6 +403,7 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
     suffix = '.hlsl' if translate_only else '.dxbc'
     limit = MAX_HLSL if translate_only else MAX_DXBC
     entry = cache / (key + suffix) if cache is not None else None
+    checksum = entry.with_suffix(entry.suffix + '.sha256') if entry is not None else None
 
     def valid(b):
         return bool(b.strip()) if translate_only else valid_dxbc(b)
@@ -400,13 +411,14 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
     if entry is not None:
         try:
             data = read_bounded(entry, limit)
+            expected = read_bounded(checksum, 129)
         except (FileNotFoundError, ValueError):
             # A missing or oversized cache entry is a miss, not a compile failure.
             pass
         except OSError as e:
             print('ShaderWall compiler: cache read unavailable: ' + str(e), file=sys.stderr)
         else:
-            if valid(data):
+            if valid(data) and expected == (key + ':' + sha(data)).encode('ascii'):
                 print('ShaderWall compiler: cache hit ' + key[:12], flush=True)
                 return key, data
     with tempfile.TemporaryDirectory(prefix='shaderwall-compile-') as folder:
@@ -430,6 +442,9 @@ def compile_bytes(wrapped, cache, tools, translate_only=False, runner=run, metad
         if entry is not None:
             try:
                 atomic_write(entry, data)
+                # If interrupted between writes, or two concurrent writers
+                # race, a mismatched/missing digest is a miss, never a hit.
+                atomic_write(checksum, (key + ':' + sha(data)).encode('ascii'))
             except OSError as e:
                 # The cache is optional; the requested output is not.
                 print('ShaderWall compiler: cache write unavailable: ' + str(e), file=sys.stderr)

@@ -6,13 +6,16 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 12:05+1030\n"
+"POT-Creation-Date: 2026-12-09 12:14+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
 msgctxt "display state"
 msgid "(disconnected)"
+msgstr ""
+
+msgid "A JSON file mapping Shadertoy texture references to local files."
 msgstr ""
 
 msgid "Accent colour"
@@ -91,6 +94,18 @@ msgid "Browse shader file..."
 msgstr ""
 
 msgid "Browse..."
+msgstr ""
+
+msgid "Built-in"
+msgstr ""
+
+msgid "Built-in dim animation"
+msgstr ""
+
+msgid "Built-in shader"
+msgstr ""
+
+msgid "Bundled"
 msgstr ""
 
 msgid "Cancel"
@@ -255,6 +270,12 @@ msgstr ""
 msgid "Export theme..."
 msgstr ""
 
+msgid "External"
+msgstr ""
+
+msgid "External shader file"
+msgstr ""
+
 msgid "FP16 scRGB"
 msgstr ""
 
@@ -318,10 +339,16 @@ msgstr ""
 msgid "Measurement details"
 msgstr ""
 
+msgid "Missing"
+msgstr ""
+
 msgid "Missing wallpaper cleared. Apply to save the change."
 msgstr ""
 
 msgid "Name"
+msgstr ""
+
+msgid "No file selected"
 msgstr ""
 
 msgid "No matching wallpapers."
@@ -336,10 +363,16 @@ msgstr ""
 msgid "No session log available."
 msgstr ""
 
+msgid "No thumbnail"
+msgstr ""
+
 msgid "OK"
 msgstr ""
 
 msgid "Open log folder"
+msgstr ""
+
+msgid "Optional"
 msgstr ""
 
 msgid "Packed PQ (10-bit)"
@@ -469,7 +502,13 @@ msgstr ""
 msgid "Screensaver settings saved"
 msgstr ""
 
+msgid "Search wallpapers"
+msgstr ""
+
 msgid "Select a wallpaper."
+msgstr ""
+
+msgid "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file."
 msgstr ""
 
 msgid "Session log"
@@ -508,7 +547,7 @@ msgstr ""
 msgid "ShaderWall settings"
 msgstr ""
 
-msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
+msgid "ShaderWall shaders (*.hlsl;*.swg)"
 msgstr ""
 
 msgid "Shadertoy imports support local assets only."
@@ -527,6 +566,9 @@ msgid "The ShaderWall startup launcher is missing."
 msgstr ""
 
 msgid "The bundled wallpaper catalogue could not be read."
+msgstr ""
+
+msgid "The name displayed in the wallpaper Library."
 msgstr ""
 
 msgid "Theme"

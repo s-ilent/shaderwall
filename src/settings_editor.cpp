@@ -1129,15 +1129,15 @@ struct Editor {
             ImGui::EndPopup();
             return;
         }
-        const auto sourceHelp = "Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.";
-        const auto mapHelp = "A JSON file mapping Shadertoy texture references to local files.";
+        const auto sourceHelp = tr("Select an HLSL, GLSL, Shadertoy JSON, DXBC or ShaderWall package file.");
+        const auto mapHelp = tr("A JSON file mapping Shadertoy texture references to local files.");
         ImGui::BeginDisabled(importJob.active());
         swui::form("import",
-            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, "No file selected", [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", "The name displayed in the wallpaper Library.")});
+            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, "Optional", [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, mapHelp)});
+            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, mapHelp)});
             swui::caption(tr("Shadertoy imports support local assets only."));
         }
         bool validName = false, validSource = false;
@@ -1188,7 +1188,7 @@ struct Editor {
             ImGui::TextDisabled("%s", nformat(1, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", 1));
         else if (thumbnailFailed > 1)
             ImGui::TextDisabled("%s", nformat(thumbnailFailed, "{} thumbnail failed. Refresh to retry.", "{} thumbnails failed. Refresh to retry.", thumbnailFailed));
-        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("Import wallpaper", "dialog.import-wallpaper")); }, "Search wallpapers");
+        swgallery::toolbar(libraryFilter, galleryMode, outputModes, 3, [&] { refreshLibraryPending = true; }, [&] {importCompleted=false;importFailed=false;ImGui::OpenPopup(tl("Import wallpaper", "dialog.import-wallpaper")); }, tr("Search wallpapers"));
         if (!adoption_candidates().empty()) {
             // Only reachable when a same-titled, byte-identical copy of a still
             // shipped wallpaper exists, which is the upgrade case it repairs.
@@ -1415,9 +1415,9 @@ struct Editor {
                 } catch (const std::exception&) {
                     return image;
                 }
-                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? "No thumbnail" : missing ? "Missing"
-                    : s.shader.empty()                                                                                                                         ? "Built-in"
-                                                                                                                                                               : "External");
+                return hover_image(path, s.parameters, !saver, lo, hi, image, s.exposureEV); }, entry ? tr("No thumbnail") : missing ? tr("Missing")
+                    : s.shader.empty()                                                                                                                         ? tr("Built-in")
+                                                                                                                                                               : tr("External"));
             ImGui::SameLine();
         }
         ImGui::BeginGroup();
@@ -1431,10 +1431,10 @@ struct Editor {
             const auto label = bundled ? std::string(bundled->title)
                 : s.shader.empty()     ? std::string{}
                                        : swutf8::path(fs::path(swutf8::widen(s.shader)).filename());
-            ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? "Built-in dim animation" : "Built-in shader")
+            ImGui::TextWrapped("%s", !label.empty() ? label.c_str() : s.shader.empty() ? (saver ? tr("Built-in dim animation") : tr("Built-in shader"))
                                                                                        : "");
-            swui::caption(s.shader.empty() ? "Built-in" : bundled ? "Bundled"
-                                                                  : "External shader file");
+            swui::caption(s.shader.empty() ? tr("Built-in") : bundled ? tr("Bundled")
+                                                                      : tr("External shader file"));
             if (missing) swui::caption(missing);
         }
         ImGui::EndGroup();
@@ -1641,7 +1641,7 @@ struct Editor {
                                         ImGui::EndCombo();
                                     }
                                 }}});
-        swui::form("workload", {swui::toggle(fl("Pause during games and GPU workloads", "perf.pause-workloads"), s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle(fl("Pause during fullscreen applications", "perf.pause-fullscreen"), s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text(fl("Additional applications", "perf.pause-apps"), s.pauseApps, "Optional", "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
+        swui::form("workload", {swui::toggle(fl("Pause during games and GPU workloads", "perf.pause-workloads"), s.pauseGpu, "Pause all animated wallpapers while a Steam game or competing GPU workload is detected."), swui::toggle(fl("Pause during fullscreen applications", "perf.pause-fullscreen"), s.pauseFullscreen, "Pause wallpapers during fullscreen applications and presentations, even when GPU usage is low."), swui::text(fl("Additional applications", "perf.pause-apps"), s.pauseApps, tr("Optional"), "Always pause wallpapers while these applications are running. Separate executable names with semicolons, for example game.exe;editor.exe.")});
         swui::form("threshold", {swui::enabled_field(swui::range(fl("Background GPU threshold (%)", "perf.gpu-threshold"), s.pauseGpuThreshold, 1, 100, 1, "%.0f", "Pause wallpapers when a background application reaches this utilisation on a graphics or compute engine. Foreground applications use a separate threshold of 3%."), s.pauseGpu, "Enable Pause during games and GPU workloads to use this setting.")}, 148);
         for (auto& p : draft.outputs) {
             if (s.pauseGpu != old.pauseGpu) p.settings.pauseGpu = s.pauseGpu;

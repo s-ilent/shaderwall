@@ -35,6 +35,9 @@ rem them, so product catalogues are compiled and validated here as well.
 rem A committed fixture that no longer matches its .po source is drift.
 "%SHADERWALL_PYTHON%" tools\locale_fixtures.py check || exit /b 1
 "%SHADERWALL_PYTHON%" tools\test_locale_fixtures.py || exit /b 1
+rem The catalogue gate must reject location comments and must not depend on
+rem GNU gettext being installed.
+"%SHADERWALL_PYTHON%" tools\test_locale_catalogs.py || exit /b 1
 rmdir /s /q "%SCRATCH%"
 echo Localisation validation complete. Catalogue identity, English fallback and language preference. This is not a complete product localisation.
 exit /b 0

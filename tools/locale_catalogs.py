@@ -8,6 +8,11 @@ Usage after copying into the ShaderWall repository:
 
 Merge writes PO files only when requested explicitly. Compile requires an
 explicit staging directory; generated MO files are not committed.
+
+Catalogue sources carry no '#: file:line' location comments. A location changes
+whenever unrelated code moves, so it turns every edit into template churn and
+makes review diffs unreadable. extract suppresses them and strips any the tool
+still emits, merge strips what it would carry over, and verify rejects them.
 """
 import argparse
 from pathlib import Path
@@ -25,6 +30,43 @@ KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1'
 # or retypes an argument, so no second placeholder checker is needed here.
 FORMAT_FLAGS = ('format:1:c++-format', 'nformat:2:c++-format', 'nformat:3:c++-format')
 TAG = re.compile(r'[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\Z')
+LOCATION = re.compile(rb'^#:')
+
+
+def strip_locations(path):
+    """Drop '#: file:line' comments from a PO or POT source in place.
+
+    Operates on bytes so the file keeps its encoding and its line endings.
+    """
+    data = path.read_bytes()
+    kept = b''.join(line for line in data.splitlines(keepends=True) if not LOCATION.match(line))
+    if kept != data:
+        path.write_bytes(kept)
+
+
+def location_comments(path):
+    """Return the 1-based line numbers of location comments in one source."""
+    return [number for number, line in enumerate(path.read_bytes().splitlines(), 1)
+            if LOCATION.match(line)]
+
+
+def check_no_locations(folder):
+    """Fail on any location comment in a catalogue source or the template.
+
+    Locations are churn, not context: the source text and its translator
+    comments already say what a message means, and a line number is stale as
+    soon as anything above it moves.
+    """
+    offenders = []
+    for path in sorted(folder.glob('*.po')) + sorted(folder.glob('*.pot')):
+        lines = location_comments(path)
+        if lines:
+            offenders.append(f'{path.name}:{lines[0]}')
+    if offenders:
+        print('FAIL: location comments are not allowed in catalogue sources ('
+              + ', '.join(offenders) + '); run extract or merge again', file=sys.stderr)
+        return 1
+    return 0
 
 
 def prime(args):
@@ -63,15 +105,20 @@ def main():
         prime(['--mode', 'pot', '--out', fragment])
         paths = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'src').rglob('*') if p.suffix in ('.h', '.cpp'))
         paths.append(fragment.relative_to(ROOT).as_posix())
-        run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--add-comments=TRANSLATORS:',
+        run([args.xgettext, '--language=C++', '--from-code=UTF-8', '--keyword=', '--no-location',
+             '--add-comments=TRANSLATORS:',
              '--package-name=ShaderWall', '--copyright-holder=ShaderWall contributors',
              '--force-po', '--output', pot] + [f'--keyword={k}' for k in KEYWORDS]
             + [f'--flag={f}' for f in FORMAT_FLAGS] + paths)
+        strip_locations(pot)
     elif args.command == 'merge':
         if not pot.is_file(): parser.error('Run extract first')
         for po in catalogues(folder):
             run([args.msgmerge, '--update', '--backup=none', po, pot])
+            strip_locations(po)
     elif args.command == 'verify':
+        if check_no_locations(folder):
+            return 1
         # A release that ships translations must not pass this by being unable to
         # check them. Missing gettext with no catalogues is fine. Missing gettext
         # with catalogues is a failure, never a skip.
@@ -97,4 +144,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # The exit code is the gate: validate_locale.cmd only sees a failure if
+    # main()'s return value reaches the shell.
+    sys.exit(main())

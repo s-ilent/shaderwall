@@ -181,6 +181,13 @@ explaining units and context. Do not build sentences by concatenating fragments,
 and do not pass a translated string as a `printf` format argument;
 `msgfmt --check --check-format` catches a mismatched format contract.
 
+Catalogue sources carry no `#: file:line` location comments. `extract` passes
+`--no-location` and strips any the tool still emits, `merge` strips what it
+would carry over, and `verify` fails on one. A location changes whenever
+unrelated code above it moves, so it converts every edit into template churn
+and buries the real change in a review diff. The message text and its
+`TRANSLATORS:` comment are the context; a line number is not.
+
 To try a language locally, put `<tag>.mo` in `locales\` beside
 `ShaderWallSettings.exe` and pick it in General > Application.
 
@@ -192,6 +199,7 @@ To try a language locally, put `<tag>.mo` in `locales\` beside
 | `locale_test` | The adapter loads, translates, pluralises and falls back, and leaves `LC_NUMERIC` alone. |
 | `language_model_test` | Preference validation, manifest discovery, resolution, and the keep-on-failure rule. |
 | `tools/locale_fixtures.py check` | A committed `.mo` fixture still matches its `.po` source. |
+| `tools/locale_catalogs.py verify` | Catalogue sources compile, and none carries a location comment. |
 
 These run from `validate_locale.cmd`, which the release gate invokes. The
 fixtures are committed `.mo` files, so the gate does not need GNU gettext; the

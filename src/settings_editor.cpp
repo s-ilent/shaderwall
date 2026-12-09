@@ -394,9 +394,9 @@ struct Editor {
         text.adaptive = fl("display.adaptive", "Adaptive resolution");
         // TRANSLATORS: Resets this setting to its built-in value.
         text.restoreDefault = fl("display.restore-default", "Restore default");
-        text.performance = tr("Performance");
-        text.packedPq = tr("Packed PQ (10-bit)");
-        text.fp16Scrgb = tr("FP16 scRGB");
+        text.performance = tri("display.performance", "Performance");
+        text.packedPq = tri("display.packed-pq", "Packed PQ (10-bit)");
+        text.fp16Scrgb = tri("display.fp16-scrgb", "FP16 scRGB");
         return text;
     }
     // A form field's display text and its semantic identity. The identity is the
@@ -1238,7 +1238,7 @@ struct Editor {
         }
     }
     void session_log_panel() {
-        swui::section(tr("Session log"));
+        swui::section(tri("section.session-log", "Session log"));
         if (!logRead) refresh_session_log();
         if (logReadFailed)
             swui::caption(tri("error.read.session-log", "Could not read the session log."));
@@ -1253,7 +1253,7 @@ struct Editor {
             }
             ImGui::EndChild();
         }
-        swui::row({swui::button(tl("log.refresh", "Refresh"), [&] { refresh_session_log(); }, true, nullptr, tr("Read the latest session log entries.")), swui::button(tl("log.copy", "Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tr("Copy the displayed log entries to the clipboard.")), swui::button(tl("log.open-folder", "Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tri("error.open.log-folder", "Could not open the log folder.")); }, !fixtureMode, nullptr, tr("Open the folder containing the session log in File Explorer."))});
+        swui::row({swui::button(tl("log.refresh", "Refresh"), [&] { refresh_session_log(); }, true, nullptr, tri("log.refresh.help", "Read the latest session log entries.")), swui::button(tl("log.copy", "Copy log"), [&] {ImGui::SetClipboardText(sessionLog->text.c_str());status = tri("log.copied", "Log copied.");notices.active.detail.clear();error=false; }, sessionLog && !sessionLog->text.empty(), nullptr, tri("log.copy.help", "Copy the displayed log entries to the clipboard.")), swui::button(tl("log.open-folder", "Open log folder"), [&] { action([&] {auto p=session_log_path().parent_path();if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)throw std::runtime_error("Cannot open session log folder"); }, tri("error.open.log-folder", "Could not open the log folder.")); }, !fixtureMode, nullptr, tri("log.open-folder.help", "Open the folder containing the session log in File Explorer."))});
     }
 
     void diagnostics_panel(int display = -1) {
@@ -1310,7 +1310,7 @@ struct Editor {
             }
         }
         const bool collect = diagnosticCollect;
-        swui::form("diagnostic-timing", {swui::toggle(fl("diag.collect-timing", "Collect GPU timing"), diagnosticCollect, tr("Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead."))});
+        swui::form("diagnostic-timing", {swui::toggle(fl("diag.collect-timing", "Collect GPU timing"), diagnosticCollect, tri("diag.collect-timing.help", "Collect detailed GPU execution measurements while Diagnostics is open. This may introduce a small measurement overhead."))});
         if (collect != diagnosticCollect) diagnosticPoll = {};
         if (connected) {
             ImGui::TextDisabled("%s", tr(!diagnosticCollect ? "Collection disabled" : diagnosticLeaseActive ? "Collecting"
@@ -1319,14 +1319,14 @@ struct Editor {
         } else
             ImGui::TextWrapped("%s", tri("diag.no-measurements", "No recent measurements available."));
         if (swui::disclosure(tl("diag.measurement-details", "Measurement details"))) {
-            ImGui::TextWrapped("%s", tr("Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible."));
+            ImGui::TextWrapped("%s", tri("diag.measurement-details.help", "Samples are collected once per second. A gap means samples were missed. GPU time excludes desktop composition. CPU draw-start time does not measure display scanout. Extra GPU timing stops when Diagnostics is not visible."));
             if (diagnosticText) {
                 if (appearance.mono) ImGui::PushFont(appearance.mono, swui::metrics().font);
                 ImGui::TextWrapped("%s", diagnosticText->c_str());
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        swui::row({swui::button(tl("diag.retry-update", "Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tri("status.update.requested", "Saved · Update requested"); }, tri("error.request.update", "Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tr("Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("log.clear", "Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tr("Clear the recorded measurements in this window."))});
+        swui::row({swui::button(tl("diag.retry-update", "Retry update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tri("status.update.requested", "Saved · Update requested"); }, tri("error.request.update", "Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, tri("diag.retry-update.help", "Ask the running ShaderWall instance to reload the saved profile.")), swui::button(tl("log.clear", "Clear history"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, tri("log.clear.help", "Clear the recorded measurements in this window."))});
         if (display < 0) session_log_panel();
     }
 
@@ -1501,7 +1501,7 @@ struct Editor {
             libraryLoaded = true;
             action([&] { refresh_library(); }, tri("error.refresh.library", "Could not refresh the Library."));
         }
-        swui::section(tr("Wallpapers"));
+        swui::section(tri("section.wallpapers", "Wallpapers"));
         wallpaper_row(s, saver);
         const int chosen = find_wallpaper(s);
         const auto palette = appearance.colors();
@@ -1525,7 +1525,7 @@ struct Editor {
             // previewed; the controls simply have no shader metadata to show.
         }
         shader_parameters(path, s.parameters);
-        swui::section(tr("Rendering"));
+        swui::section(tri("display.rendering", "Rendering"));
         const auto extension = swlibrary::extension(path);
         // Cursor and multi-pass controls follow the format registry, so a new
         // multi-pass or metadata-bearing format needs no edit here.
@@ -1626,7 +1626,7 @@ struct Editor {
         action([&] {swsettings::validate(next);ensure_output(di,oi);next.monitor=draft.outputs.at(static_cast<size_t>(oi)).settings.monitor;draft.outputs.at(static_cast<size_t>(oi)).settings=std::move(next); });
     }
     void performance() {
-        swui::section(tr("Performance"));
+        swui::section(tri("section.performance", "Performance"));
         auto& s = draft.defaults;
         const auto old = s;
         // The backend is a process-wide preference, so it sits with the desktop defaults rather
@@ -1813,7 +1813,7 @@ struct Editor {
     void library_detail() {
         const int chosen = swlibrary::find_folder(library, libraryBrowseFolder);
         if (chosen < 0) {
-            swui::caption(tr("Select a wallpaper."));
+            swui::caption(tri("library.select-wallpaper", "Select a wallpaper."));
             return;
         }
         const auto& entry = library.at(static_cast<size_t>(chosen));
@@ -1891,7 +1891,7 @@ struct Editor {
             // have no shader metadata to show until it is corrected.
         }
         shader_parameters(path, selection.parameters);
-        swui::section(tr("Rendering"));
+        swui::section(tri("saver.rendering", "Rendering"));
         const auto saverText = display_text();
         swui::form("screensaver-display", {swui::frame_rate(saverDraft.fps, saver_refresh(), saverText), swui::render_scale(saverDraft.scale, saverText), swui::allow_hdr(saverDraft.allowHDR, saverText)});
         swui::form("screensaver-output", {swui::hdr_output(saverDraft.packedHDR, saverDraft.allowHDR, saverText)});
@@ -1906,11 +1906,11 @@ struct Editor {
             const auto saver = dir / L"ShaderWall.scr";
             const bool selected = swsaverreg::is_selected(saver);
             const bool listed = swsaverreg::listed(saver);
-            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tri("error.register.screensaver", "Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tr("Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tri("error.add.screensaver", "Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tr("Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
+            swui::row({swui::button(selected ? tl("saver.registered", "Registered") : tl("saver.use", "Use as Windows screensaver"), [&] { action([&] { swsaverreg::select(saver); }, tri("error.register.screensaver", "Could not register the screensaver.")); }, !fixtureMode && !selected, nullptr, tri("saver.use.help", "Make ShaderWall the screen saver Windows launches when idle. No elevation is needed.")), swui::button(listed ? tl("saver.listed", "Listed in Settings") : tl("saver.add", "Add to Screen Saver list"), [&] { action([&] { const auto target = swsaverreg::install_system(saver); swsaverreg::select(target); }, tri("error.add.screensaver", "Could not add the screensaver to the Windows list.")); }, !fixtureMode && !listed, nullptr, tri("saver.add.help", "Copy the saver into System32 so Screen Saver Settings offers it. Windows will ask for elevation."))});
             if (!selected)
-                swui::caption(tr("Windows is not launching ShaderWall as the screen saver."));
+                swui::caption(tri("saver.not-selected", "Windows is not launching ShaderWall as the screen saver."));
             else if (!listed)
-                swui::caption(tr("Registered and working. Add it to the Screen Saver list to select it from Windows Settings."));
+                swui::caption(tri("saver.status.registered", "Registered and working. Add it to the Screen Saver list to select it from Windows Settings."));
         }
     }
     void general_page() {
@@ -1935,7 +1935,7 @@ struct Editor {
     }
     void appearance_panel() {
         auto& p = appearance.prefs;
-        swui::form("appearance", {{fl("appearance.theme", "Theme"), [&](float w) {const char* current=p.theme=="system"?tr("Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("appearance.custom-accent", "Custom accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("appearance.accent", "Accent colour"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("appearance.compact", "Compact layout"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("appearance.ui-scale", "UI scale (%)"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
+        swui::form("appearance", {{fl("appearance.theme", "Theme"), [&](float w) {const char* current=p.theme=="system"?tri("appearance.follow-windows", "Follow Windows"):swtheme::preset(p.theme).name;ImGui::SetNextItemWidth(w);if(ImGui::BeginCombo("##palette",current)){if(ImGui::Selectable(tl("appearance.follow-windows", "Follow Windows"),p.theme=="system"))p.theme="system";for(const auto& t:swtheme::presets)if(ImGui::Selectable(t.name,p.theme==t.id))p.theme=t.id;ImGui::EndCombo();} }, tri("appearance.theme.help", "Choose the appearance of the settings interface.")}, swui::toggle(fl("appearance.custom-accent", "Custom accent"), p.customAccent, tri("appearance.custom-accent.help", "Override the theme's accent colour.")), {fl("appearance.accent", "Accent colour"), [&](float) {ImGui::BeginDisabled(!p.customAccent);auto rgb=swtheme::color(p.accent);float v[]{rgb.x,rgb.y,rgb.z};if(ImGui::ColorEdit3("##accent",v,ImGuiColorEditFlags_NoInputs))p.accent=(static_cast<swtheme::RGB>(std::lround(v[0]*255))<<16)|(static_cast<swtheme::RGB>(std::lround(v[1]*255))<<8)|static_cast<swtheme::RGB>(std::lround(v[2]*255));ImGui::EndDisabled(); }, p.customAccent ? tri("appearance.accent.help", "Colour used for selections, focus and primary controls.") : tri("appearance.accent.disabled", "Enable Custom accent to change this colour.")}, swui::toggle(fl("appearance.compact", "Compact layout"), p.compact, tri("appearance.compact.help", "Reduce spacing and control heights.")), swui::range(fl("appearance.ui-scale", "UI scale (%)"), p.scale, .85, 1.5, 100, "%.0f", tri("appearance.ui-scale.help", "Adjust the size of text and controls independently of Windows display scaling."))});
         swui::row({swui::button(tl("appearance.restore", "Restore defaults"), [&] { p = swtheme::Preferences{}; }, true, nullptr, tri("appearance.restore.help", "Restore ShaderWall's default appearance.")), swui::button(tl("appearance.import", "Import theme..."), [&] { action([&] {auto f=pick_theme(false);if(f)p=swtheme::load(*f); }, tri("error.import.theme", "Could not import theme.")); }, true, nullptr, tri("appearance.import.help", "Load appearance settings from a file.")), swui::button(tl("appearance.export", "Export theme..."), [&] { action([&] {auto f=pick_theme(true);if(f){for(const auto& protectedPath : {config,saverPath,appearance.path}){std::error_code ec;if(fs::equivalent(*f,protectedPath,ec)||fs::absolute(*f).lexically_normal()==fs::absolute(protectedPath).lexically_normal())throw std::runtime_error("Choose a separate export file");}swsettings::atomic_save_bytes(*f,swtheme::serialize(p));} }, tri("error.export.theme", "Could not export theme.")); }, true, nullptr, tri("appearance.export.help", "Save the current appearance settings to a file."))});
     }
     // Page order is defined once, in build_pages(). Navigation, the scope map and
@@ -2076,10 +2076,10 @@ struct Editor {
         // string it captures is owned here for the whole frame. The ### id keeps
         // each command's identity unchanged across languages.
         const std::string detailsWord = loc.label("footer.details", "Details"), revertWord = loc.label("footer.revert", "Revert"), applyWord = loc.label("footer.apply", "Apply");
-        const std::string revertHelp = loc.tr("Discard unsaved changes and restore saved settings.");
-        const std::string applyHelp = desktop ? loc.tr("Save all desktop wallpaper settings, including changes made on other display pages.")
-            : saver                           ? loc.tr("Save settings for the next time the screensaver starts.")
-                                              : loc.tr("Save the current appearance settings.");
+        const std::string revertHelp = loc.tri("footer.revert.help", "Discard unsaved changes and restore saved settings.");
+        const std::string applyHelp = desktop ? loc.tri("footer.apply.desktop.help", "Save all desktop wallpaper settings, including changes made on other display pages.")
+            : saver                           ? loc.tri("footer.apply.screensaver.help", "Save settings for the next time the screensaver starts.")
+                                              : loc.tri("footer.apply.appearance.help", "Save the current appearance settings.");
         std::vector<swui::Slot> actions{swui::status_slot(summary, statusColor)};
         if (!notices.active.detail.empty()) actions.push_back(swui::button(detailsWord.c_str(), [&] { detailsNotice = notices.active; ImGui::OpenPopup(errorDetailsLabel()); }, true, nullptr, nullptr));
         if (footer.controls) {
@@ -2871,7 +2871,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                         if (!fixture.apply_language(swlang::source_tag)) throw std::runtime_error("Selecting the source language failed");
                         if (swmulti::serialize(fixture.draft) != draftBefore || fixture.dirty() != dirtyBefore) throw std::runtime_error("Changing language disturbed the open draft");
                         if (!swfile::regular_file(fixture.languagePath) || swlang::load(fixture.languagePath).language != swlang::source_tag) throw std::runtime_error("Language preference was not persisted");
-                        if (!fixture.loc.english() || fixture.loc.tr("Apply") != "Apply") throw std::runtime_error("Source language did not fall back to the built-in strings");
+                        if (!fixture.loc.english() || fixture.loc.tri("footer.apply", "Apply") != "Apply") throw std::runtime_error("Source language did not fall back to the built-in strings");
                     }
                     // Appearance is not copyable: it holds references into its
                     // document, so the guard puts back the four fields this block

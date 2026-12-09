@@ -9,10 +9,7 @@
 #include "graph_source.h"
 #include <algorithm>
 #include <optional>
-// Marks English text that is translated where it is shown, not where it is
-// produced. The runtime returns it unchanged; xgettext extracts it through the
-// N_ keyword, so the message still reaches a catalogue.
-constexpr const char* N_(const char* text) noexcept { return text; }
+#include "message_marker.h"
 namespace swlibrary {
 namespace fs = std::filesystem;
 constexpr size_t maxEntries = 2048, maxSource = 8u * 1024u * 1024u, thumbWidth = 320, thumbHeight = 180, thumbBytes = thumbWidth * thumbHeight * 4;

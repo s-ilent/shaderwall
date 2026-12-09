@@ -364,7 +364,7 @@ struct Editor {
     // Inspector headings the application defines. Anything else the library
     // reports is data and passes through untranslated, and values never do.
     std::string inspector_heading(const std::string& key) const {
-        if (key == "Output" || key == "Format" || key == "Encoding" || key == "Colour gamut" || key == "Passes" || key == "Assets")
+        if (key == N_("Output") || key == N_("Format") || key == N_("Encoding") || key == N_("Colour gamut") || key == N_("Passes") || key == N_("Assets"))
             return loc.tr(key);
         return key;
     }
@@ -1319,7 +1319,7 @@ struct Editor {
                 if (appearance.mono) ImGui::PopFont();
             }
         }
-        swui::row({swui::button(tl("Retry update", "diag.retry-update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status=swutf8::bytes(u8"Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, "Ask the running ShaderWall instance to reload the saved profile."), swui::button(tl("Clear history", "log.clear"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, "Clear the recorded measurements in this window.")});
+        swui::row({swui::button(tl("Retry update", "diag.retry-update"), [&] { action([&] {if(!sweditor::notify(config))throw std::runtime_error("No eligible engine for this profile.");status = tr("Saved · Update requested"); }, tr("Could not request an update.")); }, original.has_value() && !dirty() && !fixtureMode, nullptr, "Ask the running ShaderWall instance to reload the saved profile."), swui::button(tl("Clear history", "log.clear"), [&] {diagnosticHistory.clear();diagnosticText.reset();diagnosticLeaseActive=false;diagnosticPoll={}; }, true, nullptr, "Clear the recorded measurements in this window.")});
         if (display < 0) session_log_panel();
     }
 

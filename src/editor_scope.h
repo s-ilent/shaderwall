@@ -2,6 +2,7 @@
 // Product adapter over the portable notices and footer. ShaderWall names five
 // scopes; the generic layer only knows how many there are.
 #include "ui/ui_notices.h"
+#include "message_marker.h"
 namespace swscope {
 enum class Scope { Desktop,
     Screensaver,
@@ -37,9 +38,9 @@ using Footer = swui::Footer;
 // appearance file.
 inline const char* repair_text(Scope scope) noexcept {
     switch (scope) {
-    case Scope::Screensaver: return "The saved screensaver settings are invalid. Apply to replace them.";
-    case Scope::Appearance: return "The saved appearance settings are invalid. Apply to replace them.";
-    default: return "The saved wallpaper settings are invalid. Apply to replace them.";
+    case Scope::Screensaver: return N_("The saved screensaver settings are invalid. Apply to replace them.");
+    case Scope::Appearance: return N_("The saved appearance settings are invalid. Apply to replace them.");
+    default: return N_("The saved wallpaper settings are invalid. Apply to replace them.");
     }
 }
 // One source for the restart sentence, so the default wording and the layout

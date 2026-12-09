@@ -126,9 +126,9 @@ int main() {
             const auto plain = footer(Scope::Desktop, swscope::Notice{}, true, true, false, false, false);
             check(plain.text == "Unsaved changes");
         }
-        check(std::string(discard_message(Scope::Desktop)) == "Discard unsaved desktop wallpaper settings?");
-        check(std::string(discard_message(Scope::Screensaver)) == "Discard unsaved screensaver settings?");
-        check(std::string(discard_message(Scope::Appearance)) == "Discard unsaved appearance settings?");
+        check(discard_kind(Scope::Desktop) == Discard::Desktop);
+        check(discard_kind(Scope::Screensaver) == Discard::Screensaver);
+        check(discard_kind(Scope::Appearance) == Discard::Appearance);
     }
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> size(1, 300), weight(0, 2);

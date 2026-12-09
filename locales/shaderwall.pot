@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 11:57+1030\n"
+"POT-Creation-Date: 2026-12-09 12:05+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -55,6 +55,9 @@ msgid "Appearance"
 msgstr ""
 
 msgid "Appearance saved"
+msgstr ""
+
+msgid "Appearance settings"
 msgstr ""
 
 msgid "Application"
@@ -206,6 +209,9 @@ msgstr ""
 msgid "Defaults for new displays"
 msgstr ""
 
+msgid "Desktop wallpaper settings"
+msgstr ""
+
 msgid "Details"
 msgstr ""
 
@@ -218,7 +224,19 @@ msgstr ""
 msgid "Discard"
 msgstr ""
 
+msgid "Discard changes?"
+msgstr ""
+
+msgid "Discard unsaved appearance settings?"
+msgstr ""
+
 msgid "Discard unsaved changes and restore saved settings."
+msgstr ""
+
+msgid "Discard unsaved desktop wallpaper settings?"
+msgstr ""
+
+msgid "Discard unsaved screensaver settings?"
 msgstr ""
 
 #. TRANSLATORS: A monitor or screen, not the verb.
@@ -226,6 +244,9 @@ msgid "Display"
 msgstr ""
 
 msgid "Displays"
+msgstr ""
+
+msgid "Error details"
 msgstr ""
 
 msgid "Exit ShaderWall"
@@ -264,7 +285,13 @@ msgstr ""
 msgid "Import"
 msgstr ""
 
+msgid "Import a wallpaper to get started."
+msgstr ""
+
 msgid "Import theme..."
+msgstr ""
+
+msgid "Import wallpaper"
 msgstr ""
 
 msgid "Importing wallpaper..."
@@ -297,7 +324,13 @@ msgstr ""
 msgid "Name"
 msgstr ""
 
+msgid "No matching wallpapers."
+msgstr ""
+
 msgid "No recent measurements available."
+msgstr ""
+
+msgid "No runtime connection"
 msgstr ""
 
 msgid "No session log available."
@@ -413,6 +446,9 @@ msgstr ""
 msgid "Save the current appearance settings."
 msgstr ""
 
+msgid "Save your changes before closing ShaderWall Settings?"
+msgstr ""
+
 msgid "Saved wallpaper brightness is inactive for this shader."
 msgstr ""
 
@@ -425,6 +461,9 @@ msgid "Scale (0.1-1):"
 msgstr ""
 
 msgid "Screensaver"
+msgstr ""
+
+msgid "Screensaver settings"
 msgstr ""
 
 msgid "Screensaver settings saved"
@@ -460,7 +499,13 @@ msgstr ""
 msgid "ShaderWall"
 msgstr ""
 
+msgid "ShaderWall running"
+msgstr ""
+
 msgid "ShaderWall screensaver"
+msgstr ""
+
+msgid "ShaderWall settings"
 msgstr ""
 
 msgid "ShaderWall shaders (*.hlsl;*.dxbc;*.swp)"
@@ -535,5 +580,11 @@ msgstr[1] ""
 #, c++-format
 msgid "{} thumbnail failed. Refresh to retry."
 msgid_plural "{} thumbnails failed. Refresh to retry."
+msgstr[0] ""
+msgstr[1] ""
+
+#, c++-format
+msgid "{} wallpaper"
+msgid_plural "{} wallpapers"
 msgstr[0] ""
 msgstr[1] ""

@@ -57,11 +57,14 @@ inline swui::Footer footer(Scope scope, const swui::Notice& notice, bool modifie
         "Unsaved changes", restart_text(), "Apply to create the profile.", repair_text(scope)};
     return swui::footer(editable(scope), notice, modified, available, newProfile, repair, restart, words ? *words : defaults);
 }
-inline const char* discard_message(Scope scope) noexcept {
+// Which discard prompt applies is a scope rule; the wording belongs to the
+// catalogue owner, so the scope reports a kind rather than a sentence.
+enum class Discard { Desktop, Screensaver, Appearance };
+inline Discard discard_kind(Scope scope) noexcept {
     switch (scope) {
-    case Scope::Screensaver: return "Discard unsaved screensaver settings?";
-    case Scope::Appearance: return "Discard unsaved appearance settings?";
-    default: return "Discard unsaved desktop wallpaper settings?";
+    case Scope::Screensaver: return Discard::Screensaver;
+    case Scope::Appearance: return Discard::Appearance;
+    default: return Discard::Desktop;
     }
 }
 }

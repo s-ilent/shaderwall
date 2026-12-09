@@ -193,6 +193,11 @@ translator can see what moved. An ambiguous string carries a `TRANSLATORS:`
 comment at its call site, which `xgettext` copies into the template; the
 comment explains the sense, not the implementation.
 
+Text that is produced away from where it is shown, such as a model helper that
+returns a reason, is marked with `N_` and translated at the display site. `N_`
+returns the English unchanged, and `xgettext` extracts it through the same
+keyword list, so the message still reaches a catalogue.
+
 `verify` re-extracts when `xgettext` is installed and compares the message set
 with the committed template. A source message that was never extracted, or a
 removed one that still lingers, fails the gate instead of drifting silently.

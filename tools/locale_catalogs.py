@@ -26,7 +26,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYWORDS = ('gettext:1', 'tr:1', 'trc:1c,2', 'trn:2,3', 'trcn:1c,3,4', 'label:1', 'labelc:1c,2',
-            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1')
+            'format:1', 'nformat:2,3', 'fl:1', 'tl:1', 'tl_id:1', 'N_:1')
 # GNU gettext validates std::format placeholders itself, but only for messages it
 # has flagged. msgfmt --check-format then rejects a translation that renames, drops
 # or retypes an argument, so no second placeholder checker is needed here.

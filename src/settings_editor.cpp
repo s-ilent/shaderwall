@@ -1102,9 +1102,9 @@ struct Editor {
         try {
             path = resolve(s, saver);
         } catch (const std::exception&) {
-            if (!bundled) return "Wallpaper file missing";
+            if (!bundled) return N_("Wallpaper file missing");
             // The catalogue lookup takes a view, so nothing allocates here.
-            return shaderCatalog.find(swsettings::bundled_id(s.shader)) ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+            return shaderCatalog.find(swsettings::bundled_id(s.shader)) ? N_("Wallpaper payload missing") : N_("Wallpaper no longer bundled");
         }
         return swlibrary::assignment_problem(path, bundled, bundled && shaderCatalog.find(swsettings::bundled_id(s.shader)) != nullptr);
     }
@@ -1436,7 +1436,7 @@ struct Editor {
                                                                                        : "");
             swui::caption(s.shader.empty() ? tr("Built-in") : bundled ? tr("Bundled")
                                                                       : tr("External shader file"));
-            if (missing) swui::caption(missing);
+            if (missing) swui::caption(tr(missing));
         }
         ImGui::EndGroup();
         ImGui::EndGroup();
@@ -1626,17 +1626,16 @@ struct Editor {
         // than per output.
         // TRANSLATORS: The graphics backend that draws the wallpaper.
         swui::form("backend", {{fl("Renderer", "perf.renderer"), [&](float width) {
-                                    static const char* const modes[] = {"Automatic", "Direct3D 12", "Direct3D 11"};
-                                    static const char* const keys[] = {"perf.renderer-auto", "perf.renderer-d3d12", "perf.renderer-d3d11"};
+                                    static const char* const modes[] = {N_("Automatic"), N_("Direct3D 12"), N_("Direct3D 11")};
                                     static const char* const values[] = {"auto", "d3d12", "d3d11"};
                                     int index = 0;
                                     for (int i = 0; i < 3; ++i)
                                         if (s.backend == values[i]) index = i;
                                     ImGui::SetNextItemWidth(width);
-                                    if (ImGui::BeginCombo("##backend-renderer", tr(keys[index]))) {
+                                    if (ImGui::BeginCombo("##backend-renderer", tr(modes[index]))) {
                                         for (int i = 0; i < 3; ++i) {
                                             const bool selected = i == index;
-                                            if (ImGui::Selectable(tr(keys[i]), selected)) s.backend = values[i];
+                                            if (ImGui::Selectable(tr(modes[i]), selected)) s.backend = values[i];
                                             if (selected) ImGui::SetItemDefaultFocus();
                                         }
                                         ImGui::EndCombo();
@@ -1838,11 +1837,11 @@ struct Editor {
                 // The key is matched in English, because that is what the library
                 // reports. Only the heading is displayed in the chosen language.
                 const std::string key(label);
-                const char* help = key == "Output" ? "The wallpaper's authored output range, independent of the display's HDR settings."
-                    : key == "Encoding"            ? "The colour encoding expected from the shader."
-                    : key == "Colour gamut"        ? "The colour primaries used by the shader."
-                    : key == "Passes"              ? "Number of rendering passes in the shader package."
-                    : key == "Assets"              ? "Number of embedded texture assets in the shader package."
+                const char* help = key == "Output" ? N_("The wallpaper's authored output range, independent of the display's HDR settings.")
+                    : key == "Encoding"            ? N_("The colour encoding expected from the shader.")
+                    : key == "Colour gamut"        ? N_("The colour primaries used by the shader.")
+                    : key == "Passes"              ? N_("Number of rendering passes in the shader package.")
+                    : key == "Assets"              ? N_("Number of embedded texture assets in the shader package.")
                                                    : nullptr;
                 const std::string heading = inspector_heading(key);
                 const char* helpTip = help ? tr(help) : nullptr;

@@ -9,6 +9,10 @@
 #include "graph_source.h"
 #include <algorithm>
 #include <optional>
+// Marks English text that is translated where it is shown, not where it is
+// produced. The runtime returns it unchanged; xgettext extracts it through the
+// N_ keyword, so the message still reaches a catalogue.
+constexpr const char* N_(const char* text) noexcept { return text; }
 namespace swlibrary {
 namespace fs = std::filesystem;
 constexpr size_t maxEntries = 2048, maxSource = 8u * 1024u * 1024u, thumbWidth = 320, thumbHeight = 180, thumbBytes = thumbWidth * thumbHeight * 4;
@@ -30,8 +34,8 @@ inline const char* assignment_problem(const fs::path& resolved, bool bundled, bo
     if (resolved.empty()) return nullptr;
     std::error_code ec;
     if (fs::is_regular_file(resolved, ec)) return nullptr;
-    if (!bundled) return "Wallpaper file missing";
-    return catalogue_has ? "Wallpaper payload missing" : "Wallpaper no longer bundled";
+    if (!bundled) return N_("Wallpaper file missing");
+    return catalogue_has ? N_("Wallpaper payload missing") : N_("Wallpaper no longer bundled");
 }
 inline bool ordinary(const fs::path& p) {
     std::error_code ec;

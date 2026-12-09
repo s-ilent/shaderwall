@@ -6,21 +6,15 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 23:34+1030\n"
+"POT-Creation-Date: 2026-12-09 23:37+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-
-msgid "Assets"
-msgstr ""
 
 msgid "Automatic"
 msgstr ""
 
 msgid "Collection disabled"
-msgstr ""
-
-msgid "Colour gamut"
 msgstr ""
 
 msgid "Direct3D 11"
@@ -35,31 +29,13 @@ msgstr ""
 msgid "Display off"
 msgstr ""
 
-msgid "Encoding"
-msgstr ""
-
-msgid "Format"
-msgstr ""
-
 msgid "Global pause"
 msgstr ""
 
 msgid "Manual pause"
 msgstr ""
 
-msgid "Number of embedded texture assets in the shader package."
-msgstr ""
-
-msgid "Number of rendering passes in the shader package."
-msgstr ""
-
 msgid "Occluded"
-msgstr ""
-
-msgid "Output"
-msgstr ""
-
-msgid "Passes"
 msgstr ""
 
 msgid "Paused"
@@ -77,12 +53,6 @@ msgstr ""
 msgid "Static"
 msgstr ""
 
-msgid "The colour encoding expected from the shader."
-msgstr ""
-
-msgid "The colour primaries used by the shader."
-msgstr ""
-
 msgid "The saved appearance settings are invalid. Apply to replace them."
 msgstr ""
 
@@ -90,11 +60,6 @@ msgid "The saved screensaver settings are invalid. Apply to replace them."
 msgstr ""
 
 msgid "The saved wallpaper settings are invalid. Apply to replace them."
-msgstr ""
-
-msgid ""
-"The wallpaper's authored output range, independent of the display's HDR "
-"settings."
 msgstr ""
 
 msgid "Unavailable"
@@ -839,6 +804,50 @@ msgstr ""
 
 #. English: Details
 msgid "metadata-error"
+msgstr ""
+
+#. English: Assets
+msgid "metadata.assets"
+msgstr ""
+
+#. English: Number of embedded texture assets in the shader package.
+msgid "metadata.assets.help"
+msgstr ""
+
+#. English: Colour gamut
+msgid "metadata.colour-gamut"
+msgstr ""
+
+#. English: The colour primaries used by the shader.
+msgid "metadata.colour-gamut.help"
+msgstr ""
+
+#. English: Encoding
+msgid "metadata.encoding"
+msgstr ""
+
+#. English: The colour encoding expected from the shader.
+msgid "metadata.encoding.help"
+msgstr ""
+
+#. English: Format
+msgid "metadata.format"
+msgstr ""
+
+#. English: Output
+msgid "metadata.output"
+msgstr ""
+
+#. English: The wallpaper's authored output range, independent of the display's HDR settings.
+msgid "metadata.output.help"
+msgstr ""
+
+#. English: Passes
+msgid "metadata.passes"
+msgstr ""
+
+#. English: Number of rendering passes in the shader package.
+msgid "metadata.passes.help"
 msgstr ""
 
 #. English: Appearance

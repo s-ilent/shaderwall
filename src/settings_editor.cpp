@@ -374,8 +374,12 @@ struct Editor {
     // Inspector headings the application defines. Anything else the library
     // reports is data and passes through untranslated, and values never do.
     std::string inspector_heading(const std::string& key) const {
-        if (key == N_("Output") || key == N_("Format") || key == N_("Encoding") || key == N_("Colour gamut") || key == N_("Passes") || key == N_("Assets"))
-            return loc.tr(key);
+        if (key == "Output") return loc.tri("metadata.output", "Output");
+        if (key == "Format") return loc.tri("metadata.format", "Format");
+        if (key == "Encoding") return loc.tri("metadata.encoding", "Encoding");
+        if (key == "Colour gamut") return loc.tri("metadata.colour-gamut", "Colour gamut");
+        if (key == "Passes") return loc.tri("metadata.passes", "Passes");
+        if (key == "Assets") return loc.tri("metadata.assets", "Assets");
         return key;
     }
     // The shared display controls take their wording from the host, so the editor
@@ -1848,19 +1852,18 @@ struct Editor {
                 // The key is matched in English, because that is what the library
                 // reports. Only the heading is displayed in the chosen language.
                 const std::string key(label);
-                const char* help = key == "Output" ? N_("The wallpaper's authored output range, independent of the display's HDR settings.")
-                    : key == "Encoding"            ? N_("The colour encoding expected from the shader.")
-                    : key == "Colour gamut"        ? N_("The colour primaries used by the shader.")
-                    : key == "Passes"              ? N_("Number of rendering passes in the shader package.")
-                    : key == "Assets"              ? N_("Number of embedded texture assets in the shader package.")
-                                                   : nullptr;
+                const char* helpTip = key == "Output" ? tri("metadata.output.help", "The wallpaper's authored output range, independent of the display's HDR settings.")
+                    : key == "Encoding"                ? tri("metadata.encoding.help", "The colour encoding expected from the shader.")
+                    : key == "Colour gamut"            ? tri("metadata.colour-gamut.help", "The colour primaries used by the shader.")
+                    : key == "Passes"                  ? tri("metadata.passes.help", "Number of rendering passes in the shader package.")
+                    : key == "Assets"                  ? tri("metadata.assets.help", "Number of embedded texture assets in the shader package.")
+                                                       : nullptr;
                 const std::string heading = inspector_heading(key);
-                const char* helpTip = help ? tr(help) : nullptr;
                 swui::caption(heading.c_str());
                 if (helpTip) swui::help_tip(helpTip);
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextWrapped("%s", value);
-                if (help) swui::help_tip(helpTip);
+                if (helpTip) swui::help_tip(helpTip);
             };
             row("Output", entry.hdr ? "HDR" : "SDR");
             row("Format", swlibrary::inspector_source(entry.payload));

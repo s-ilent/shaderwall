@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ShaderWall\n"
 "Report-Msgid-Bugs-To: https://github.com/s-ilent/shaderwall/issues\n"
-"POT-Creation-Date: 2026-12-09 12:42+1030\n"
+"POT-Creation-Date: 2026-12-09 12:55+1030\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -530,6 +530,9 @@ msgstr ""
 msgid "Preparing thumbnails: {} of {}"
 msgstr ""
 
+msgid "Presets"
+msgstr ""
+
 msgid "Preview"
 msgstr ""
 
@@ -592,6 +595,12 @@ msgstr ""
 msgid "Restore defaults"
 msgstr ""
 
+msgid "Restore the original values of all parameters for this wallpaper."
+msgstr ""
+
+msgid "Restore this parameter's original value."
+msgstr ""
+
 msgid "Retry unavailable displays"
 msgstr ""
 
@@ -625,6 +634,9 @@ msgid "Save the current appearance settings."
 msgstr ""
 
 msgid "Save your changes before closing ShaderWall Settings?"
+msgstr ""
+
+msgid "Saved parameters are incompatible with this shader."
 msgstr ""
 
 msgid "Saved wallpaper brightness is inactive for this shader."
@@ -675,6 +687,9 @@ msgid "Shader (blank = built-in):"
 msgstr ""
 
 msgid "Shader file"
+msgstr ""
+
+msgid "Shader parameters"
 msgstr ""
 
 msgid "Shader parameters are unavailable until the wallpaper can be loaded."

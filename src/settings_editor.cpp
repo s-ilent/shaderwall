@@ -1133,11 +1133,11 @@ struct Editor {
         const auto mapHelp = tr("A JSON file mapping Shadertoy texture references to local files.");
         ImGui::BeginDisabled(importJob.active());
         swui::form("import",
-            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
+            {swui::path_field(fl("Shader file", "import.shader-file"), importSource, tr("No file selected"), [&] { importFailed = !action([&] {auto p=pick_import(false);if(p){importSource=swutf8::path(*p);importTitle=swutf8::path(p->stem());importAssets.clear();} }, tr("Could not import wallpaper.")); }, tr("Browse..."), sourceHelp), swui::text(fl("Name", "import.name"), importTitle, "", tr("The name displayed in the wallpaper Library."))});
         const auto lower = swmulti::fold(importSource);
         const bool json = lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".json") == 0;
         if (json) {
-            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, mapHelp)});
+            swui::form("assets", {swui::path_field(fl("Asset map", "import.asset-map"), importAssets, tr("Optional"), [&] { importFailed = !action([&] {auto p=pick_import(true);if(p)importAssets=swutf8::path(*p); }, tr("Could not import wallpaper.")); }, tr("Browse..."), mapHelp)});
             swui::caption(tr("Shadertoy imports support local assets only."));
         }
         bool validName = false, validSource = false;
@@ -1390,7 +1390,7 @@ struct Editor {
         // the shader had rejected it. An unresolved shader says so instead; the
         // built-in default simply has no parameters to show.
         if (parameterSchemaKnown) {
-            (void)swui::parameter_controls(parameterSchema, values);
+            (void)swui::parameter_controls(parameterSchema, values, loc);
         } else if (!parameterPath.empty()) {
             swui::caption(tr("Shader parameters are unavailable until the wallpaper can be loaded."));
         }

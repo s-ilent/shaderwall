@@ -148,15 +148,15 @@ inline Field text(Label label, std::string& value, const char* hint = "", const 
 // A path value with an adjacent Browse button. The button moves below the field
 // when the column is too narrow to hold both, so the field never collapses to an
 // unusable width.
-inline Field path_field(Label label, std::string& value, const char* hint, std::function<void()> browse, const char* help = nullptr) {
-    return {label, [&value, hint, help, browse = std::move(browse)](float w) {
-                const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = button_width("Browse...");
+inline Field path_field(Label label, std::string& value, const char* hint, std::function<void()> browse, const char* browseLabel, const char* help = nullptr) {
+    return {label, [&value, hint, help, browseLabel, browse = std::move(browse)](float w) {
+                const float gap = ImGui::GetStyle().ItemSpacing.x, browseWidth = button_width(browseLabel);
                 const bool beside = w > browseWidth + gap + dp(64);
                 ImGui::SetNextItemWidth(beside ? w - browseWidth - gap : w);
                 ImGui::InputTextWithHint("##value", hint, &value);
                 help_tip(help);
                 if (beside) ImGui::SameLine();
-                if (ImGui::Button("Browse...")) browse();
+                if (ImGui::Button(browseLabel)) browse();
             },
         help};
 }

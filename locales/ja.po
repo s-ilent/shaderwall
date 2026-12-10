@@ -891,7 +891,7 @@ msgstr "ディスプレイ"
 
 #. English: General
 msgid "nav.general"
-msgstr "一般"
+msgstr "全般"
 
 #. English: Library
 msgid "nav.library"
